@@ -3,6 +3,8 @@
 
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QComboBox>
+#include <QPlainTextEdit>
 #include <QDebug>
 #include <QDir>
 #include <QElapsedTimer>
@@ -52,6 +54,7 @@ int main(int argc, char **argv)
         "\",\"name\":\"Desktop test\",\"slug\":\"desktop-test\",\"game\":\"gt4r\",\"category\":\"cars\",\"version\":\"1.0\"}]";
     QTcpServer server;
     bool corrupt = false;
+    bool filtered = false;
     if (!server.listen(QHostAddress::LocalHost, 0)) {
         qCritical() << server.errorString();
         return 1;
@@ -64,8 +67,14 @@ int main(int argc, char **argv)
             if (!request.contains("\r\n\r\n"))
                 return;
             QByteArray content;
-            if (request.startsWith("GET /api/v1/mods")) {
+            if (request.startsWith("GET /api/v1/mods?")) {
                 content = catalog;
+                filtered = request.contains("category=cars");
+            } else if (request.startsWith("GET /api/v1/mods/gt4r/desktop-test")) {
+                content = "{\"description\":\"Native mod details\",\"username\":\"author\",\"versions\":["
+                    "{\"id\":1,\"version\":\"1.0\",\"size_bytes\":" + QByteArray::number(payload.size()) +
+                    ",\"sha256\":\"" + digest + "\",\"changelog\":\"Initial release\",\"license\":\"MIT\"},"
+                    "{\"id\":2,\"version\":\"0.9\",\"changelog\":\"Beta release\"}]}";
             } else if (request.startsWith("GET /api/v1/versions/1/download")) {
                 content = payload;
                 if (corrupt)
@@ -79,9 +88,42 @@ int main(int argc, char **argv)
 
     auto window = createMainWindow(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
     window->show();
-    auto *list = window->findChild<QListWidget *>();
+    auto *list = window->findChild<QListWidget *>(QStringLiteral("catalog"));
     if (!waitFor([&] { return list && list->count() == 1; })) {
         qCritical() << "Catalog entry did not appear.";
+        return 1;
+    }
+
+    auto *details = window->findChild<QPlainTextEdit *>();
+    auto *versions = window->findChild<QComboBox *>();
+    if (!waitFor([&] {
+        return details && versions && versions->count() == 2 &&
+            details->toPlainText().contains(QStringLiteral("Native mod details")) &&
+            details->toPlainText().contains(QStringLiteral("Initial release")) &&
+            details->toPlainText().contains(QStringLiteral("License: MIT"));
+    })) {
+        qCritical() << "Mod details and release history did not load inside the client.";
+        return 1;
+    }
+    versions->setCurrentIndex(1);
+    if (!details->toPlainText().contains(QStringLiteral("Beta release"))) {
+        qCritical() << "Changing versions did not update the changelog.";
+        return 1;
+    }
+    versions->setCurrentIndex(0);
+    for (auto *sidebar : window->findChildren<QListWidget *>(QStringLiteral("filters"))) {
+        if (sidebar->accessibleName() != QStringLiteral("Category filter"))
+            continue;
+        const auto cars = sidebar->findItems(QStringLiteral("Cars"), Qt::MatchExactly);
+        if (!cars.isEmpty())
+            sidebar->setCurrentItem(cars.first());
+    }
+    if (!waitFor([&] { return filtered; })) {
+        qCritical() << "Category selection did not request the filtered catalog.";
+        return 1;
+    }
+    if (!waitFor([&] { return versions->count() == 2 && details->toPlainText().contains(QStringLiteral("Initial release")); })) {
+        qCritical() << "Mod details did not reload after changing category.";
         return 1;
     }
     QPushButton *download = nullptr;

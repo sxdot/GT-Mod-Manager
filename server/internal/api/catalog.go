@@ -1,6 +1,8 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -32,4 +34,17 @@ func (a *DownloadAPI) catalog(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-GTMods-Next-Cursor", strconv.FormatInt(next, 10))
 	}
 	respond(w, 200, mods)
+}
+
+func (a *DownloadAPI) modDetails(w http.ResponseWriter, r *http.Request) {
+	mod, err := database.FindPublicMod(r.Context(), a.DB, r.PathValue("game"), r.PathValue("slug"))
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 404, "Mod not found")
+		return
+	}
+	if err != nil {
+		fail(w, 500, "Could not load mod")
+		return
+	}
+	respond(w, 200, mod)
 }

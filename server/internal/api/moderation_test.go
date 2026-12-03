@@ -124,6 +124,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	check("GET", queue+"/1/download", admin, "", "", "", 200)
 	check("GET", public, "", "", "", "", 404)
 	check("GET", "/mods/gt4r/example", "", "", "", "", 404)
+	check("GET", "/api/v1/mods/gt4r/example", "", "", "", "", 404)
 	if body := check("GET", "/api/v1/mods", "", "", "", "", 200); strings.TrimSpace(body) != "[]" {
 		t.Fatalf("pending version exposed in catalog: %s", body)
 	}
@@ -183,6 +184,12 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	if strings.Contains(body, "private-") || strings.Contains(body, "<script>") {
 		t.Fatal("mod page exposed unpublished metadata or unescaped changelog")
 	}
+	details := check("GET", "/api/v1/mods/gt4r/example", "", "", "", "", 200)
+	if strings.Contains(details, "private-") || !strings.Contains(details, "changelog") ||
+		!strings.Contains(details, "1.2") || !strings.Contains(details, "1.3") {
+		t.Fatalf("unexpected public version history: %s", details)
+	}
+
 	check("GET", "/mods/gt3r/another", "", "", "", "", 404)
 	body = check("GET", "/api/v1/mods", "", "", "", "", 200)
 	if strings.Count(body, "Example") != 1 || !strings.Contains(body, "1.3") || strings.Contains(body, "1.2") {

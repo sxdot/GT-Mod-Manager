@@ -6,22 +6,22 @@ import (
 )
 
 type PublicMod struct {
-	Name        string
-	Game        string
-	Category    string
-	Username    string
-	Description string
-	Versions    []PublicVersion
+	Name        string          `json:"name"`
+	Game        string          `json:"game"`
+	Category    string          `json:"category"`
+	Username    string          `json:"username"`
+	Description string          `json:"description"`
+	Versions    []PublicVersion `json:"versions"`
 }
 
 type PublicVersion struct {
-	ID            int64
-	Version       string
-	Changelog     string
-	Size          int64
-	SHA256        string
-	License       string
-	HasScreenshot bool
+	ID            int64  `json:"id"`
+	Version       string `json:"version"`
+	Changelog     string `json:"changelog"`
+	Size          int64  `json:"size_bytes"`
+	SHA256        string `json:"sha256"`
+	License       string `json:"license"`
+	HasScreenshot bool   `json:"has_screenshot"`
 }
 
 func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMod, error) {
