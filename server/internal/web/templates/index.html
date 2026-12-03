@@ -19,6 +19,9 @@
     <nav>
         <a href="/" class="active">Discover</a>
         <button id="login-button">Sign in</button>
+        <button id="register-button" class="primary">
+            Create account
+        </button>
         <button id="logout-button" hidden>Sign out</button>
         <span id="account-name"></span>
     </nav>
@@ -136,6 +139,66 @@
             <button type="submit" class="primary">
                 Sign in
             </button>
+        </div>
+    </form>
+</dialog>
+
+
+<dialog id="register-dialog">
+    <form id="register-form">
+        <h2>Create an account</h2>
+        <p>Join the GT Mod Manager community.</p>
+
+        <label for="register-username">Username</label>
+        <input id="register-username"
+               autocomplete="username"
+               minlength="3"
+               maxlength="32"
+               pattern="[a-zA-Z0-9_\-]{3,32}"
+               placeholder="Choose a username"
+               required>
+
+        <label for="register-email">Email address</label>
+        <input id="register-email"
+               type="email"
+               autocomplete="email"
+               maxlength="254"
+               placeholder="you@example.com"
+               required>
+
+        <label for="register-password">Password</label>
+        <input id="register-password"
+               type="password"
+               autocomplete="new-password"
+               minlength="12"
+               maxlength="128"
+               required>
+
+        <small class="field-help">
+            Use at least 12 characters.
+        </small>
+
+        <label for="register-confirm">Confirm password</label>
+        <input id="register-confirm"
+               type="password"
+               autocomplete="new-password"
+               required>
+
+        <p id="register-error" role="alert"></p>
+
+        <div class="dialog-actions">
+            <button type="button" id="cancel-register">
+                Cancel
+            </button>
+            <button type="submit" class="primary">
+                Create account
+            </button>
+        </div>
+
+        <div class="dialog-footer">
+            Already have an account?
+            <button type="button" class="text-button"
+                    id="switch-to-login">Sign in</button>
         </div>
     </form>
 </dialog>
