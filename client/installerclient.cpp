@@ -16,7 +16,7 @@ QString InstallerClient::program() const
     const QString filename = QStringLiteral("gtmodinstall");
 #endif
     const QDir here(QCoreApplication::applicationDirPath());
-    for (const QString &relative : {filename, QStringLiteral("../") + filename}) {
+    for (const QString &relative : {filename, QStringLiteral("usr/bin/") + filename, QStringLiteral("../") + filename}) {
         const QFileInfo candidate(here.filePath(relative));
         if (candidate.isFile() && candidate.isExecutable())
             return candidate.absoluteFilePath();

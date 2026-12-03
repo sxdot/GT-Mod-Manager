@@ -13,3 +13,11 @@ Build from the repository source with CMake, a C++17 compiler, Qt 6.4 or later w
 Run gtmodmanager from the build output. The default repository is https://gtmods.privatedns.org. Use --repository for an isolated server. Full release history, screenshots, and verified downloads require the current repository API. Older servers provide the catalog description and latest version.
 
 Keep gtmodinstall (gtmodinstall.exe on Windows) next to the app when moving a development build.
+
+## Packages
+
+Build the Linux AppImage on Ubuntu 24.04 after compiling the client.
+
+    client/packaging/appimage.sh build/client dist
+
+The package bundles the app, installer, and required Qt plugins. The Windows bundle uses Qt's windeployqt with both the app and installer executables. The GitHub Actions workflow builds both packages and creates a release draft with checksums for a desktop-v* tag.

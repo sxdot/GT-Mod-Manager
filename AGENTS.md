@@ -2,7 +2,7 @@
 
 Develop through SSH on oracle-vps. The source checkout is /opt/gt-mod-manager on main. Review git status and DEVELOPMENT_STATUS.md at the start of each session. Preserve pre-existing edits and tests. Keep production SQLite, credentials, runtime configuration, and user files outside Git.
 
-Use the Go server, SQLite, and embedded web frontend. The VPS has about 1 GiB of RAM. Run the checks sequentially from the remote source checkout.
+Use the Go server, SQLite, and embedded web frontend. The VPS has about 1 GiB of RAM. Run the server checks sequentially from the remote source checkout. Build and exercise Qt previews on the laptop rather than compiling Qt on the VPS.
 
     gofmt -w server/
     GOMAXPROCS=2 go test -p 1 -count=1 ./server/...

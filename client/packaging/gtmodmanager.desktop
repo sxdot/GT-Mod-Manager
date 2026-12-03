@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GT Mod Manager
+Comment=Browse and manage GT3 and GT4 Revisited mods
+Exec=gtmodmanager
+Icon=gtmodmanager
+Terminal=false
+Categories=Game;Utility;

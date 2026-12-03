@@ -2,8 +2,12 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QBuffer>
+#include <QImage>
+#include <QLabel>
 #include <QCryptographicHash>
 #include <QComboBox>
+#include <QColor>
 #include <QPlainTextEdit>
 #include <QDebug>
 #include <QDir>
@@ -56,6 +60,14 @@ int main(int argc, char **argv)
     const QByteArray payload = QByteArray::fromBase64(
         "UEsDBBQAAAAAAGx6g109BJ+xGgAAABoAAAAUAAAAZGVza3RvcC10ZXN0L21vZC5pbmlbbW9kXQpuYW1lID0gRGVza3RvcCB0ZXN0ClBLAwQUAAAAAABseoNdPyIOthIAAAASAAAAGgAAAGRlc2t0b3AtdGVzdC9maWxlcy9leGFtcGxldGVzdCBhcmNoaXZlIGJ5dGVzUEsBAhQDFAAAAAAAbHqDXT0En7EaAAAAGgAAABQAAAAAAAAAAAAAAIABAAAAAGRlc2t0b3AtdGVzdC9tb2QuaW5pUEsBAhQDFAAAAAAAbHqDXT8iDrYSAAAAEgAAABoAAAAAAAAAAAAAAIABTAAAAGRlc2t0b3AtdGVzdC9maWxlcy9leGFtcGxlUEsFBgAAAAACAAIAigAAAJYAAAAAAA==");
     const QByteArray digest = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+    QImage picture(40, 20, QImage::Format_RGB32);
+    picture.fill(QColor(QStringLiteral("#4285ff")));
+    QByteArray screenshot;
+    QBuffer pictureBuffer(&screenshot);
+    if (!pictureBuffer.open(QIODevice::WriteOnly) || !picture.save(&pictureBuffer, "JPEG")) {
+        qCritical() << "Could not generate a JPEG for the screenshot test.";
+        return 1;
+    }
     const QByteArray catalog = "[{\"id\":1,\"size_bytes\":" + QByteArray::number(payload.size()) +
         ",\"sha256\":\"" + digest +
         "\",\"name\":\"Desktop test\",\"slug\":\"desktop-test\",\"game\":\"gt4r\",\"category\":\"cars\",\"version\":\"1.0\"}]";
@@ -80,8 +92,10 @@ int main(int argc, char **argv)
             } else if (request.startsWith("GET /api/v1/mods/gt4r/desktop-test")) {
                 content = "{\"description\":\"Native mod details\",\"username\":\"author\",\"versions\":["
                     "{\"id\":1,\"version\":\"1.0\",\"size_bytes\":" + QByteArray::number(payload.size()) +
-                    ",\"sha256\":\"" + digest + "\",\"changelog\":\"Initial release\",\"license\":\"MIT\"},"
+                    ",\"sha256\":\"" + digest + "\",\"changelog\":\"Initial release\",\"license\":\"MIT\",\"has_screenshot\":true},"
                     "{\"id\":2,\"version\":\"0.9\",\"changelog\":\"Beta release\"}]}";
+            } else if (request.startsWith("GET /api/v1/versions/1/screenshot")) {
+                content = screenshot;
             } else if (request.startsWith("GET /api/v1/versions/1/download")) {
                 content = payload;
                 if (corrupt)
@@ -112,8 +126,13 @@ int main(int argc, char **argv)
         qCritical() << "Mod details and release history did not load inside the client.";
         return 1;
     }
+    auto *image = window->findChild<QLabel *>(QStringLiteral("screenshot"));
+    if (!waitFor([&] { return image && !image->pixmap().isNull(); })) {
+        qCritical() << "The release screenshot did not load.";
+        return 1;
+    }
     versions->setCurrentIndex(1);
-    if (!details->toPlainText().contains(QStringLiteral("Beta release"))) {
+    if (!details->toPlainText().contains(QStringLiteral("Beta release")) || !image->isHidden()) {
         qCritical() << "Changing versions did not update the changelog.";
         return 1;
     }
@@ -223,7 +242,10 @@ int main(int argc, char **argv)
         return 1;
     }
     clickAndConfirm(uninstall);
-    if (!waitFor([&] { return !QFileInfo::exists(installed) && !uninstall->isEnabled(); })) {
+    if (!waitFor([&] {
+        return !QFileInfo::exists(installed) && list->count() == 0 &&
+            window->statusBar()->currentMessage() == QStringLiteral("No mods installed by GT Mod Manager.");
+    })) {
         qCritical() << "Uninstalling from the native app failed:" << window->statusBar()->currentMessage();
         return 1;
     }
