@@ -490,6 +490,30 @@ async function loadModeration(append = false, notice = "") {
     }
 }
 
+const rejectDialog = document.getElementById("reject-dialog");
+const rejectForm = document.getElementById("reject-form");
+const rejectReason = document.getElementById("reject-reason");
+const rejectError = document.getElementById("reject-error");
+
+rejectForm.addEventListener("submit", event => {
+    if (event.submitter?.value === "reject" && new TextEncoder().encode(rejectReason.value.trim()).length > 512) {
+        event.preventDefault();
+        rejectError.textContent = "Keep the feedback within 512 bytes.";
+    }
+});
+
+function requestRejection() {
+    rejectForm.reset();
+    rejectDialog.returnValue = "";
+    rejectError.textContent = "";
+    return new Promise(resolve => {
+        rejectDialog.addEventListener("close", () => {
+            resolve(rejectDialog.returnValue === "reject" ? rejectReason.value.trim() : null);
+        }, { once: true });
+        rejectDialog.showModal();
+    });
+}
+
 function renderSubmission(submission) {
     const card = document.createElement("article");
     card.className = "submission-card";
@@ -532,10 +556,13 @@ function renderSubmission(submission) {
     moderationList.append(card);
 
     async function decide(decision) {
-        const message = decision === "approved" ?
-            "Approve and publish this ZIP for public download?" :
-            "Reject this submission?";
-        if (!window.confirm(message)) return;
+        let reason = "";
+        if (decision === "approved") {
+            if (!window.confirm("Approve and publish this ZIP for public download?")) return;
+        } else {
+            reason = await requestRejection();
+            if (reason === null) return;
+        }
         approve.disabled = true;
         reject.disabled = true;
         try {
@@ -545,7 +572,7 @@ function renderSubmission(submission) {
                     "Content-Type": "application/json",
                     "X-GTMods-Moderation": "1"
                 },
-                body: JSON.stringify({ decision })
+                body: JSON.stringify({ decision, reason })
             });
             const result = await response.json();
             if (!response.ok) throw new Error(result.error || "Could not save the decision.");
@@ -680,6 +707,10 @@ async function loadSubmissions(append = false) {
             appendText(card, "p", submissionLabels[submission.status] +
                 " · " + gameName(submission.game) + " · " + submission.category +
                 " · " + formatBytes(submission.size_bytes));
+            if (submission.rejection_reason) {
+                appendText(card, "h4", "Moderator feedback");
+                appendText(card, "p", submission.rejection_reason);
+            }
             if (submission.download_available) {
                 const link = appendText(card, "a", "Download ZIP");
                 link.href = "/api/v1/versions/" + submission.id + "/download";

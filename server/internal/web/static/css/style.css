@@ -398,7 +398,8 @@ button:disabled {
 }
 
 #upload-dialog select,
-#upload-dialog textarea {
+#upload-dialog textarea,
+#reject-dialog textarea {
     width: 100%;
     box-sizing: border-box;
     padding: 10px;
@@ -409,7 +410,8 @@ button:disabled {
     font: inherit;
 }
 
-#upload-dialog textarea {
+#upload-dialog textarea,
+#reject-dialog textarea {
     resize: vertical;
 }
 
@@ -493,4 +495,12 @@ button:disabled {
     max-height: 540px;
     object-fit: contain;
     border-radius: 6px;
+}
+
+#reject-dialog {
+    width: min(520px, calc(100% - 2rem));
+}
+
+#reject-error {
+    color: #ff9c9c;
 }

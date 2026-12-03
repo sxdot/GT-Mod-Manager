@@ -106,7 +106,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if len(os.Args) > 1 {

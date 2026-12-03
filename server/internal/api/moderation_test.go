@@ -35,6 +35,10 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(database.ModerationFeedbackSchema); err != nil {
+		t.Fatal(err)
+	}
+
 	session := func(role string) string {
 		t.Helper()
 		ctx := context.Background()
@@ -146,7 +150,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	check("POST", queue+"/1/decision", contributor, origin, approval, "", 403)
 	check("POST", queue+"/1/decision", admin, "https://elsewhere.example", approval, "", 403)
 	check("POST", queue+"/2/decision", admin, origin, approval, "", 409)
-	check("POST", queue+"/2/decision", admin, origin, `{"decision":"rejected"}`, "", 200)
+	check("POST", queue+"/2/decision", admin, origin, `{"decision":"rejected","reason":"Include the missing textures."}`, "", 200)
 	check("POST", queue+"/1/decision", admin, origin, approval, "", 200)
 	check("POST", queue+"/1/decision", admin, origin, approval, "", 409)
 	check("GET", "/api/v1/versions/2/download", "", "", "", "", 404)
@@ -160,7 +164,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 		t.Fatalf("decided versions still in queue: %s", body)
 	}
 	if body := check("GET", own, contributor, "", "", "", 200); !strings.Contains(body, "\"status\":\"approved\"") || !strings.Contains(body, "\"status\":\"rejected\"") ||
-		!strings.Contains(body, "\"download_available\":true") {
+		!strings.Contains(body, "\"download_available\":true") || !strings.Contains(body, "Include the missing textures.") {
 		t.Fatalf("expected submission history with both decisions: %s", body)
 	}
 

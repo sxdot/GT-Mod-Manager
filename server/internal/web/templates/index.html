@@ -282,6 +282,19 @@
     </div>
 </dialog>
 
+<dialog id="reject-dialog" aria-labelledby="reject-title">
+    <form method="dialog" id="reject-form">
+        <h2 id="reject-title">Reject submission</h2>
+        <label for="reject-reason">Feedback for the contributor (optional)</label>
+        <textarea id="reject-reason" maxlength="512" rows="4"></textarea>
+        <p id="reject-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button value="cancel" formnovalidate>Cancel</button>
+            <button class="primary" value="reject">Reject submission</button>
+        </div>
+    </form>
+</dialog>
+
 <dialog id="submissions-dialog" aria-labelledby="submissions-title">
     <h2 id="submissions-title">My submissions</h2>
     <p id="submissions-status" role="status"></p>

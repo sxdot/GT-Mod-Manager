@@ -15,6 +15,7 @@ type ownSubmission struct {
 	Status    string `json:"status"`
 	ModStatus string `json:"-"`
 	Size      int64  `json:"size_bytes"`
+	Reason    string `json:"rejection_reason,omitempty"`
 	Download  bool   `json:"download_available"`
 }
 
@@ -36,8 +37,10 @@ func (a *AuthAPI) submissions(w http.ResponseWriter, r *http.Request) {
 
 	const pageSize = 25
 	rows, err := a.DB.QueryContext(r.Context(), `
-		SELECT v.id, m.id, m.name, v.version, m.game, m.category, v.status, m.status, v.size_bytes
+		SELECT v.id, m.id, m.name, v.version, m.game, m.category, v.status, m.status, v.size_bytes,
+		       CASE WHEN v.status = 'rejected' THEN COALESCE(f.reason, '') ELSE '' END
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
+		LEFT JOIN moderation_feedback f ON f.version_id = v.id
 		WHERE m.user_id = ? AND (? = 0 OR v.id < ?)
 		ORDER BY v.id DESC LIMIT ?
 	`, user.ID, before, before, pageSize+1)
@@ -51,7 +54,7 @@ func (a *AuthAPI) submissions(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var entry ownSubmission
 		if err := rows.Scan(&entry.ID, &entry.ModID, &entry.Name, &entry.Version, &entry.Game,
-			&entry.Category, &entry.Status, &entry.ModStatus, &entry.Size); err != nil {
+			&entry.Category, &entry.Status, &entry.ModStatus, &entry.Size, &entry.Reason); err != nil {
 			fail(w, 500, "Could not load submissions")
 			return
 		}

@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"gtmodmanager/server/internal/database"
 )
@@ -135,16 +137,26 @@ func (a *ModerationAPI) decide(w http.ResponseWriter, r *http.Request) {
 	}
 	var request struct {
 		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
 	}
 	if r.Header.Get("Content-Type") != "application/json" {
 		fail(w, 415, "Content-Type must be application/json")
 		return
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF ||
 		(request.Decision != "approved" && request.Decision != "rejected") {
 		fail(w, 400, "Invalid moderation decision")
+		return
+	}
+
+	reason := strings.TrimSpace(request.Reason)
+	if len(reason) > 512 || (reason != "" && request.Decision != "rejected") ||
+		strings.IndexFunc(reason, func(ch rune) bool {
+			return unicode.IsControl(ch) && ch != '\n' && ch != '\t'
+		}) >= 0 {
+		fail(w, 400, "Invalid rejection reason")
 		return
 	}
 
@@ -209,6 +221,9 @@ func (a *ModerationAPI) decide(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO moderation_decisions (version_id, admin_id, decision) VALUES (?, ?, ?)
 		`, id, user.ID, request.Decision)
+	}
+	if err == nil && reason != "" {
+		_, err = tx.ExecContext(ctx, "INSERT INTO moderation_feedback (version_id, reason) VALUES (?, ?)", id, reason)
 	}
 	if err == nil {
 		err = tx.Commit()
