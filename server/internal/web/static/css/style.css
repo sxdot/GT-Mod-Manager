@@ -28,7 +28,8 @@ button, input {
     font: inherit;
 }
 
-button {
+button,
+.topbar nav a {
     cursor: pointer;
     color: var(--text);
     background: var(--surface);
@@ -37,7 +38,8 @@ button {
     padding: 10px 16px;
 }
 
-button:hover {
+button:hover,
+.topbar nav a:hover {
     background: var(--surface-hover);
 }
 
@@ -70,10 +72,39 @@ a {
     color: var(--accent);
 }
 
-nav {
+.topbar nav {
+    --surface: #192538;
+    --surface-hover: #253a56;
+    --border: #344d70;
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 10px;
+}
+
+.topbar nav :is(a, button) {
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.topbar nav [aria-current="page"] {
+    background: #233f68;
+    border-color: #5683bc;
+    color: #edf5ff;
+}
+
+.topbar nav [aria-current="page"]:hover {
+    background: #2c4e7e;
+}
+
+.topbar nav :is(a, button):focus-visible {
+    outline: 2px solid #91bbff;
+    outline-offset: 3px;
+}
+
+#account-name:not(:empty) {
+    padding-inline: 6px;
+    color: #a8c8f7;
+    overflow-wrap: anywhere;
 }
 
 .layout {
@@ -277,10 +308,6 @@ dialog input {
         padding: 0 16px;
     }
 
-    nav a {
-        display: none;
-    }
-
     .section-heading {
         align-items: flex-start;
         flex-direction: column;
@@ -331,7 +358,7 @@ button:disabled {
     cursor: not-allowed;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 900px) {
     .topbar {
         height: auto;
         min-height: 72px;
@@ -340,12 +367,12 @@ button:disabled {
         padding: 12px 16px;
     }
 
-    nav {
+    .topbar nav {
         gap: 8px;
         flex-wrap: wrap;
     }
 
-    nav button {
+    .topbar nav :is(a, button) {
         padding: 8px 12px;
         font-size: 13px;
     }
