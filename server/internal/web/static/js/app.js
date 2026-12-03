@@ -539,12 +539,13 @@ moderationRefresh.addEventListener("click", () => loadModeration());
 const catalogSearch = document.getElementById("catalog-search");
 const catalogResults = document.getElementById("catalog-results");
 const catalogStatus = document.getElementById("catalog-status");
+const catalogMore = document.getElementById("catalog-more");
 let catalogGame = "";
 let catalogCategory = "";
 let catalogRequest;
 let searchTimer;
 
-async function refreshCatalog() {
+async function refreshCatalog(append = false) {
     catalogRequest?.abort();
     const request = new AbortController();
     catalogRequest = request;
@@ -553,17 +554,27 @@ async function refreshCatalog() {
         category: catalogCategory,
         q: catalogSearch.value.trim()
     });
+    if (append) query.set("before", catalogMore.dataset.next);
+    catalogMore.hidden = true;
     try {
         const response = await fetch("/api/v1/mods?" + query, { signal: request.signal });
         if (!response.ok) throw new Error();
         const versions = await response.json();
         if (request.signal.aborted) return;
-        catalogResults.replaceChildren();
-        catalogStatus.textContent = versions.length ? "" : "No approved mods match these filters.";
+        if (!append) catalogResults.replaceChildren();
+        const next = response.headers.get("X-GTMods-Next-Cursor");
+        catalogMore.dataset.next = next || "";
+        if (next) catalogMore.href = "/?before=" + next + "#catalog-results";
+        catalogMore.hidden = !next;
+        catalogStatus.textContent = catalogResults.childElementCount || versions.length ?
+            "" : "No approved mods match these filters.";
         versions.forEach(version => {
             const card = document.createElement("article");
             card.className = "submission-card";
-            appendText(card, "h3", version.name + " " + version.version);
+            const title = appendText(card, "h3", "");
+            const details = appendText(title, "a", version.name);
+            details.href = "/mods/" + encodeURIComponent(version.game) + "/" + encodeURIComponent(version.slug);
+            title.append(" " + version.version);
             appendText(card, "p", gameName(version.game) + " · " + version.category);
             if (version.description) appendText(card, "p", version.description);
             const download = appendText(card, "a", "Download ZIP");
@@ -572,10 +583,16 @@ async function refreshCatalog() {
         });
     } catch {
         if (request.signal.aborted) return;
-        catalogResults.replaceChildren();
+        if (!append) catalogResults.replaceChildren();
+        catalogMore.hidden = !append;
         catalogStatus.textContent = "Unable to load the catalog.";
     }
 }
+
+catalogMore.addEventListener("click", event => {
+    event.preventDefault();
+    refreshCatalog(true);
+});
 
 document.querySelectorAll("[data-category]").forEach(button => {
     button.addEventListener("click", () => {

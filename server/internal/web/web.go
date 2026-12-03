@@ -4,11 +4,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
 	"log"
 	"net/http"
+	"strconv"
 
 	"gtmodmanager/server/internal/database"
 )
@@ -19,15 +21,21 @@ var assets embed.FS
 type homePage struct {
 	Catalog       []database.CatalogVersion
 	CatalogError  bool
+	CatalogNext   int64
 	StylesVersion string
 	ScriptVersion string
 }
 
 func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
-	templates, err := template.ParseFS(
-		assets,
-		"templates/*.html",
-	)
+	templates, err := template.New("").Funcs(template.FuncMap{
+		"gameName": func(game string) string {
+			if game == "gt3r" {
+				return "GT3-Revisited"
+			}
+			return "GT4-Revisited"
+		},
+		"archiveSize": archiveSize,
+	}).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return err
 	}
@@ -57,21 +65,68 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	)
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-
-		catalog, err := database.Catalog(r.Context(), db, "", "", "")
+		setPageHeaders(w)
+		var before int64
+		if raw := r.URL.Query().Get("before"); raw != "" {
+			value, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || value < 1 {
+				http.Error(w, "Invalid catalog cursor", http.StatusBadRequest)
+				return
+			}
+			before = value
+		}
+		catalog, next, err := database.Catalog(r.Context(), db, "", "", "", before)
 		if err != nil {
 			log.Printf("Load home catalog: %v", err)
 		}
-		page := homePage{Catalog: catalog, CatalogError: err != nil,
+		page := homePage{Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
 			StylesVersion: stylesVersion, ScriptVersion: scriptVersion}
 		if err := templates.ExecuteTemplate(w, "index.html", page); err != nil {
 			log.Printf("Render home page: %v", err)
 		}
 	})
 
+	mux.HandleFunc("GET /mods/{game}/{slug}", func(w http.ResponseWriter, r *http.Request) {
+		setPageHeaders(w)
+		mod, err := database.FindPublicMod(r.Context(), db, r.PathValue("game"), r.PathValue("slug"))
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			log.Printf("Load public mod: %v", err)
+			http.Error(w, "Unable to load mod", http.StatusInternalServerError)
+			return
+		}
+		page := struct {
+			Mod           database.PublicMod
+			StylesVersion string
+		}{mod, stylesVersion}
+		if err := templates.ExecuteTemplate(w, "mod.html", page); err != nil {
+			log.Printf("Render public mod: %v", err)
+		}
+	})
+
 	return nil
+}
+
+func setPageHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+}
+
+func archiveSize(size int64) string {
+	count := float64(size)
+	for _, unit := range []string{"B", "KiB", "MiB", "GiB"} {
+		if count < 1024 || unit == "GiB" {
+			if unit == "B" {
+				return fmt.Sprintf("%d B", size)
+			}
+			return fmt.Sprintf("%.1f %s", count, unit)
+		}
+		count /= 1024
+	}
+	return fmt.Sprintf("%d B", size)
 }

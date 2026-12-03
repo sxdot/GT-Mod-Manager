@@ -104,13 +104,14 @@
             <div id="catalog-results">
                 {{range .Catalog}}
                 <article class="submission-card">
-                    <h3>{{.Name}} {{.Version}}</h3>
-                    <p>{{if eq .Game "gt3r"}}GT3-Revisited{{else}}GT4-Revisited{{end}} &middot; {{.Category}}</p>
+                    <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
+                    <p>{{gameName .Game}} &middot; {{.Category}}</p>
                     {{if .Description}}<p>{{.Description}}</p>{{end}}
                     <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
                 </article>
                 {{end}}
             </div>
+            <a id="catalog-more" class="catalog-more"{{if .CatalogNext}} href="/?before={{.CatalogNext}}#catalog-results" data-next="{{.CatalogNext}}"{{else}} hidden{{end}}>Load more mods</a>
         </section>
 
         <footer>

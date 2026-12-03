@@ -7,6 +7,7 @@ import (
 
 type CatalogVersion struct {
 	ID          int64  `json:"id"`
+	Slug        string `json:"slug"`
 	Name        string `json:"name"`
 	Game        string `json:"game"`
 	Category    string `json:"category"`
@@ -14,30 +15,40 @@ type CatalogVersion struct {
 	Version     string `json:"version"`
 }
 
-func Catalog(ctx context.Context, db *sql.DB, game, category, search string) ([]CatalogVersion, error) {
+func Catalog(ctx context.Context, db *sql.DB, game, category, search string, before int64) ([]CatalogVersion, int64, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT v.id, m.name, m.game, m.category, m.description, v.version
+		SELECT v.id, m.slug, m.name, m.game, m.category, m.description, v.version
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
 		WHERE m.status = 'approved' AND v.status = 'approved'
+		  AND (? = 0 OR v.id < ?)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM mod_versions newer
+		      WHERE newer.mod_id = m.id AND newer.status = 'approved' AND newer.id > v.id
+		  )
 		  AND (? = '' OR m.game = ?)
 		  AND (? = '' OR m.category = ?)
 		  AND (? = '' OR instr(lower(m.name || ' ' || m.description), lower(?)) > 0)
-		ORDER BY v.id DESC LIMIT 50
-	`, game, game, category, category, search, search)
+		ORDER BY v.id DESC LIMIT 51
+	`, before, before, game, game, category, category, search, search)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	mods := make([]CatalogVersion, 0)
 	for rows.Next() {
 		var v CatalogVersion
-		if err := rows.Scan(&v.ID, &v.Name, &v.Game, &v.Category, &v.Description, &v.Version); err != nil {
-			return nil, err
+		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.Description, &v.Version); err != nil {
+			return nil, 0, err
 		}
 		mods = append(mods, v)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return mods, nil
+	var next int64
+	if len(mods) > 50 {
+		mods = mods[:50]
+		next = mods[len(mods)-1].ID
+	}
+	return mods, next, nil
 }

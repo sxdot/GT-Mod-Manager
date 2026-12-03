@@ -16,6 +16,8 @@ The existing Go, SQLite, embedded web frontend, Caddy, account handling, and pen
 
 The contributor dashboard is live. The production homepage, versioned script, and HTTP 401 for unauthenticated history requests were verified. Signed-in users can open **My submissions** to see their own pending, approved, and rejected versions. Public download links appear for approved entries. The endpoint and paginated history reuse the existing session and database without a schema migration.
 
-Next work covers individual public mod pages, catalog pagination, and mod version management, followed by screenshots and licensing, upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
+Public mod detail pages and catalog pagination are implemented in source, awaiting deployment. Mod pages show approved version history, changelogs, checksums, and ZIP downloads. The catalog shows the latest approved version of each mod and loads up to 50 mods per page.
+
+Next work covers mod version management, followed by screenshots and licensing, upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
 
 The public homepage renders approved catalog entries in its initial HTML and uses content-versioned CSS and JavaScript URLs.

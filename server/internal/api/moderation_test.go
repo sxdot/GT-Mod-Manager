@@ -14,6 +14,7 @@ import (
 
 	"gtmodmanager/server/internal/auth"
 	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/web"
 )
 
 func TestModerationAndPublicDownload(t *testing.T) {
@@ -77,6 +78,9 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	adminAPI.RegisterRoutes(mux)
 	downloads.RegisterRoutes(mux)
 	adminAPI.Auth.RegisterRoutes(mux)
+	if err := web.RegisterRoutes(mux, db); err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client := server.Client()
@@ -119,6 +123,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	check("GET", queue+"/1/download", contributor, "", "", "", 403)
 	check("GET", queue+"/1/download", admin, "", "", "", 200)
 	check("GET", public, "", "", "", "", 404)
+	check("GET", "/mods/gt4r/example", "", "", "", "", 404)
 	if body := check("GET", "/api/v1/mods", "", "", "", "", 200); strings.TrimSpace(body) != "[]" {
 		t.Fatalf("pending version exposed in catalog: %s", body)
 	}
@@ -162,4 +167,45 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM moderation_decisions WHERE admin_id = 2").Scan(&auditCount); err != nil || auditCount != 2 {
 		t.Fatalf("expected two recorded decisions, got %d: %v", auditCount, err)
 	}
+	if _, err := db.Exec(`
+		INSERT INTO mod_versions (id, mod_id, version, filename, storage_path, size_bytes, sha256, changelog, status)
+		VALUES (3, 1, '1.3', 'example-1.3.zip', 'mods/upload-3.zip', 4, 'checked', '<script>example</script>', 'approved'),
+		       (4, 1, 'private-version', 'example-private.zip', 'mods/upload-4.zip', 4, 'private-hash', 'private-changelog', 'pending');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	body := check("GET", "/mods/gt4r/example", "", "", "", "", 200)
+	for _, expected := range []string{"Example", "1.3", "1.2", "checked", "&lt;script&gt;example", "/api/v1/versions/3/download"} {
+		if !strings.Contains(body, expected) {
+			t.Errorf("mod page missing %q", expected)
+		}
+	}
+	if strings.Contains(body, "private-") || strings.Contains(body, "<script>") {
+		t.Fatal("mod page exposed unpublished metadata or unescaped changelog")
+	}
+	check("GET", "/mods/gt3r/another", "", "", "", "", 404)
+	body = check("GET", "/api/v1/mods", "", "", "", "", 200)
+	if strings.Count(body, "Example") != 1 || !strings.Contains(body, "1.3") || strings.Contains(body, "1.2") {
+		t.Fatalf("catalog did not select the latest approved version: %s", body)
+	}
+	if _, err := db.Exec(`
+		WITH RECURSIVE entries(i) AS (SELECT 101 UNION ALL SELECT i + 1 FROM entries WHERE i < 151)
+		INSERT INTO mods (id, user_id, name, slug, game, category, status)
+		SELECT i, 1, 'Fixture ' || i, 'fixture-' || i, 'gt4r', 'cars', 'approved' FROM entries;
+		INSERT INTO mod_versions (id, mod_id, version, filename, storage_path, size_bytes, sha256, status)
+		SELECT id, id, '1', 'fixture.zip', 'mods/upload-' || id || '.zip', 4, 'fixture', 'approved'
+		FROM mods WHERE id >= 101;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	body = check("GET", "/", "", "", "", "", 200)
+	if !strings.Contains(body, "before=102#catalog-results") || strings.Contains(body, "Fixture 101") {
+		t.Fatal("homepage did not show the first catalog page and cursor")
+	}
+	body = check("GET", "/api/v1/mods?before=102", "", "", "", "", 200)
+	if !strings.Contains(body, "Fixture 101") || !strings.Contains(body, "Example") || strings.Contains(body, "Fixture 102") {
+		t.Fatalf("unexpected second catalog page: %s", body)
+	}
+	check("GET", "/api/v1/mods?before=0", "", "", "", "", 400)
+
 }

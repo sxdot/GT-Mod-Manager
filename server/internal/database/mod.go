@@ -1,0 +1,55 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+)
+
+type PublicMod struct {
+	Name        string
+	Game        string
+	Category    string
+	Username    string
+	Description string
+	Versions    []PublicVersion
+}
+
+type PublicVersion struct {
+	ID        int64
+	Version   string
+	Changelog string
+	Size      int64
+	SHA256    string
+}
+
+func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMod, error) {
+	var mod PublicMod
+	rows, err := db.QueryContext(ctx, `
+		SELECT m.name, m.game, m.category, u.username, m.description,
+		       v.id, v.version, v.changelog, v.size_bytes, v.sha256
+		FROM mods m
+		JOIN users u ON u.id = m.user_id
+		JOIN mod_versions v ON v.mod_id = m.id
+		WHERE m.game = ? AND m.slug = ? AND m.status = 'approved' AND v.status = 'approved'
+		ORDER BY v.id DESC
+	`, game, slug)
+	if err != nil {
+		return mod, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v PublicVersion
+		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.Username, &mod.Description,
+			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256); err != nil {
+			return mod, err
+		}
+		mod.Versions = append(mod.Versions, v)
+	}
+	if err := rows.Err(); err != nil {
+		return mod, err
+	}
+	if len(mod.Versions) == 0 {
+		return mod, sql.ErrNoRows
+	}
+	return mod, nil
+}

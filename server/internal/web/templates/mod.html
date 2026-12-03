@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <title>{{.Mod.Name}} · GT Mod Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+</head>
+<body>
+<header class="topbar">
+    <a href="/" class="brand"><span class="logo">GT</span><span>MOD MANAGER</span></a>
+    <nav><a href="/#catalog-results">Discover</a></nav>
+</header>
+<main class="mod-page">
+    <section class="hero">
+        <p>{{gameName .Mod.Game}} &middot; {{.Mod.Category}} &middot; By {{.Mod.Username}}</p>
+        <h1>{{.Mod.Name}}</h1>
+        {{if .Mod.Description}}<p class="mod-description">{{.Mod.Description}}</p>{{end}}
+    </section>
+    <section aria-labelledby="version-title">
+        <h2 id="version-title">Versions</h2>
+        {{range .Mod.Versions}}
+        <article class="submission-card">
+            <h3>{{.Version}}</h3>
+            {{if .Changelog}}<p>{{.Changelog}}</p>{{end}}
+            <p><a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a> &middot; {{archiveSize .Size}}</p>
+            <details>
+                <summary>SHA-256 checksum</summary>
+                <code>{{.SHA256}}</code>
+            </details>
+        </article>
+        {{end}}
+    </section>
+</main>
+</body>
+</html>

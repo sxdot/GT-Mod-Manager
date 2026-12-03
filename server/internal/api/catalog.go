@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 
 	"gtmodmanager/server/internal/database"
 )
@@ -13,10 +14,22 @@ func (a *DownloadAPI) catalog(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Invalid catalog filter")
 		return
 	}
-	mods, err := database.Catalog(r.Context(), a.DB, game, category, search)
+	var before int64
+	if raw := query.Get("before"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value < 1 {
+			fail(w, 400, "Invalid catalog cursor")
+			return
+		}
+		before = value
+	}
+	mods, next, err := database.Catalog(r.Context(), a.DB, game, category, search, before)
 	if err != nil {
 		fail(w, 500, "Could not load mods")
 		return
+	}
+	if next != 0 {
+		w.Header().Set("X-GTMods-Next-Cursor", strconv.FormatInt(next, 10))
 	}
 	respond(w, 200, mods)
 }

@@ -458,3 +458,24 @@ button:disabled {
 .category.selected {
     background: #263149;
 }
+
+.catalog-more {
+    display: inline-block;
+    padding: 10px 16px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+}
+
+.catalog-more:hover {
+    background: var(--surface-hover);
+}
+
+.mod-page {
+    max-width: 980px;
+    margin: 0 auto;
+}
+
+.mod-page .mod-description {
+    white-space: pre-wrap;
+}
