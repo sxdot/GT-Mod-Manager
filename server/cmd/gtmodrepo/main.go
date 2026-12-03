@@ -1,0 +1,137 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+func env(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func main() {
+	addr := env("LISTEN_ADDR", "127.0.0.1:8090")
+	dbPath := env("DATABASE_PATH",
+		"/var/lib/gt-mod-repo/database/repository.db")
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	db.SetMaxOpenConns(1)
+
+	if err := db.Ping(); err != nil {
+		log.Fatal(err)
+	}
+
+	schema := `
+	PRAGMA journal_mode=WAL;
+	PRAGMA foreign_keys=ON;
+	PRAGMA busy_timeout=5000;
+
+	CREATE TABLE IF NOT EXISTS users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+		email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+		password_hash TEXT NOT NULL,
+		role TEXT NOT NULL DEFAULT 'contributor'
+			CHECK(role IN ('contributor', 'admin')),
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE TABLE IF NOT EXISTS mods (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		name TEXT NOT NULL,
+		slug TEXT NOT NULL,
+		description TEXT NOT NULL DEFAULT '',
+		game TEXT NOT NULL CHECK(game IN ('gt3r', 'gt4r')),
+		category TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'pending'
+			CHECK(status IN ('pending', 'approved', 'rejected')),
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(game, slug)
+	);
+
+	CREATE TABLE IF NOT EXISTS mod_versions (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		mod_id INTEGER NOT NULL REFERENCES mods(id),
+		version TEXT NOT NULL,
+		filename TEXT NOT NULL,
+		storage_path TEXT NOT NULL UNIQUE,
+		size_bytes INTEGER NOT NULL CHECK(size_bytes >= 0),
+		sha256 TEXT NOT NULL,
+		changelog TEXT NOT NULL DEFAULT '',
+		downloads INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'pending'
+			CHECK(status IN ('pending', 'approved', 'rejected')),
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(mod_id, version)
+	);
+
+	CREATE TABLE IF NOT EXISTS sessions (
+		token_hash TEXT PRIMARY KEY,
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		expires_at DATETIME NOT NULL
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_mods_game
+		ON mods(game, status);
+
+	CREATE INDEX IF NOT EXISTS idx_versions_mod
+		ON mod_versions(mod_id, status);
+	`
+
+	if _, err := db.Exec(schema); err != nil {
+		log.Fatal("Database initialization failed: ", err)
+	}
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		if err := db.PingContext(r.Context()); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]string{
+				"status": "unhealthy",
+			})
+			return
+		}
+
+		json.NewEncoder(w).Encode(map[string]string{
+			"status":   "ok",
+			"service":  "GT Mod Manager",
+			"version":  "0.1.0",
+			"database": "connected",
+		})
+	})
+
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte("GT Mod Manager repository backend is online.\n"))
+	})
+
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+
+	log.Printf("GT Mod Manager listening on %s", addr)
+	log.Fatal(server.ListenAndServe())
+}
