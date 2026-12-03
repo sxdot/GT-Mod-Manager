@@ -2,7 +2,9 @@
 
 The Qt 6 Widgets client browses approved mods, searches by name, filters by game and category, shows mod details and version history inside the app, and downloads ZIPs with size and SHA-256 verification. The game folder buttons check the Revisited profile paths and prompt for a folder if needed.
 
-Build with CMake, a C++17 compiler, and Qt 6.4 or later with Widgets and Network.
+The native installer can install an approved version into a Revisited mods folder, keep the previous version for rollback, and uninstall manager-owned mods. Use **Installed mods** to manage them when the repository is offline. The installer reports shared game assets and refuses to overwrite an unmanaged folder or files edited outside the app.
+
+Build from the repository source with CMake, a C++17 compiler, Qt 6.4 or later with Widgets and Network, and the Go toolchain specified in go.mod. CMake builds the installer helper alongside the app.
 
     cmake -S client -B build/client -DCMAKE_BUILD_TYPE=Release
     cmake --build build/client --parallel 2
@@ -10,4 +12,4 @@ Build with CMake, a C++17 compiler, and Qt 6.4 or later with Widgets and Network
 
 Run gtmodmanager from the build output. The default repository is https://gtmods.privatedns.org. Use --repository for an isolated server. Full release history, screenshots, and verified downloads require the current repository API. Older servers provide the catalog description and latest version.
 
-Automatic installation, conflict handling, rollback, and standalone packages are pending.
+Keep gtmodinstall (gtmodinstall.exe on Windows) next to the app when moving a development build.

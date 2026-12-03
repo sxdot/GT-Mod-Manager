@@ -1,0 +1,345 @@
+package installer
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode"
+
+	"gtmodmanager/server/internal/archive"
+)
+
+const MaxArchiveBytes = 8 << 30
+
+type folder struct {
+	ID   string `json:"id"`
+	Hash string `json:"sha256"`
+}
+
+func stageArchive(ctx context.Context, filename, digest, slug, work string) ([]folder, error) {
+	input, err := os.Open(filename)
+	if err != nil {
+		return nil, err
+	}
+	defer input.Close()
+	info, err := input.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > MaxArchiveBytes {
+		return nil, fmt.Errorf("invalid ZIP file or size")
+	}
+	out, err := os.Create(filepath.Join(work, "archive.zip"))
+	if err != nil {
+		return nil, err
+	}
+	hash := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(out, hash), io.LimitReader(input, MaxArchiveBytes+1))
+	closeErr := out.Close()
+	if copyErr != nil || closeErr != nil || n != info.Size() || digest != hex.EncodeToString(hash.Sum(nil)) {
+		return nil, fmt.Errorf("ZIP failed size or SHA-256 verification")
+	}
+	archivePath := out.Name()
+	if _, err := archive.VerifyZIP(ctx, archivePath); err != nil {
+		return nil, err
+	}
+	reader, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+
+	files := make([]*zip.File, 0, len(reader.File))
+	var candidates []string
+	tops := make(map[string]bool)
+	for _, entry := range reader.File {
+		if entry.FileInfo().IsDir() || ignored(entry.Name) {
+			continue
+		}
+		for _, component := range strings.Split(entry.Name, "/") {
+			if len(component) > 255 {
+				return nil, fmt.Errorf("ZIP path component is too long")
+			}
+		}
+		files = append(files, entry)
+		if top, _, ok := strings.Cut(entry.Name, "/"); ok {
+			tops[top+"/"] = true
+		}
+		if strings.EqualFold(path.Base(entry.Name), "mod.ini") {
+			prefix := strings.TrimSuffix(entry.Name, path.Base(entry.Name))
+			if strings.Count(prefix, "/") <= 4 {
+				candidates = append(candidates, prefix)
+			}
+		}
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		if len(candidates[i]) == len(candidates[j]) {
+			return candidates[i] < candidates[j]
+		}
+		return len(candidates[i]) < len(candidates[j])
+	})
+	var roots []string
+	rootLookup := make(map[string]bool)
+	for _, candidate := range candidates {
+		if _, found := containingRoot(candidate, rootLookup); !found {
+			roots = append(roots, candidate)
+			rootLookup[candidate] = true
+		}
+	}
+	if len(roots) == 0 {
+		for _, entry := range files {
+			if hasContentFolder(entry.Name) {
+				roots = []string{""}
+				break
+			}
+		}
+		if len(roots) == 0 && len(tops) == 1 {
+			for top := range tops {
+				for _, entry := range files {
+					if strings.HasPrefix(entry.Name, top) && hasContentFolder(strings.TrimPrefix(entry.Name, top)) {
+						roots = []string{top}
+						break
+					}
+				}
+			}
+		}
+	}
+	if len(roots) == 0 {
+		return nil, fmt.Errorf("ZIP has no Revisited mod folder")
+	}
+
+	ids := make(map[string]bool)
+	rootIDs := make(map[string]string)
+	result := make([]folder, 0, len(roots))
+	for _, prefix := range roots {
+		id := folderID(slug)
+		if prefix != "" {
+			id = folderID(path.Base(strings.TrimSuffix(prefix, "/")))
+		}
+		if id == "" {
+			id = "mod"
+		}
+		base := id
+		for suffix := 2; ids[strings.ToLower(id)]; suffix++ {
+			id = fmt.Sprintf("%s-%d", base, suffix)
+		}
+		ids[strings.ToLower(id)] = true
+		rootIDs[prefix] = id
+		result = append(result, folder{ID: id})
+	}
+
+	stage, err := os.OpenRoot(work)
+	if err != nil {
+		return nil, err
+	}
+	defer stage.Close()
+	for _, entry := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		prefix, found := containingRoot(entry.Name, rootIDs)
+		if !found {
+			continue
+		}
+		rel := strings.TrimPrefix(entry.Name, prefix)
+		if strings.EqualFold(rel, "mod.ini") {
+			if entry.UncompressedSize64 > 64<<10 {
+				return nil, fmt.Errorf("mod.ini exceeds the upstream size limit")
+			}
+			rel = "mod.ini"
+		}
+		name := filepath.Join("incoming", rootIDs[prefix], filepath.FromSlash(rel))
+		if err := extractEntry(stage, name, entry); err != nil {
+			return nil, err
+		}
+	}
+	for i := range result {
+		digest, err := fingerprint(filepath.Join(work, "incoming", result[i].ID))
+		if err != nil {
+			return nil, err
+		}
+		result[i].Hash = digest
+		if err := syncTree(filepath.Join(work, "incoming", result[i].ID)); err != nil {
+			return nil, err
+		}
+	}
+	if err := syncDirectory(filepath.Join(work, "incoming")); err != nil {
+		return nil, err
+	}
+	return result, syncDirectory(work)
+}
+
+func containingRoot[T any](name string, entries map[string]T) (string, bool) {
+	if _, exists := entries[""]; exists {
+		return "", true
+	}
+	for i := strings.IndexByte(name, '/'); i >= 0; {
+		prefix := name[:i+1]
+		if _, exists := entries[prefix]; exists {
+			return prefix, true
+		}
+		next := strings.IndexByte(name[i+1:], '/')
+		if next < 0 {
+			break
+		}
+		i += next + 1
+	}
+	return "", false
+}
+
+func ignored(name string) bool {
+	for _, component := range strings.Split(name, "/") {
+		if strings.EqualFold(component, "__MACOSX") || strings.EqualFold(component, ".DS_Store") ||
+			strings.EqualFold(component, "Thumbs.db") || strings.HasPrefix(component, "._") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasContentFolder(name string) bool {
+	top, _, ok := strings.Cut(name, "/")
+	if !ok {
+		return false
+	}
+	switch top {
+	case "files", "cars", "makers", "events", "textures", "liveries", "wheels":
+		return true
+	default:
+		return false
+	}
+}
+
+func folderID(name string) string {
+	var result strings.Builder
+	last := byte(0)
+	for _, ch := range []byte(name) {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+			ch == '.' || ch == '_' || ch == '-') {
+			ch = '_'
+			if last == '_' {
+				continue
+			}
+		}
+		result.WriteByte(ch)
+		last = ch
+	}
+	id := strings.TrimRight(strings.TrimLeft(result.String(), "._-"), "._")
+	if len(id) > 48 {
+		id = strings.TrimRight(id[:48], "._")
+	}
+	base, _, _ := strings.Cut(id, ".")
+	base = strings.ToUpper(base)
+	switch base {
+	case "CON", "PRN", "AUX", "NUL":
+		return id + "_mod"
+	}
+	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) &&
+		base[3] >= '1' && base[3] <= '9' {
+		return id + "_mod"
+	}
+	return id
+}
+
+func extractEntry(root *os.Root, name string, entry *zip.File) error {
+	if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
+		return err
+	}
+	dst, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if err != nil {
+		return err
+	}
+	src, err := entry.Open()
+	if err != nil {
+		dst.Close()
+		return err
+	}
+	n, copyErr := io.Copy(dst, src)
+	src.Close()
+	syncErr := dst.Sync()
+	closeErr := dst.Close()
+	if copyErr != nil || syncErr != nil || closeErr != nil || uint64(n) != entry.UncompressedSize64 {
+		return fmt.Errorf("could not extract %q", entry.Name)
+	}
+	return nil
+}
+
+func fingerprint(root string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			fmt.Fprintf(h, "d%s\x00", filepath.ToSlash(rel))
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("unexpected file type in %s", p)
+		}
+		file, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.New()
+		_, err = io.Copy(sum, file)
+		file.Close()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "f%s\x00%x", filepath.ToSlash(rel), sum.Sum(nil))
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil)), err
+}
+
+func overlapKey(rel string) string {
+	rel = strings.ToLower(filepath.ToSlash(rel))
+	top, tail, ok := strings.Cut(rel, "/")
+	if !ok {
+		return ""
+	}
+	if top == "textures" && strings.HasSuffix(tail, ".png") {
+		stem := strings.TrimSuffix(path.Base(tail), ".png")
+		if len(stem) >= 16 {
+			key := stem[len(stem)-16:]
+			if _, err := hex.DecodeString(key); err == nil {
+				return "textures/" + key
+			}
+		}
+	}
+	if !hasContentFolder(rel) || strings.IndexFunc(rel, unicode.IsControl) >= 0 {
+		return ""
+	}
+	return rel
+}
+
+func syncTree(root string) error {
+	var directories []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			directories = append(directories, p)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	for i := len(directories) - 1; i >= 0; i-- {
+		if err := syncDirectory(directories[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}

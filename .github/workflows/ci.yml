@@ -28,6 +28,9 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qt6-base-dev ninja-build
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
       - run: cmake -S client -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build/desktop --parallel 2
       - run: ctest --test-dir build/desktop --output-on-failure
@@ -40,6 +43,9 @@ jobs:
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
       - run: cmake -S client -B build/desktop -A x64
       - run: cmake --build build/desktop --config Release --parallel 2
       - run: ctest --test-dir build/desktop -C Release --output-on-failure
@@ -47,7 +53,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item build/desktop/Release/gtmodmanager.exe dist/
+          Copy-Item build/desktop/Release/gtmodmanager.exe, build/desktop/gtmodinstall.exe dist/
           windeployqt --release --no-translations dist/gtmodmanager.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path dist/Qt6Widgets.dll) -or !(Test-Path dist/platforms/qwindows.dll)) {

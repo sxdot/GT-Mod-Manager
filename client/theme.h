@@ -26,7 +26,7 @@ inline QString desktopTheme()
             background: #192538; color: #edf0f7; border: 1px solid #344d70;
             border-radius: 6px; padding: 7px 11px;
         }
-        QPushButton:hover { background: #253a56; }
+        QPushButton#pageTab:checked { background: #233f68; border-color: #5683bc; }\n        QPushButton:hover { background: #253a56; }
         QPushButton:focus, QLineEdit:focus, QComboBox:focus { border-color: #8bb3ff; }
         QPushButton:disabled, QComboBox:disabled { color: #8290a8; background: #1a202d; }
         QPushButton#download { background: #275eb8; border-color: #5683bc; font-weight: 700; }

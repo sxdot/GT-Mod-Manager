@@ -1,8 +1,10 @@
 #include "mainwindow.h"
 #include "gameprofiles.h"
+#include "installerclient.h"
 #include "theme.h"
 
 #include <QComboBox>
+#include <QCloseEvent>
 #include <QSplitter>
 #include <QSignalBlocker>
 #include <QPixmap>
@@ -24,10 +26,13 @@
 #include <QLocale>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMap>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProgressBar>
+#include <QMessageBox>
+#include <QTemporaryDir>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -103,6 +108,19 @@ QString filterValue(const QListWidget *list)
     return row ? row->data(Qt::UserRole).toString() : QString();
 }
 
+struct LocalCatalog {
+    QList<CatalogEntry> mods;
+    QStringList errors;
+    qsizetype remaining = 0;
+};
+
+struct InstallRequest {
+    QString folder;
+    QString operation;
+    CatalogEntry entry;
+    std::shared_ptr<QTemporaryDir> archive;
+};
+
 struct Transfer {
     Transfer(const QString &name, const CatalogEntry &entry)
         : file(name), size(entry.size), checksum(entry.checksum)
@@ -137,6 +155,16 @@ public:
         header->addWidget(label(QStringLiteral("GT"), "brandMark", topbar));
         header->addWidget(label(QStringLiteral("MOD MANAGER"), "brandName", topbar));
         header->addStretch();
+        discoverTab_ = new QPushButton(QStringLiteral("Discover"), topbar);
+        installedTab_ = new QPushButton(QStringLiteral("Installed mods"), topbar);
+        for (auto *tab : {discoverTab_, installedTab_}) {
+            tab->setObjectName(QStringLiteral("pageTab"));
+            tab->setCheckable(true);
+            header->addWidget(tab);
+        }
+        discoverTab_->setChecked(true);
+        connect(discoverTab_, &QPushButton::clicked, this, [this] { changeView(false); });
+        connect(installedTab_, &QPushButton::clicked, this, [this] { changeView(true); });
         auto *refresh = new QPushButton(QStringLiteral("Refresh catalog"), topbar);
         header->addWidget(refresh);
         layout->addWidget(topbar);
@@ -152,7 +180,8 @@ public:
         hero->setObjectName(QStringLiteral("hero"));
         auto *intro = new QVBoxLayout(hero);
         intro->setContentsMargins(16, 13, 16, 13);
-        intro->addWidget(label(QStringLiteral("Discover mods"), "pageTitle", hero));
+        viewTitle_ = label(QStringLiteral("Discover mods"), "pageTitle", hero);
+        intro->addWidget(viewTitle_);
         search_ = new QLineEdit(hero);
         search_->setPlaceholderText(QStringLiteral("Search mods"));
         search_->setAccessibleName(QStringLiteral("Search mods"));
@@ -165,7 +194,8 @@ public:
         auto *catalog = new QFrame(columns);
         catalog->setObjectName(QStringLiteral("panel"));
         auto *catalogLayout = new QVBoxLayout(catalog);
-        catalogLayout->addWidget(label(QStringLiteral("Latest modifications"), "sectionTitle", catalog));
+        listTitle_ = label(QStringLiteral("Latest modifications"), "sectionTitle", catalog);
+        catalogLayout->addWidget(listTitle_);
         list_ = new QListWidget(catalog);
         list_->setObjectName(QStringLiteral("catalog"));
         list_->setAccessibleName(QStringLiteral("Approved mods"));
@@ -199,6 +229,9 @@ public:
         connect(list_, &QListWidget::currentRowChanged, this, [this] { selectMod(); });
         connect(versions_, &QComboBox::currentIndexChanged, this, [this] { showRelease(); });
         connect(fetch_, &QPushButton::clicked, this, [this] { download(); });
+        connect(install_, &QPushButton::clicked, this, [this] { installRelease(); });
+        connect(rollback_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("rollback")); });
+        connect(uninstall_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("uninstall")); });
         connect(cancel_, &QPushButton::clicked, this, [this] {
             if (downloadReply_) {
                 downloadReply_->abort();
@@ -207,6 +240,17 @@ public:
         more_->hide();
         showRelease();
         loadCatalog();
+    }
+
+protected:
+    void closeEvent(QCloseEvent *event) override
+    {
+        if (installerBusy_) {
+            statusBar()->showMessage(QStringLiteral("Wait for the mod changes to finish before closing."));
+            event->ignore();
+            return;
+        }
+        QMainWindow::closeEvent(event);
     }
 
 private:
@@ -281,6 +325,19 @@ private:
         cancel_ = new QPushButton(QStringLiteral("Cancel download"), panel);
         actions->addWidget(cancel_);
         layout->addLayout(actions);
+
+        installedStatus_ = label({}, "muted", panel);
+        installedStatus_->setWordWrap(true);
+        layout->addWidget(installedStatus_);
+        auto *manage = new QHBoxLayout();
+        install_ = new QPushButton(QStringLiteral("Install version"), panel);
+        rollback_ = new QPushButton(QStringLiteral("Roll back"), panel);
+        uninstall_ = new QPushButton(QStringLiteral("Uninstall"), panel);
+        manage->addWidget(install_);
+        manage->addWidget(rollback_);
+        manage->addWidget(uninstall_);
+        manage->addStretch();
+        layout->addLayout(manage);
         progress_ = new QProgressBar(panel);
         progress_->setRange(0, 100);
         progress_->hide();
@@ -325,8 +382,97 @@ private:
         return reply;
     }
 
+    void changeView(bool installed)
+    {
+        discoverTab_->setChecked(!installed);
+        installedTab_->setChecked(installed);
+        if (installedOnly_ == installed)
+            return;
+        installedOnly_ = installed;
+        search_->setVisible(!installed);
+        category_->setEnabled(!installed);
+        viewTitle_->setText(installed ? QStringLiteral("Installed mods") : QStringLiteral("Discover mods"));
+        listTitle_->setText(installed ? QStringLiteral("Managed installations") : QStringLiteral("Latest modifications"));
+        list_->setAccessibleName(installed ? QStringLiteral("Installed mods") : QStringLiteral("Approved mods"));
+        entries_.clear();
+        list_->clear();
+        loadCatalog();
+    }
+
+    void loadInstalledCatalog()
+    {
+        auto *previous = catalogReply_;
+        catalogReply_ = nullptr;
+        if (previous)
+            previous->abort();
+        const int request = ++localCatalogRequest_;
+        more_->hide();
+        entries_.clear();
+        list_->clear();
+        if (!installer_.available()) {
+            statusBar()->showMessage(QStringLiteral("Installation helper unavailable."));
+            return;
+        }
+        QMap<QString, QStringList> folders;
+        const QString gameFilter = filterValue(game_);
+        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+            if (!gameFilter.isEmpty() && gameFilter != key)
+                continue;
+            const auto folder = gameFolder(key, false);
+            if (!folder.isEmpty())
+                folders[folder].append(key);
+        }
+        if (folders.isEmpty()) {
+            statusBar()->showMessage(QStringLiteral("No game mods folders were found."));
+            return;
+        }
+
+        statusBar()->showMessage(QStringLiteral("Loading installed mods…"));
+        auto local = std::make_shared<LocalCatalog>();
+        local->remaining = folders.size();
+        for (auto folder = folders.cbegin(); folder != folders.cend(); ++folder) {
+            const auto games = folder.value();
+            installer_.run(folder.key(), {}, [this, games, local, request](int code, const QJsonObject &result, const QString &error) {
+                if (localCatalogRequest_ != request)
+                    return;
+                if (code != 0)
+                    local->errors.append(error);
+                for (const auto value : result.value(QStringLiteral("installed")).toArray()) {
+                    const auto item = value.toObject();
+                    const QString key = item.value(QStringLiteral("key")).toString();
+                    CatalogEntry entry;
+                    entry.game = key.left(4);
+                    entry.slug = key.mid(5);
+                    entry.name = entry.slug;
+                    entry.version = item.value(QStringLiteral("current")).toObject().value(QStringLiteral("version")).toString();
+                    if (games.contains(entry.game))
+                        local->mods.append(entry);
+                }
+                if (--local->remaining != 0)
+                    return;
+                entries_ = local->mods;
+                for (const auto &entry : entries_) {
+                    list_->addItem(entry.name + QStringLiteral("\n") + entry.version + QStringLiteral(" · ") +
+                                   gameProfile(entry.game).label);
+                }
+                if (!local->errors.isEmpty()) {
+                    statusBar()->showMessage(local->errors.join(QStringLiteral("; ")));
+                } else {
+                    statusBar()->showMessage(entries_.isEmpty() ? QStringLiteral("No mods installed by GT Mod Manager.") : QString());
+                }
+                if (!entries_.isEmpty())
+                    list_->setCurrentRow(0);
+            });
+        }
+    }
+
     void loadCatalog(bool append = false)
     {
+        if (installedOnly_) {
+            loadInstalledCatalog();
+            return;
+        }
+        ++localCatalogRequest_;
         auto *previous = catalogReply_;
         catalogReply_ = nullptr;
         if (previous)
@@ -399,10 +545,13 @@ private:
 
         const auto *entry = selection();
         title_->setText(entry ? entry->name : QStringLiteral("Select a mod"));
-        meta_->setText(entry ? gameProfile(entry->game).label + QStringLiteral(" · ") + entry->category : QString());
+        const QString gameLabel = entry ? gameProfile(entry->game).label : QString();
+        meta_->setText(entry && !entry->category.isEmpty() ?
+            gameLabel + QStringLiteral(" · ") + entry->category : gameLabel);
         description_ = entry ? entry->description : QString();
         setVersions(entry ? QList<CatalogEntry>{*entry} : QList<CatalogEntry>());
-        if (!entry)
+        refreshInstalled();
+        if (!entry || installedOnly_)
             return;
 
         const auto base = *entry;
@@ -502,27 +651,189 @@ private:
         });
     }
 
+    QString installKey(const CatalogEntry &entry) const
+    {
+        return entry.game + u'-' + entry.slug;
+    }
+
     void updateDownloadActions()
     {
         const auto *release = selectedRelease();
-        fetch_->setEnabled(release && release->canDownload() && !downloadReply_);
+        const bool busy = downloadReply_ || installerBusy_;
+        fetch_->setEnabled(release && release->canDownload() && !busy);
         fetch_->setToolTip(release && !release->canDownload() ?
             QStringLiteral("Archive size and checksum are unavailable from this repository.") : QString());
         cancel_->setVisible(downloadReply_ != nullptr);
+        const bool installed = !installedVersion_.isEmpty();
+        install_->setText(installed ? QStringLiteral("Install this version") : QStringLiteral("Install version"));
+        if (installed && release && release->version == installedVersion_)
+            install_->setText(QStringLiteral("Installed"));
+        install_->setEnabled(release && release->canDownload() && installer_.available() &&
+            !busy && !checkingInstalled_ && release->version != installedVersion_);
+        rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
+        uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
     }
 
-    void download()
+    void refreshInstalled()
+    {
+        const auto request = ++installationRequest_;
+        checkingInstalled_ = false;
+        installedVersion_.clear();
+        previousVersion_.clear();
+        installedStatus_->clear();
+        updateDownloadActions();
+        if (installerBusy_)
+            return;
+        const auto *entry = selection();
+        if (!entry)
+            return;
+        if (!installer_.available()) {
+            installedStatus_->setText(QStringLiteral("Installation helper unavailable."));
+            return;
+        }
+        const QString folder = gameFolder(entry->game, false);
+        if (folder.isEmpty()) {
+            installedStatus_->setText(QStringLiteral("Choose a game mods folder when installing."));
+            return;
+        }
+        const auto key = installKey(*entry);
+        checkingInstalled_ = true;
+        installedStatus_->setText(QStringLiteral("Checking installed versions…"));
+        updateDownloadActions();
+        installer_.run(folder, {}, [this, request, key](int code, const QJsonObject &result, const QString &error) {
+            if (request != installationRequest_)
+                return;
+            checkingInstalled_ = false;
+            if (code != 0) {
+                installedStatus_->setText(error);
+                updateDownloadActions();
+                return;
+            }
+            for (const auto value : result.value(QStringLiteral("installed")).toArray()) {
+                const auto item = value.toObject();
+                if (item.value(QStringLiteral("key")).toString() != key)
+                    continue;
+                installedVersion_ = item.value(QStringLiteral("current")).toObject().value(QStringLiteral("version")).toString();
+                previousVersion_ = item.value(QStringLiteral("previous")).toObject().value(QStringLiteral("version")).toString();
+                break;
+            }
+            QString status = installedVersion_.isEmpty() ? QStringLiteral("Not installed by GT Mod Manager") :
+                QStringLiteral("Installed version: %1").arg(installedVersion_);
+            if (!previousVersion_.isEmpty())
+                status += QStringLiteral(" · Rollback available: %1").arg(previousVersion_);
+            installedStatus_->setText(status);
+            updateDownloadActions();
+        });
+    }
+
+    bool confirmModChange(const QString &title, const QString &message)
+    {
+        QMessageBox prompt(QMessageBox::Question, title, message, QMessageBox::Yes | QMessageBox::No, this);
+        prompt.setTextFormat(Qt::PlainText);
+        prompt.setDefaultButton(QMessageBox::No);
+        return prompt.exec() == QMessageBox::Yes;
+    }
+
+    void installRelease()
     {
         const auto *selected = selectedRelease();
-        if (!selected || !selected->canDownload() || downloadReply_)
+        if (!selected || !selected->canDownload() || installerBusy_ || downloadReply_)
+            return;
+        const auto release = *selected;
+        const QString folder = gameFolder(release.game, true);
+        if (folder.isEmpty())
+            return;
+        if (!confirmModChange(QStringLiteral("Install version"),
+            QStringLiteral("Install %1 %2 into %3? Close the game before changing mods.")
+                .arg(release.name, release.version, QDir::toNativeSeparators(folder))))
+            return;
+        auto archive = std::make_shared<QTemporaryDir>();
+        if (!archive->isValid()) {
+            statusBar()->showMessage(QStringLiteral("Could not create a temporary download folder."));
+            return;
+        }
+        download(InstallRequest{folder, QStringLiteral("install"), release, archive});
+    }
+
+    void changeInstalled(const QString &operation)
+    {
+        const auto *selected = selection();
+        if (!selected || installedVersion_.isEmpty() || installerBusy_ || downloadReply_)
             return;
         const auto entry = *selected;
-        const QString filename = entry.slug + u'-' + entry.version + QStringLiteral(".zip");
-        const QString suggested = QDir(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).filePath(filename);
-        const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save mod ZIP"), suggested,
-                                                           QStringLiteral("ZIP archives (*.zip)"));
-        if (path.isEmpty())
+        const QString folder = gameFolder(entry.game, false);
+        if (folder.isEmpty())
             return;
+        const bool rollback = operation == QStringLiteral("rollback");
+        const QString message = rollback ?
+            QStringLiteral("Restore %1 %2? Close the game before changing mods.").arg(entry.name, previousVersion_) :
+            QStringLiteral("Uninstall %1 and its saved rollback version? Close the game before changing mods.").arg(entry.name);
+        if (confirmModChange(rollback ? QStringLiteral("Roll back") : QStringLiteral("Uninstall"), message)) {
+            runInstallOperation(InstallRequest{folder, operation, entry, {}});
+        }
+    }
+
+    void runInstallOperation(const InstallRequest &request, bool acceptOverlap = false)
+    {
+        installerBusy_ = true;
+        ++installationRequest_;
+        updateDownloadActions();
+        statusBar()->showMessage(QStringLiteral("Applying mod changes…"));
+        QStringList arguments{QStringLiteral("-operation"), request.operation, QStringLiteral("-key"), installKey(request.entry)};
+        if (request.archive) {
+            arguments << QStringLiteral("-version") << request.entry.version
+                      << QStringLiteral("-archive") << request.archive->filePath(QStringLiteral("mod.zip"))
+                      << QStringLiteral("-sha256") << QString::fromLatin1(request.entry.checksum.toHex());
+        }
+        if (acceptOverlap)
+            arguments << QStringLiteral("-allow-overlaps");
+        installer_.run(request.folder, arguments, [this, request](int code, const QJsonObject &result, const QString &error) {
+            if (code == 2) {
+                QStringList conflicts;
+                for (const auto value : result.value(QStringLiteral("conflicts")).toArray())
+                    conflicts.append(value.toString());
+                QMessageBox warning(QMessageBox::Warning, QStringLiteral("Overlapping mod content"),
+                    QStringLiteral("These mods change some of the same game assets. Continue anyway?"),
+                    QMessageBox::Yes | QMessageBox::No, this);
+                warning.setDetailedText(conflicts.join(u'\n'));
+                warning.setDefaultButton(QMessageBox::No);
+                if (warning.exec() == QMessageBox::Yes) {
+                    runInstallOperation(request, true);
+                    return;
+                }
+                statusBar()->showMessage(QStringLiteral("Mod changes canceled."));
+            } else if (code != 0) {
+                QMessageBox warning(QMessageBox::Warning, QStringLiteral("Mod change failed"), error, QMessageBox::Ok, this);
+                warning.setTextFormat(Qt::PlainText);
+                warning.exec();
+                statusBar()->showMessage(error);
+            } else {
+                statusBar()->showMessage(QStringLiteral("Mod changes applied."));
+            }
+            installerBusy_ = false;
+            if (installedOnly_ && code == 0)
+                loadCatalog();
+            else
+                refreshInstalled();
+        });
+    }
+
+    void download(const InstallRequest &installRequest = {})
+    {
+        const auto *selected = selectedRelease();
+        if ((!installRequest.archive && (!selected || !selected->canDownload())) || downloadReply_ || installerBusy_)
+            return;
+        const auto entry = installRequest.archive ? installRequest.entry : *selected;
+        QString path;
+        if (installRequest.archive) {
+            path = installRequest.archive->filePath(QStringLiteral("mod.zip"));
+        } else {
+            const QString filename = entry.slug + u'-' + entry.version + QStringLiteral(".zip");
+            const QString suggested = QDir(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)).filePath(filename);
+            path = QFileDialog::getSaveFileName(this, QStringLiteral("Save mod ZIP"), suggested, QStringLiteral("ZIP archives (*.zip)"));
+            if (path.isEmpty())
+                return;
+        }
 
         auto transfer = std::make_shared<Transfer>(path, entry);
         if (!transfer->file.open(QIODevice::WriteOnly)) {
@@ -552,7 +863,7 @@ private:
             }
         };
         connect(reply, &QNetworkReply::readyRead, this, read);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, transfer, read] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, transfer, read, installRequest] {
             reply->deleteLater();
             if (reply->error() == QNetworkReply::NoError)
                 read();
@@ -568,13 +879,15 @@ private:
                 statusBar()->showMessage(QStringLiteral("Download failed size or SHA-256 verification."));
             } else if (!transfer->file.commit()) {
                 statusBar()->showMessage(transfer->file.errorString());
+            } else if (installRequest.archive) {
+                runInstallOperation(installRequest);
             } else {
                 statusBar()->showMessage(QStringLiteral("ZIP downloaded and SHA-256 verified."));
             }
         });
     }
 
-    void openGameFolder(const QString &key)
+    QString gameFolder(const QString &key, bool choose)
     {
         const auto &game = gameProfile(key);
         QSettings settings;
@@ -582,18 +895,35 @@ private:
         QString path = settings.value(setting).toString();
         if (!QFileInfo(path).isDir())
             path = game.modsDirectory();
-        if (path.isEmpty()) {
+        if (path.isEmpty() && choose) {
             path = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the %1 mods folder").arg(game.label));
-            if (path.isEmpty())
-                return;
-            settings.setValue(setting, path);
+            if (!path.isEmpty())
+                settings.setValue(setting, path);
         }
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+        return path;
+    }
+
+    void openGameFolder(const QString &key)
+    {
+        const QString path = gameFolder(key, true);
+        if (!path.isEmpty() && !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
             statusBar()->showMessage(QStringLiteral("Could not open %1").arg(path));
+        if (installedOnly_)
+            loadCatalog();
+        else
+            refreshInstalled();
     }
 
     QUrl origin_;
     QNetworkAccessManager network_;
+    InstallerClient installer_;
+    int installationRequest_ = 0;
+    int localCatalogRequest_ = 0;
+    bool installedOnly_ = false;
+    bool installerBusy_ = false;
+    bool checkingInstalled_ = false;
+    QString installedVersion_;
+    QString previousVersion_;
     QNetworkReply *catalogReply_ = nullptr;
     QNetworkReply *downloadReply_ = nullptr;
     QNetworkReply *detailsReply_ = nullptr;
@@ -606,6 +936,10 @@ private:
     QListWidget *category_;
     QLineEdit *search_;
     QListWidget *list_;
+    QLabel *viewTitle_;
+    QLabel *listTitle_;
+    QPushButton *discoverTab_;
+    QPushButton *installedTab_;
     QLabel *title_;
     QLabel *meta_;
     QLabel *screenshot_;
@@ -614,6 +948,10 @@ private:
     QPushButton *more_;
     QPushButton *fetch_;
     QPushButton *cancel_;
+    QPushButton *install_;
+    QPushButton *rollback_;
+    QPushButton *uninstall_;
+    QLabel *installedStatus_;
     QProgressBar *progress_;
 };
 }

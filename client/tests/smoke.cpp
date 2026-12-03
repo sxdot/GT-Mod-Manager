@@ -12,6 +12,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QSettings>
 #include <QListWidget>
 #include <QMainWindow>
 #include <QPushButton>
@@ -40,6 +42,10 @@ int main(int argc, char **argv)
     QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     QTemporaryDir temp;
+    QCoreApplication::setOrganizationName(QStringLiteral("GTModManagerTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("Desktop smoke test"));
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     qputenv("GT4R_DATA_DIR", temp.path().toUtf8());
     if (!QDir(temp.path()).mkdir("mods") ||
         gameProfile(QStringLiteral("gt4r")).modsDirectory() != temp.filePath("mods")) {
@@ -47,7 +53,8 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    const QByteArray payload = "sample archive bytes";
+    const QByteArray payload = QByteArray::fromBase64(
+        "UEsDBBQAAAAAAGx6g109BJ+xGgAAABoAAAAUAAAAZGVza3RvcC10ZXN0L21vZC5pbmlbbW9kXQpuYW1lID0gRGVza3RvcCB0ZXN0ClBLAwQUAAAAAABseoNdPyIOthIAAAASAAAAGgAAAGRlc2t0b3AtdGVzdC9maWxlcy9leGFtcGxldGVzdCBhcmNoaXZlIGJ5dGVzUEsBAhQDFAAAAAAAbHqDXT0En7EaAAAAGgAAABQAAAAAAAAAAAAAAIABAAAAAGRlc2t0b3AtdGVzdC9tb2QuaW5pUEsBAhQDFAAAAAAAbHqDXT8iDrYSAAAAEgAAABoAAAAAAAAAAAAAAIABTAAAAGRlc2t0b3AtdGVzdC9maWxlcy9leGFtcGxlUEsFBgAAAAACAAIAigAAAJYAAAAAAA==");
     const QByteArray digest = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
     const QByteArray catalog = "[{\"id\":1,\"size_bytes\":" + QByteArray::number(payload.size()) +
         ",\"sha256\":\"" + digest +
@@ -176,4 +183,50 @@ int main(int argc, char **argv)
         qCritical() << "Corrupt download was not rejected:" << window->statusBar()->currentMessage();
         return 1;
     }
+#ifdef TEST_INSTALLER
+    corrupt = false;
+    auto findButton = [&](const QString &text) -> QPushButton * {
+        for (auto *button : window->findChildren<QPushButton *>()) {
+            if (button->text() == text)
+                return button;
+        }
+        return nullptr;
+    };
+    auto clickAndConfirm = [&](QPushButton *button) {
+        QTimer::singleShot(50, [&] {
+            auto *prompt = window->findChild<QMessageBox *>();
+            if (prompt && prompt->button(QMessageBox::Yes))
+                prompt->button(QMessageBox::Yes)->click();
+        });
+        button->click();
+    };
+    auto *install = findButton(QStringLiteral("Install version"));
+    if (!install || !waitFor([&] { return install->isEnabled(); })) {
+        qCritical() << "Install action is unavailable.";
+        return 1;
+    }
+    clickAndConfirm(install);
+    const QString installed = temp.filePath(QStringLiteral("mods/desktop-test/files/example"));
+    auto *uninstall = findButton(QStringLiteral("Uninstall"));
+    if (!uninstall || !waitFor([&] { return QFileInfo::exists(installed) && uninstall->isEnabled(); })) {
+        qCritical() << "Installing from the native app failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+    auto *installedTab = findButton(QStringLiteral("Installed mods"));
+    if (!installedTab) {
+        qCritical() << "Installed mods view is missing.";
+        return 1;
+    }
+    installedTab->click();
+    if (!waitFor([&] { return list->count() == 1 && uninstall->isEnabled(); })) {
+        qCritical() << "The installed mod was not available in the offline view.";
+        return 1;
+    }
+    clickAndConfirm(uninstall);
+    if (!waitFor([&] { return !QFileInfo::exists(installed) && !uninstall->isEnabled(); })) {
+        qCritical() << "Uninstalling from the native app failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+#endif
+
 }
