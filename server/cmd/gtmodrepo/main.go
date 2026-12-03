@@ -121,6 +121,8 @@ func main() {
 	}
 
 	authAPI.RegisterRoutes(mux)
+	downloads := &api.DownloadAPI{DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
+	downloads.RegisterRoutes(mux)
 
 	if env("ENABLE_UPLOADS", "false") == "true" {
 		if err := registerUploads(mux, authAPI); err != nil {
