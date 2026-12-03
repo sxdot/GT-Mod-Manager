@@ -58,7 +58,11 @@ func (a *AuthAPI) validOrigin(r *http.Request) bool {
 		return origin == a.PublicURL
 	}
 
-	return r.Header.Get("Sec-Fetch-Site") == ""
+	if r.Header.Get("Sec-Fetch-Site") != "" {
+		return false
+	}
+
+	return true
 }
 
 func (a *AuthAPI) allowLogin() bool {
@@ -82,17 +86,27 @@ func (a *AuthAPI) allowLogin() bool {
 
 func (a *AuthAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", a.Login)
+	mux.HandleFunc("POST /api/v1/auth/register", a.Register)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.Logout)
 	mux.HandleFunc("GET /api/v1/auth/me", a.Me)
 }
 
 func (a *AuthAPI) Login(w http.ResponseWriter, r *http.Request) {
+	contentType := strings.TrimSpace(
+		strings.Split(r.Header.Get("Content-Type"), ";")[0],
+	)
+
+	if !strings.EqualFold(contentType, "application/json") {
+		fail(w, 415, "Content-Type must be application/json")
+		return
+	}
+
 	if !a.validOrigin(r) {
 		fail(w, 403, "Invalid request origin")
 		return
 	}
 
-	if !a.allowLogin() {
+	if !allowAuthRequest(r) {
 		w.Header().Set("Retry-After", "60")
 		fail(w, 429, "Too many login attempts")
 		return
