@@ -1,0 +1,137 @@
+#include "gameprofiles.h"
+#include "mainwindow.h"
+
+#include <QApplication>
+#include <QCryptographicHash>
+#include <QDebug>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMainWindow>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QTimer>
+#include <QUrl>
+
+template<class Predicate>
+bool waitFor(Predicate predicate)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!predicate() && timer.elapsed() < 5000) {
+        QCoreApplication::processEvents();
+        QThread::msleep(5);
+    }
+    return predicate();
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication app(argc, argv);
+    QTemporaryDir temp;
+    qputenv("GT4R_DATA_DIR", temp.path().toUtf8());
+    if (!QDir(temp.path()).mkdir("mods") ||
+        gameProfile(QStringLiteral("gt4r")).modsDirectory() != temp.filePath("mods")) {
+        qCritical() << "Failed to detect the GT4R profile override.";
+        return 1;
+    }
+
+    const QByteArray payload = "sample archive bytes";
+    const QByteArray digest = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+    const QByteArray catalog = "[{\"id\":1,\"size_bytes\":" + QByteArray::number(payload.size()) +
+        ",\"sha256\":\"" + digest +
+        "\",\"name\":\"Desktop test\",\"slug\":\"desktop-test\",\"game\":\"gt4r\",\"category\":\"cars\",\"version\":\"1.0\"}]";
+    QTcpServer server;
+    bool corrupt = false;
+    if (!server.listen(QHostAddress::LocalHost, 0)) {
+        qCritical() << server.errorString();
+        return 1;
+    }
+    QObject::connect(&server, &QTcpServer::newConnection, [&] {
+        auto *socket = server.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, request = QByteArray()]() mutable {
+            request += socket->readAll();
+            if (!request.contains("\r\n\r\n"))
+                return;
+            QByteArray content;
+            if (request.startsWith("GET /api/v1/mods")) {
+                content = catalog;
+            } else if (request.startsWith("GET /api/v1/versions/1/download")) {
+                content = payload;
+                if (corrupt)
+                    content[0] = 'X';
+            }
+            socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                QByteArray::number(content.size()) + "\r\n\r\n" + content);
+            socket->disconnectFromHost();
+        });
+    });
+
+    auto window = createMainWindow(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
+    window->show();
+    auto *list = window->findChild<QListWidget *>();
+    if (!waitFor([&] { return list && list->count() == 1; })) {
+        qCritical() << "Catalog entry did not appear.";
+        return 1;
+    }
+    QPushButton *download = nullptr;
+    for (auto *button : window->findChildren<QPushButton *>()) {
+        if (button->text() == QStringLiteral("Download ZIP"))
+            download = button;
+    }
+    if (!download || !download->isEnabled()) {
+        qCritical() << "Download is unavailable for a verified catalog entry.";
+        return 1;
+    }
+
+    const auto selectPath = [&](const QString &path) {
+        QTimer timer;
+        timer.setSingleShot(true);
+        QObject::connect(&timer, &QTimer::timeout, [&] {
+            auto *dialog = window->findChild<QFileDialog *>();
+            if (!dialog)
+                return;
+            dialog->setDirectory(QFileInfo(path).absolutePath());
+            auto *filename = dialog->findChild<QLineEdit *>(QStringLiteral("fileNameEdit"));
+            if (!filename) {
+                dialog->reject();
+                return;
+            }
+            filename->setText(QFileInfo(path).fileName());
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        timer.start(50);
+        download->click();
+    };
+
+    const QString good = temp.filePath("verified.zip");
+    selectPath(good);
+    if (!waitFor([&] { return QFileInfo::exists(good); })) {
+        qCritical() << "Verified ZIP was not saved:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+    QFile file(good);
+    if (!file.open(QIODevice::ReadOnly) || file.readAll() != payload) {
+        qCritical() << "Saved ZIP bytes differ from the server response.";
+        return 1;
+    }
+
+    corrupt = true;
+    const QString bad = temp.filePath("unverified.zip");
+    selectPath(bad);
+    if (!waitFor([&] { return window->statusBar()->currentMessage().contains("verification"); }) ||
+        QFileInfo::exists(bad)) {
+        qCritical() << "Corrupt download was not rejected:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+}
