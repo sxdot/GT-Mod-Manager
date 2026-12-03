@@ -18,6 +18,8 @@ The contributor dashboard is live. The production homepage, versioned script, an
 
 Public mod detail pages and catalog pagination are live. Verified the GT PSP Supercars detail page, catalog link, filtering, and range download over HTTPS. Mod pages show approved version history, changelogs, checksums, and ZIP downloads. The catalog shows the latest approved version of each mod and loads up to 50 mods per page.
 
-Next work covers mod version management, followed by screenshots and licensing, upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
+Contributors can submit additional versions from **My submissions** in source, awaiting deployment. Each version has its own changelog and moderation decision. An approved release stays downloadable while an update awaits review. Version labels must be unique within a mod.
+
+Next work covers screenshots and licensing, upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
 
 The public homepage renders approved catalog entries in its initial HTML and uses content-versioned CSS and JavaScript URLs.

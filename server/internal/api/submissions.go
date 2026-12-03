@@ -6,6 +6,7 @@ import (
 )
 
 type ownSubmission struct {
+	ModID     int64  `json:"mod_id"`
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	Version   string `json:"version"`
@@ -35,7 +36,7 @@ func (a *AuthAPI) submissions(w http.ResponseWriter, r *http.Request) {
 
 	const pageSize = 25
 	rows, err := a.DB.QueryContext(r.Context(), `
-		SELECT v.id, m.name, v.version, m.game, m.category, v.status, m.status, v.size_bytes
+		SELECT v.id, m.id, m.name, v.version, m.game, m.category, v.status, m.status, v.size_bytes
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
 		WHERE m.user_id = ? AND (? = 0 OR v.id < ?)
 		ORDER BY v.id DESC LIMIT ?
@@ -49,7 +50,7 @@ func (a *AuthAPI) submissions(w http.ResponseWriter, r *http.Request) {
 	entries := make([]ownSubmission, 0, pageSize+1)
 	for rows.Next() {
 		var entry ownSubmission
-		if err := rows.Scan(&entry.ID, &entry.Name, &entry.Version, &entry.Game,
+		if err := rows.Scan(&entry.ID, &entry.ModID, &entry.Name, &entry.Version, &entry.Game,
 			&entry.Category, &entry.Status, &entry.ModStatus, &entry.Size); err != nil {
 			fail(w, 500, "Could not load submissions")
 			return

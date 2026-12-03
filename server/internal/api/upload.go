@@ -18,8 +18,6 @@ import (
 	"time"
 
 	"gtmodmanager/server/internal/archive"
-	"gtmodmanager/server/internal/auth"
-	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/storage"
 )
 
@@ -46,6 +44,7 @@ type uploadMetadata struct {
 
 func (a *UploadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/mods/upload", a.Upload)
+	mux.HandleFunc("POST /api/v1/mods/{id}/versions", a.Upload)
 	mux.HandleFunc("GET /api/v1/mods/upload", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]int64{"max_archive_bytes": a.Storage.MaxUpload})
 	})
@@ -58,25 +57,19 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cookie, err := r.Cookie(cookieName)
-	if err != nil {
-		fail(w, 401, "Authentication required")
+	user := a.Auth.requireSession(w, r)
+	if user == nil {
 		return
 	}
 
-	user, err := database.FindSessionUser(
-		r.Context(),
-		a.Auth.DB,
-		auth.HashSessionToken(cookie.Value),
-	)
-
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, 401, "Invalid or expired session")
-		} else {
-			fail(w, 500, "Authentication failed")
+	var modID int64
+	if raw := r.PathValue("id"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id < 1 {
+			fail(w, 404, "Mod not found")
+			return
 		}
-		return
+		modID = id
 	}
 
 	if user.Role != "admin" && user.Role != "contributor" {
@@ -138,44 +131,62 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	description := strings.TrimSpace(metadata.Description)
 	changelog := strings.TrimSpace(metadata.Changelog)
 
-	if len(name) < 2 || len(name) > 120 ||
-		!uploadSlugPattern.MatchString(slug) ||
-		!uploadVersionPattern.MatchString(version) ||
-		len(description) > 8000 ||
-		len(changelog) > 4000 {
-		fail(w, 400, "Invalid mod metadata")
+	if !uploadVersionPattern.MatchString(version) || len(changelog) > 4000 {
+		fail(w, 400, "Invalid version or changelog")
 		return
 	}
 
-	if game != "gt3r" && game != "gt4r" {
-		fail(w, 400, "Unsupported game")
-		return
-	}
-
-	switch category {
-	case "textures", "liveries", "cars", "tracks",
-		"audio", "gameplay", "utilities":
-	default:
-		fail(w, 400, "Invalid category")
-		return
-	}
-
-	var existing int
-
-	err = a.Auth.DB.QueryRowContext(
-		r.Context(),
-		"SELECT COUNT(*) FROM mods WHERE game = ? AND slug = ?",
-		game, slug,
-	).Scan(&existing)
-
-	if err != nil {
-		fail(w, 500, "Database error")
-		return
-	}
-
-	if existing != 0 {
-		fail(w, 409, "A mod with this slug already exists")
-		return
+	if modID == 0 {
+		if len(name) < 2 || len(name) > 120 || !uploadSlugPattern.MatchString(slug) || len(description) > 8000 {
+			fail(w, 400, "Invalid mod metadata")
+			return
+		}
+		if game != "gt3r" && game != "gt4r" {
+			fail(w, 400, "Unsupported game")
+			return
+		}
+		switch category {
+		case "textures", "liveries", "cars", "tracks", "audio", "gameplay", "utilities":
+		default:
+			fail(w, 400, "Invalid category")
+			return
+		}
+		var existing bool
+		err = a.Auth.DB.QueryRowContext(r.Context(),
+			"SELECT EXISTS(SELECT 1 FROM mods WHERE game = ? AND slug = ?)",
+			game, slug).Scan(&existing)
+		if err != nil {
+			fail(w, 500, "Database error")
+			return
+		}
+		if existing {
+			fail(w, 409, "A mod with this slug already exists")
+			return
+		}
+	} else {
+		if name != "" || slug != "" || game != "" || category != "" || description != "" {
+			fail(w, 400, "Version uploads accept a version and changelog")
+			return
+		}
+		var existing bool
+		err = a.Auth.DB.QueryRowContext(r.Context(), `
+			SELECT name, slug, game, EXISTS (
+				SELECT 1 FROM mod_versions WHERE mod_id = mods.id AND version = ?
+			)
+			FROM mods WHERE id = ? AND user_id = ?
+		`, version, modID, user.ID).Scan(&name, &slug, &game, &existing)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 404, "Mod not found")
+			return
+		}
+		if err != nil {
+			fail(w, 500, "Database error")
+			return
+		}
+		if existing {
+			fail(w, 409, "This version already exists")
+			return
+		}
 	}
 
 	if err := controller.SetReadDeadline(time.Now().Add(2 * time.Hour)); err != nil {
@@ -251,40 +262,51 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
-	result, err := tx.ExecContext(
-		r.Context(),
-		`INSERT INTO mods
-		(user_id, name, slug, description, game, category, status)
-		VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-		user.ID, name, slug, description, game, category,
-	)
-
+	if modID == 0 {
+		err = tx.QueryRowContext(r.Context(), `
+			INSERT INTO mods (user_id, name, slug, description, game, category, status)
+			VALUES (?, ?, ?, ?, ?, ?, 'pending')
+			ON CONFLICT(game, slug) DO NOTHING
+			RETURNING id
+		`, user.ID, name, slug, description, game, category).Scan(&modID)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 409, "A mod with this slug already exists")
+			return
+		}
+	} else {
+		// Check ownership again inside the transaction. An approved mod
+		// stays public while its new version awaits a decision.
+		err = tx.QueryRowContext(r.Context(), `
+			UPDATE mods SET status = CASE WHEN status = 'rejected' THEN 'pending' ELSE status END
+			WHERE id = ? AND user_id = ?
+			RETURNING name, slug, game
+		`, modID, user.ID).Scan(&name, &slug, &game)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 404, "Mod not found")
+			return
+		}
+	}
 	if err != nil {
-		log.Printf("Mod insert failed: %v", err)
-		fail(w, 409, "Could not create mod record")
+		log.Printf("Upload mod write failed: %v", err)
+		fail(w, 500, "Could not save mod record")
 		return
 	}
 
-	modID, err := result.LastInsertId()
-
-	if err != nil {
-		fail(w, 500, "Could not retrieve mod ID")
+	var versionID int64
+	err = tx.QueryRowContext(r.Context(), `
+		INSERT INTO mod_versions (mod_id, version, filename, storage_path, size_bytes, sha256, changelog, status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
+		ON CONFLICT(mod_id, version) DO NOTHING
+		RETURNING id
+	`, modID, version, slug+"-"+version+".zip", filepath.Join("mods", storageName),
+		written, checksum, changelog).Scan(&versionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 409, "This version already exists")
 		return
 	}
-
-	_, err = tx.ExecContext(
-		r.Context(),
-		`INSERT INTO mod_versions
-		(mod_id, version, filename, storage_path,
-		size_bytes, sha256, changelog, status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
-		modID, version, slug+"-"+version+".zip",
-		filepath.Join("mods", storageName),
-		written, checksum, changelog,
-	)
-
 	if err != nil {
-		fail(w, 500, "Could not create version record")
+		log.Printf("Upload version write failed: %v", err)
+		fail(w, 500, "Could not save version record")
 		return
 	}
 
@@ -330,6 +352,7 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	respond(w, 201, map[string]any{
 		"status":         "pending",
 		"mod_id":         modID,
+		"version_id":     versionID,
 		"name":           name,
 		"version":        version,
 		"size_bytes":     written,

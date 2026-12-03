@@ -158,6 +158,7 @@ func TestUploadIntegration(t *testing.T) {
 
 	mux := http.NewServeMux()
 	api.RegisterRoutes(mux)
+	(&DownloadAPI{DB: db, DataDir: dataDir}).RegisterRoutes(mux)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client := server.Client()
@@ -181,10 +182,9 @@ func TestUploadIntegration(t *testing.T) {
 		return data
 	}
 
-	submit := func(slug, game string, body []byte, session, origin, contentType string) (int, string) {
+	send := func(path string, prefix, body []byte, session, origin, contentType string) (int, string) {
 		t.Helper()
-		prefix := metadata(slug, game)
-		req, err := http.NewRequest(http.MethodPost, server.URL+uploadPath, bytes.NewReader(append(prefix, body...)))
+		req, err := http.NewRequest(http.MethodPost, server.URL+path, bytes.NewReader(append(prefix, body...)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,6 +211,11 @@ func TestUploadIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		return res.StatusCode, string(data)
+	}
+
+	submit := func(slug, game string, body []byte, session, origin, contentType string) (int, string) {
+		t.Helper()
+		return send(uploadPath, metadata(slug, game), body, session, origin, contentType)
 	}
 
 	cases := []struct {
@@ -456,4 +461,59 @@ func TestUploadIntegration(t *testing.T) {
 			t.Fatal("incorrect repository storage usage")
 		}
 	})
+	t.Run("NewVersionOfExistingMod", func(t *testing.T) {
+		if _, err := db.Exec("UPDATE mods SET status='approved'; UPDATE mod_versions SET status='approved'"); err != nil {
+			t.Fatal(err)
+		}
+		otherID, err := database.CreateUser(ctx, db, "another-user", "other@example.com", "unused", "contributor")
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherToken, otherHash, err := auth.GenerateSessionToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.CreateSession(ctx, db, otherID, otherHash, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		const path = "/api/v1/mods/1/versions"
+		const prefix = `{"version":"1.1","changelog":"Updated textures"}`
+		check := func(path, prefix, session string, want int) {
+			t.Helper()
+			if status, body := send(path, []byte(prefix), validZIP, session, origin, uploadContentType); status != want {
+				t.Fatalf("want HTTP %d, got %d: %s", want, status, body)
+			}
+		}
+		check(path, prefix, otherToken, 404)
+		check("/api/v1/mods/999/versions", prefix, token, 404)
+		check(path, `{"version":"1.1","name":"Changed title"}`, token, 400)
+		check(path, `{"version":"1.0.0"}`, token, 409)
+		check(path, prefix, token, 201)
+		check(path, prefix, token, 409)
+
+		var modStatus, versionStatus, changelog string
+		var count int
+		if err := db.QueryRow("SELECT count(*) FROM mods").Scan(&count); err != nil || count != 1 {
+			t.Fatalf("want one mod, got %d: %v", count, err)
+		}
+		err = db.QueryRow(`
+			SELECT mods.status, mod_versions.status, mod_versions.changelog
+			FROM mods JOIN mod_versions ON mods.id = mod_versions.mod_id
+			WHERE version = '1.1'
+		`).Scan(&modStatus, &versionStatus, &changelog)
+		if err != nil || modStatus != "approved" || versionStatus != "pending" || changelog != "Updated textures" {
+			t.Fatalf("unexpected update result %q %q %q: %v", modStatus, versionStatus, changelog, err)
+		}
+		for _, test := range []struct{ id, status int }{{1, 200}, {2, 404}} {
+			res, err := client.Get(fmt.Sprintf("%s/api/v1/versions/%d/download", server.URL, test.id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res.StatusCode != test.status {
+				t.Errorf("version %d: want HTTP %d, got %d", test.id, test.status, res.StatusCode)
+			}
+		}
+	})
+
 }

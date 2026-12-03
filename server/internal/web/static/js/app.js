@@ -253,6 +253,8 @@ const uploadURL = "/api/v1/mods/upload";
 const uploadDialog = document.getElementById("upload-dialog");
 const uploadButton = document.getElementById("upload-button");
 const uploadForm = document.getElementById("upload-form");
+const uploadTitle = document.getElementById("upload-title");
+const uploadNewModFields = document.getElementById("upload-new-mod-fields");
 const uploadDrop = document.getElementById("upload-drop");
 const uploadInput = document.getElementById("mod-archive");
 const uploadFileInfo = document.getElementById("upload-file-info");
@@ -265,9 +267,11 @@ const uploadSubmit = document.getElementById("upload-submit");
 let maxArchiveBytes = 0;
 let archiveFile = null;
 let activeUpload = null;
+let uploadTarget = null;
 
 async function refreshUploadAvailability(role) {
     uploadButton.hidden = true;
+    maxArchiveBytes = 0;
     if (role !== "contributor" && role !== "admin") return;
     try {
         const response = await fetch(uploadURL);
@@ -306,13 +310,19 @@ function showArchive(file) {
     }
 }
 
-uploadButton.addEventListener("click", () => {
+function openUpload(target = null) {
+    uploadTarget = target;
     uploadForm.reset();
+    uploadNewModFields.hidden = Boolean(target);
+    uploadNewModFields.disabled = Boolean(target);
+    uploadTitle.textContent = target ? "Upload a new version of " + target.name : "Upload a mod";
     showArchive(null);
     uploadProgress.hidden = true;
     uploadStatus.textContent = "";
     uploadDialog.showModal();
-});
+}
+
+uploadButton.addEventListener("click", () => openUpload());
 
 uploadInput.addEventListener("change", () => showArchive(uploadInput.files[0]));
 uploadDrop.addEventListener("dragover", event => {
@@ -356,9 +366,9 @@ uploadForm.addEventListener("submit", event => {
 
     const metadata = Object.fromEntries(new FormData(uploadForm));
     const encoder = new TextEncoder();
-    if (encoder.encode(metadata.description.trim()).length > 8000 ||
+    if (encoder.encode((metadata.description || "").trim()).length > 8000 ||
         encoder.encode(metadata.changelog.trim()).length > 4000 ||
-        encoder.encode(metadata.name.trim()).length > 120) {
+        encoder.encode((metadata.name || "").trim()).length > 120) {
         uploadError.textContent = "Shorten the name, description, or changelog to fit the byte limit.";
         return;
     }
@@ -411,7 +421,9 @@ uploadForm.addEventListener("submit", event => {
         uploadClose.textContent = "Close";
         uploadProgress.hidden = true;
     });
-    request.open("POST", uploadURL);
+    const endpoint = uploadTarget ?
+        "/api/v1/mods/" + uploadTarget.mod_id + "/versions" : uploadURL;
+    request.open("POST", endpoint);
     request.responseType = "json";
     request.setRequestHeader("X-GTMods-Upload", "1");
     request.setRequestHeader("X-GTMods-Metadata-Length", String(prefix.length));
@@ -648,6 +660,17 @@ async function loadSubmissions(append = false) {
             if (submission.download_available) {
                 const link = appendText(card, "a", "Download ZIP");
                 link.href = "/api/v1/versions/" + submission.id + "/download";
+            }
+            if (!uploadButton.hidden) {
+                const actions = document.createElement("div");
+                actions.className = "dialog-actions";
+                const update = appendText(actions, "button", "Upload new version");
+                update.type = "button";
+                update.addEventListener("click", () => {
+                    submissionsDialog.close();
+                    openUpload(submission);
+                });
+                card.append(actions);
             }
             submissionsList.append(card);
         }
