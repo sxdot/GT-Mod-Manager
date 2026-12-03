@@ -3,12 +3,12 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"gtmodmanager/server/internal/api"
 	"log"
+	_ "modernc.org/sqlite"
 	"net/http"
 	"os"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 func env(key, fallback string) string {
@@ -110,7 +110,16 @@ func main() {
 		}
 	}
 	mux := http.NewServeMux()
+	authAPI, err := api.NewAuthAPI(
+		db,
+		env("PUBLIC_URL", "https://gtmods.privatedns.org"),
+	)
 
+	if err != nil {
+		log.Fatal("Authentication initialization failed: ", err)
+	}
+
+	authAPI.RegisterRoutes(mux)
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
