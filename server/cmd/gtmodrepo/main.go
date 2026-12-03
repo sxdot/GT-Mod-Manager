@@ -161,7 +161,7 @@ func main() {
 		})
 	})
 
-	if err := web.RegisterRoutes(mux); err != nil {
+	if err := web.RegisterRoutes(mux, db); err != nil {
 		log.Fatal("Website initialization failed: ", err)
 	}
 

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101218">
     <title>GT Mod Manager</title>
-    <link rel="stylesheet" href="/static/css/style.css">
-    <script src="/static/js/app.js" defer></script>
+    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+    <script src="/static/js/app.js?v={{.ScriptVersion}}" defer></script>
 </head>
 <body>
 
@@ -99,8 +99,17 @@
                        id="catalog-search" maxlength="80">
             </div>
 
-            <p id="catalog-status" role="status"></p>
-            <div id="catalog-results"></div>
+            <p id="catalog-status" role="status">{{if .CatalogError}}Unable to load the catalog.{{else if not .Catalog}}No approved mods are available yet.{{end}}</p>
+            <div id="catalog-results">
+                {{range .Catalog}}
+                <article class="submission-card">
+                    <h3>{{.Name}} {{.Version}}</h3>
+                    <p>{{if eq .Game "gt3r"}}GT3-Revisited{{else}}GT4-Revisited{{end}} &middot; {{.Category}}</p>
+                    {{if .Description}}<p>{{.Description}}</p>{{end}}
+                    <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
+                </article>
+                {{end}}
+            </div>
         </section>
 
         <footer>

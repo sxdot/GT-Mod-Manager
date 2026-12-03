@@ -15,3 +15,5 @@ The existing Go, SQLite, embedded web frontend, Caddy, account handling, and pen
 - The moderation release is live. Production catalog, range downloads, upload discovery, health, and the unauthenticated moderation boundary were verified over HTTPS. Authenticated approve and reject tests used isolated databases.
 
 Next work covers contributor submission history, individual public mod pages, catalog pagination, and mod version management, followed by screenshots and licensing, upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
+
+The public homepage renders approved catalog entries in its initial HTML and uses content-versioned CSS and JavaScript URLs.

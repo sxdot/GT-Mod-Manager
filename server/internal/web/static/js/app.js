@@ -587,4 +587,3 @@ catalogSearch.addEventListener("input", () => {
 });
 
 refreshAccount();
-refreshCatalog();
