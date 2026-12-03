@@ -22,6 +22,7 @@
         <button id="register-button" class="primary">
             Create account
         </button>
+        <button id="upload-button" hidden>Upload mod</button>
         <button id="logout-button" hidden>Sign out</button>
         <span id="account-name"></span>
     </nav>
@@ -199,6 +200,58 @@
             Already have an account?
             <button type="button" class="text-button"
                     id="switch-to-login">Sign in</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="upload-dialog">
+    <form id="upload-form">
+        <h2>Upload a mod</h2>
+        <p>Submissions require administrator approval before publication.</p>
+
+        <label for="mod-name">Mod name</label>
+        <input id="mod-name" name="name" minlength="2" maxlength="120" required>
+        <label for="mod-slug">URL slug</label>
+        <input id="mod-slug" name="slug" pattern="[a-z0-9][a-z0-9\-]{1,79}" maxlength="80" required>
+        <small class="field-help">Use 2–80 lowercase letters, numbers, or hyphens.</small>
+
+        <div class="upload-fields">
+            <label>Game
+                <select name="game" required>
+                    <option value="gt3r">GT3-Revisited</option>
+                    <option value="gt4r">GT4-Revisited</option>
+                </select>
+            </label>
+            <label>Category
+                <select name="category" required>
+                    <option value="textures">Textures</option>
+                    <option value="liveries">Liveries</option>
+                    <option value="cars">Cars</option>
+                    <option value="tracks">Tracks</option>
+                    <option value="audio">Audio</option>
+                    <option value="gameplay">Gameplay</option>
+                    <option value="utilities">Utilities</option>
+                </select>
+            </label>
+        </div>
+        <label for="mod-version">Version</label>
+        <input id="mod-version" name="version" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,39}" required>
+        <label for="mod-description">Description</label>
+        <textarea id="mod-description" name="description" maxlength="8000" rows="3"></textarea>
+        <label for="mod-changelog">Changelog</label>
+        <textarea id="mod-changelog" name="changelog" maxlength="4000" rows="2"></textarea>
+
+        <label id="upload-drop" for="mod-archive">Drop a ZIP here or choose a file</label>
+        <input id="mod-archive" type="file" accept=".zip,application/zip">
+        <p id="upload-file-info" class="field-help"></p>
+
+        <progress id="upload-progress" max="100" value="0" aria-label="Upload progress" hidden></progress>
+        <p id="upload-status" role="status"></p>
+        <p id="upload-error" role="alert"></p>
+
+        <div class="dialog-actions">
+            <button id="upload-close" type="button">Close</button>
+            <button id="upload-submit" type="submit" class="primary">Submit for approval</button>
         </div>
     </form>
 </dialog>

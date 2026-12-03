@@ -350,3 +350,52 @@ button:disabled {
         font-size: 13px;
     }
 }
+
+#upload-dialog {
+    width: min(560px, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+}
+
+.upload-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+#upload-dialog select,
+#upload-dialog textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px;
+    color: inherit;
+    background: #151922;
+    border: 1px solid #424958;
+    border-radius: 6px;
+    font: inherit;
+}
+
+#upload-dialog textarea {
+    resize: vertical;
+}
+
+#upload-drop {
+    padding: 16px;
+    border: 1px dashed #727f97;
+    border-radius: 8px;
+    text-align: center;
+    cursor: pointer;
+}
+
+#upload-drop.dragging {
+    background: #243452;
+    border-color: #8bb3ff;
+}
+
+#upload-progress {
+    width: 100%;
+}
+
+#upload-error {
+    color: #ff9c9c;
+}

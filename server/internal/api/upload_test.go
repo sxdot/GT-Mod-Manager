@@ -1,0 +1,459 @@
+package api
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"gtmodmanager/server/internal/auth"
+	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/storage"
+
+	_ "modernc.org/sqlite"
+)
+
+const testSchema = `
+CREATE TABLE users (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	username TEXT NOT NULL UNIQUE,
+	email TEXT NOT NULL UNIQUE,
+	password_hash TEXT NOT NULL,
+	role TEXT NOT NULL
+);
+
+CREATE TABLE sessions (
+	token_hash TEXT PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id),
+	expires_at DATETIME NOT NULL
+);
+
+CREATE TABLE mods (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id INTEGER NOT NULL REFERENCES users(id),
+	name TEXT NOT NULL,
+	slug TEXT NOT NULL,
+	description TEXT NOT NULL DEFAULT '',
+	game TEXT NOT NULL,
+	category TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'pending',
+	UNIQUE(game, slug)
+);
+
+CREATE TABLE mod_versions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	mod_id INTEGER NOT NULL REFERENCES mods(id),
+	version TEXT NOT NULL,
+	filename TEXT NOT NULL,
+	storage_path TEXT NOT NULL UNIQUE,
+	size_bytes INTEGER NOT NULL,
+	sha256 TEXT NOT NULL,
+	changelog TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'pending',
+	UNIQUE(mod_id, version)
+);
+`
+
+func makeUploadZIP(t *testing.T, name string) []byte {
+	t.Helper()
+
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+
+	entry, err := writer.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := entry.Write([]byte("test modification data")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return buffer.Bytes()
+}
+
+func TestUploadIntegration(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+
+	db, err := sql.Open(
+		"sqlite",
+		filepath.Join(dataDir, "test.db"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	db.SetMaxOpenConns(1)
+
+	if _, err := db.Exec(testSchema); err != nil {
+		t.Fatal(err)
+	}
+
+	userID, err := database.CreateUser(
+		ctx, db,
+		"testuser",
+		"test@example.com",
+		"unused-test-password-hash",
+		"contributor",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	token, tokenHash, err := auth.GenerateSessionToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = database.CreateSession(
+		ctx, db, userID, tokenHash,
+		time.Now().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authAPI, err := NewAuthAPI(
+		db, "https://gtmods.example.com",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manager, err := storage.New(
+		dataDir,
+		1024*1024,
+		10*1024*1024,
+		0,
+		2,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	api := &UploadAPI{
+		Auth:    authAPI,
+		Storage: manager,
+	}
+
+	mux := http.NewServeMux()
+	api.RegisterRoutes(mux)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+
+	validZIP := makeUploadZIP(t, "textures/test.png")
+	unsafeZIP := makeUploadZIP(t, "../outside.txt")
+
+	const origin = "https://gtmods.example.com"
+
+	const uploadPath = "/api/v1/mods/upload"
+	metadata := func(slug, game string) []byte {
+		data, err := json.Marshal(uploadMetadata{
+			Name: "Test Texture Pack", Slug: slug, Game: game,
+			Category: "textures", Version: "1.0.0",
+			Description: "Integration test", Changelog: "Initial release",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+
+	submit := func(slug, game string, body []byte, session, origin, contentType string) (int, string) {
+		t.Helper()
+		prefix := metadata(slug, game)
+		req, err := http.NewRequest(http.MethodPost, server.URL+uploadPath, bytes.NewReader(append(prefix, body...)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("X-GTMods-Metadata-Length", strconv.Itoa(len(prefix)))
+		req.Header.Set("X-GTMods-Upload", "1")
+		req.Header.Set("Origin", origin)
+
+		if session != "" {
+			req.AddCookie(&http.Cookie{
+				Name:  cookieName,
+				Value: session,
+			})
+		}
+
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		data, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode, string(data)
+	}
+
+	cases := []struct {
+		name        string
+		slug        string
+		game        string
+		body        []byte
+		session     string
+		origin      string
+		contentType string
+		expected    int
+	}{
+		{
+			"Unauthenticated", "no-auth", "gt4r",
+			validZIP, "", origin,
+			uploadContentType, 401,
+		},
+		{
+			"InvalidSession", "bad-session", "gt4r",
+			validZIP, "invalid-token", origin,
+			uploadContentType, 401,
+		},
+		{
+			"InvalidOrigin", "bad-origin", "gt4r",
+			validZIP, token, "https://other.example.com",
+			uploadContentType, 403,
+		},
+		{
+			"InvalidGame", "bad-game", "gt5r",
+			validZIP, token, origin,
+			uploadContentType, 400,
+		},
+		{
+			"InvalidSlug", "../bad-slug", "gt4r",
+			validZIP, token, origin,
+			uploadContentType, 400,
+		},
+		{
+			"InvalidContentType", "bad-type", "gt4r",
+			validZIP, token, origin,
+			"text/plain", 415,
+		},
+		{
+			"InvalidArchive", "bad-archive", "gt4r",
+			[]byte("not a ZIP"), token, origin,
+			uploadContentType, 422,
+		},
+		{
+			"UnsafeArchive", "unsafe-archive", "gt4r",
+			unsafeZIP, token, origin,
+			uploadContentType, 422,
+		},
+		{
+			"OversizedArchive", "large-archive", "gt4r",
+			make([]byte, 1024*1024+1), token, origin,
+			uploadContentType, 413,
+		},
+		{
+			"SuccessfulUpload", "test-textures", "gt4r",
+			validZIP, token, origin,
+			uploadContentType, 201,
+		},
+		{
+			"DuplicateMod", "test-textures", "gt4r",
+			validZIP, token, origin,
+			uploadContentType, 409,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status, body := submit(
+				tc.slug, tc.game, tc.body,
+				tc.session, tc.origin, tc.contentType,
+			)
+
+			if status != tc.expected {
+				t.Fatalf(
+					"expected HTTP %d, got %d: %s",
+					tc.expected,
+					status,
+					body,
+				)
+			}
+
+			files, err := os.ReadDir(
+				filepath.Join(dataDir, "uploads"),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(files) != 0 {
+				t.Fatal("temporary upload files were not cleaned up")
+			}
+		})
+	}
+
+	t.Run("InterruptedAndConcurrent", func(t *testing.T) {
+		address := strings.TrimPrefix(server.URL, "http://")
+		start := func(slug string) *net.TCPConn {
+			t.Helper()
+			connection, err := net.DialTimeout("tcp", address, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { connection.Close() })
+			socket := connection.(*net.TCPConn)
+			err = socket.SetDeadline(time.Now().Add(5 * time.Second))
+			if err != nil {
+				t.Fatal(err)
+			}
+			prefix := metadata(slug, "gt4r")
+			_, err = fmt.Fprintf(socket,
+				"POST %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nOrigin: %s\r\nCookie: %s=%s\r\nContent-Type: %s\r\nX-GTMods-Upload: 1\r\nX-GTMods-Metadata-Length: %d\r\nContent-Length: %d\r\n\r\n%s",
+				uploadPath, address, origin, cookieName, token, uploadContentType, len(prefix), len(prefix)+len(validZIP), prefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := socket.Write(validZIP[:1]); err != nil {
+				t.Fatal(err)
+			}
+			return socket
+		}
+		waitForUploads := func(want int) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				files, err := os.ReadDir(filepath.Join(dataDir, "uploads"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(files) == want {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("expected %d temporary files, got %d", want, len(files))
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+
+		first := start("interrupted-first")
+		second := start("interrupted-second")
+		waitForUploads(2)
+		if status, body := submit("no-slot", "gt4r", validZIP, token, origin, uploadContentType); status != 503 {
+			t.Fatalf("expected HTTP 503 at concurrency limit, got %d: %s", status, body)
+		}
+		first.Close()
+		second.Close()
+		waitForUploads(0)
+		// Invalid ZIP reaches verification only after successfully reserving a slot.
+		if status, body := submit("after-interrupt", "gt4r", []byte("invalid ZIP"), token, origin, uploadContentType); status != 422 {
+			t.Fatalf("expected HTTP 422 after slot recovery, got %d: %s", status, body)
+		}
+	})
+
+	t.Run("DatabaseRecords", func(t *testing.T) {
+		var mods, versions int
+
+		if err := db.QueryRow(
+			"SELECT COUNT(*) FROM mods",
+		).Scan(&mods); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := db.QueryRow(
+			"SELECT COUNT(*) FROM mod_versions",
+		).Scan(&versions); err != nil {
+			t.Fatal(err)
+		}
+
+		if mods != 1 || versions != 1 {
+			t.Fatalf(
+				"expected one mod and one version, got %d and %d",
+				mods, versions,
+			)
+		}
+
+		var status, versionStatus, checksum, storedPath string
+		var size int64
+
+		err := db.QueryRow(`
+			SELECT mods.status, mod_versions.status,
+			       mod_versions.sha256,
+			       mod_versions.storage_path,
+			       mod_versions.size_bytes
+			FROM mods
+			JOIN mod_versions ON mods.id = mod_versions.mod_id
+		`).Scan(
+			&status, &versionStatus,
+			&checksum, &storedPath, &size,
+		)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if status != "pending" || versionStatus != "pending" {
+			t.Fatal("mod was published without approval")
+		}
+
+		expectedHash := sha256.Sum256(validZIP)
+
+		if checksum != hex.EncodeToString(expectedHash[:]) {
+			t.Fatal("incorrect SHA-256 checksum")
+		}
+
+		if size != int64(len(validZIP)) {
+			t.Fatal("incorrect stored archive size")
+		}
+
+		data, err := os.ReadFile(
+			filepath.Join(dataDir, storedPath),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !bytes.Equal(data, validZIP) {
+			t.Fatal("stored archive differs from original")
+		}
+	})
+
+	t.Run("StorageCleanup", func(t *testing.T) {
+		files, err := os.ReadDir(
+			filepath.Join(dataDir, "mods"),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(files) != 1 {
+			t.Fatalf("expected one stored archive, got %d", len(files))
+		}
+
+		used, err := manager.UsedBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if used != int64(len(validZIP)) {
+			t.Fatal("incorrect repository storage usage")
+		}
+	})
+}

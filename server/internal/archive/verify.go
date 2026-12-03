@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"path"
 	"strings"
@@ -23,7 +24,7 @@ func (r contextReader) Read(p []byte) (int, error) {
 }
 
 func VerifyZIP(ctx context.Context, filename string) (ZipInfo, error) {
-	info, err := ValidateZIP(filename)
+	info, err := validateZIP(ctx, filename)
 	if err != nil {
 		return info, err
 	}
@@ -37,11 +38,17 @@ func VerifyZIP(ctx context.Context, filename string) (ZipInfo, error) {
 	paths := make(map[string]bool)
 
 	for _, entry := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return info, err
+		}
 		name := strings.ToLower(path.Clean(entry.Name))
 		paths[name] = entry.FileInfo().IsDir()
 	}
 
 	for name := range paths {
+		if err := ctx.Err(); err != nil {
+			return info, err
+		}
 		parent := path.Dir(name)
 
 		for parent != "." {
@@ -85,8 +92,9 @@ func VerifyZIP(ctx context.Context, filename string) (ZipInfo, error) {
 			reader: file,
 		}
 
+		checksum := crc32.NewIEEE()
 		n, readErr := io.CopyBuffer(
-			io.Discard,
+			checksum,
 			io.LimitReader(source, int64(limit)+1),
 			buffer,
 		)
@@ -109,6 +117,10 @@ func VerifyZIP(ctx context.Context, filename string) (ZipInfo, error) {
 			return info, fmt.Errorf(
 				"invalid expanded size for %s", entry.Name,
 			)
+		}
+
+		if checksum.Sum32() != entry.CRC32 {
+			return info, fmt.Errorf("invalid checksum for %s", entry.Name)
 		}
 
 		expanded += uint64(n)

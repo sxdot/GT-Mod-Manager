@@ -18,6 +18,7 @@ type Manager struct {
 	mu       sync.Mutex
 	reserved int64
 	slots    chan struct{}
+	lock     *os.File
 }
 
 func New(
@@ -55,11 +56,14 @@ func New(
 func (m *Manager) UsedBytes() (int64, error) {
 	var total int64
 
-	for _, dir := range []string{"mods", "uploads"} {
+	for _, dir := range []string{"mods", "uploads", "quarantine"} {
 		err := filepath.WalkDir(
 			filepath.Join(m.DataDir, dir),
 			func(p string, d fs.DirEntry, err error) error {
 				if err != nil {
+					if dir == "quarantine" && p == filepath.Join(m.DataDir, dir) && os.IsNotExist(err) {
+						return nil
+					}
 					return err
 				}
 

@@ -2,11 +2,13 @@ package archive
 
 import (
 	"archive/zip"
+	"context"
 	"fmt"
 	"os"
 	"path"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -21,9 +23,13 @@ type ZipInfo struct {
 }
 
 func ValidateZIP(filename string) (ZipInfo, error) {
+	return validateZIP(context.Background(), filename)
+}
+
+func validateZIP(ctx context.Context, filename string) (ZipInfo, error) {
 	var info ZipInfo
 
-	if err := PreflightZIP(filename); err != nil {
+	if err := preflightZIP(ctx, filename); err != nil {
 		return info, err
 	}
 
@@ -44,9 +50,12 @@ func ValidateZIP(filename string) (ZipInfo, error) {
 	seen := make(map[string]bool)
 
 	for _, file := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return info, err
+		}
 		name := file.Name
 
-		if name == "" || len(name) > 1024 ||
+		if name == "" || len(name) > 1024 || !utf8.ValidString(name) ||
 			strings.ContainsAny(name, "\\:") ||
 			strings.HasPrefix(name, "/") {
 			return info, fmt.Errorf("unsafe archive path")
@@ -71,11 +80,12 @@ func ValidateZIP(filename string) (ZipInfo, error) {
 			}
 
 			base := strings.ToUpper(
-				strings.SplitN(component, ".", 2)[0],
+				strings.TrimRight(strings.SplitN(component, ".", 2)[0], " "),
 			)
 
 			switch base {
-			case "CON", "PRN", "AUX", "NUL",
+			case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+				"COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
 				"COM1", "COM2", "COM3", "COM4",
 				"COM5", "COM6", "COM7", "COM8", "COM9",
 				"LPT1", "LPT2", "LPT3", "LPT4",
@@ -107,6 +117,9 @@ func ValidateZIP(filename string) (ZipInfo, error) {
 		}
 
 		if mode.IsDir() {
+			if !strings.HasSuffix(name, "/") {
+				return info, fmt.Errorf("directory path must end in a slash")
+			}
 			continue
 		}
 

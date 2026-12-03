@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,8 +31,24 @@ type UploadAPI struct {
 var uploadSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
 var uploadVersionPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$`)
 
+const uploadContentType = "application/vnd.gtmods.upload"
+const maxUploadMetadata = 80 * 1024
+
+type uploadMetadata struct {
+	Name        string
+	Slug        string
+	Game        string
+	Category    string
+	Version     string
+	Description string
+	Changelog   string
+}
+
 func (a *UploadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/mods/upload", a.Upload)
+	mux.HandleFunc("GET /api/v1/mods/upload", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, http.StatusOK, map[string]int64{"max_archive_bytes": a.Storage.MaxUpload})
+	})
 }
 
 func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
@@ -66,20 +84,59 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Header.Get("Content-Type") != "application/zip" {
-		fail(w, 415, "Only ZIP archives are supported")
+	if r.Header.Get("Content-Type") != uploadContentType {
+		fail(w, 415, "Unsupported upload content type")
 		return
 	}
 
-	q := r.URL.Query()
+	if r.ContentLength <= 0 {
+		fail(w, 411, "Content-Length is required")
+		return
+	}
+	metadataSize, err := strconv.ParseInt(r.Header.Get("X-GTMods-Metadata-Length"), 10, 64)
+	if err != nil || metadataSize <= 0 || metadataSize > maxUploadMetadata || metadataSize >= r.ContentLength {
+		fail(w, 400, "Invalid upload metadata length")
+		return
+	}
+	size := r.ContentLength - metadataSize
+	if size > a.Storage.MaxUpload {
+		fail(w, 413, "Archive exceeds maximum upload size")
+		return
+	}
 
-	name := strings.TrimSpace(q.Get("name"))
-	slug := strings.TrimSpace(q.Get("slug"))
-	game := q.Get("game")
-	category := q.Get("category")
-	version := strings.TrimSpace(q.Get("version"))
-	description := strings.TrimSpace(q.Get("description"))
-	changelog := strings.TrimSpace(q.Get("changelog"))
+	release, err := a.Storage.Reserve(size)
+	if err != nil {
+		log.Printf("Upload reservation rejected: %v", err)
+		fail(w, 503, "Upload capacity unavailable")
+		return
+	}
+	defer release()
+
+	controller := http.NewResponseController(w)
+
+	if err := controller.SetReadDeadline(
+		time.Now().Add(30 * time.Second),
+	); err != nil {
+		fail(w, 500, "Could not configure upload deadline")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, r.ContentLength)
+	decoder := json.NewDecoder(io.LimitReader(r.Body, metadataSize))
+	decoder.DisallowUnknownFields()
+	var metadata uploadMetadata
+	if err := decoder.Decode(&metadata); err != nil || decoder.Decode(new(any)) != io.EOF {
+		fail(w, 400, "Invalid mod metadata")
+		return
+	}
+
+	name := strings.TrimSpace(metadata.Name)
+	slug := strings.TrimSpace(metadata.Slug)
+	game := metadata.Game
+	category := metadata.Category
+	version := strings.TrimSpace(metadata.Version)
+	description := strings.TrimSpace(metadata.Description)
+	changelog := strings.TrimSpace(metadata.Changelog)
 
 	if len(name) < 2 || len(name) > 120 ||
 		!uploadSlugPattern.MatchString(slug) ||
@@ -103,18 +160,6 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	size := r.ContentLength
-
-	if size <= 0 {
-		fail(w, 411, "Content-Length is required")
-		return
-	}
-
-	if size > a.Storage.MaxUpload {
-		fail(w, 413, "Archive exceeds maximum upload size")
-		return
-	}
-
 	var existing int
 
 	err = a.Auth.DB.QueryRowContext(
@@ -133,23 +178,10 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	release, err := a.Storage.Reserve(size)
-	if err != nil {
-		fail(w, 503, err.Error())
+	if err := controller.SetReadDeadline(time.Now().Add(2 * time.Hour)); err != nil {
+		fail(w, 500, "Could not configure transfer deadline")
 		return
 	}
-	defer release()
-
-	controller := http.NewResponseController(w)
-
-	if err := controller.SetReadDeadline(
-		time.Now().Add(2 * time.Hour),
-	); err != nil {
-		fail(w, 500, "Could not configure upload deadline")
-		return
-	}
-
-	defer controller.SetReadDeadline(time.Time{})
 
 	temp, err := os.CreateTemp(
 		filepath.Join(a.Storage.DataDir, "uploads"),
@@ -166,9 +198,6 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(tempPath)
 	defer temp.Close()
 
-	r.Body = http.MaxBytesReader(w, r.Body, size)
-	defer r.Body.Close()
-
 	hash := sha256.New()
 
 	written, err := io.CopyBuffer(
@@ -181,6 +210,8 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Incomplete or failed upload")
 		return
 	}
+
+	controller.SetReadDeadline(time.Time{})
 
 	if err := temp.Sync(); err != nil {
 		fail(w, 500, "Could not synchronize archive")
@@ -269,6 +300,19 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 			os.Remove(finalPath)
 		}
 	}()
+
+	// Persist the directory entry before committing the database reference.
+	directory, err := os.Open(filepath.Dir(finalPath))
+	if err != nil {
+		fail(w, 500, "Could not open archive directory")
+		return
+	}
+	err = directory.Sync()
+	closeErr := directory.Close()
+	if err != nil || closeErr != nil {
+		fail(w, 500, "Could not synchronize archive directory")
+		return
+	}
 
 	if err := tx.Commit(); err != nil {
 		log.Printf("Upload commit failed: %v", err)

@@ -1,0 +1,15 @@
+# Development status
+
+## December 3, 2026
+
+Browser uploads are live at https://gtmods.privatedns.org after owner approval. Checked the production HTTPS health endpoint, upload capability (8 GiB), embedded form, and HTTP 401 for an unauthenticated submission. The authenticated end-to-end submission used an isolated database and storage on the VPS. The production SQLite backup passed its integrity check before the restart.
+
+The existing Go, SQLite, embedded web frontend, Caddy, account handling, and pending-submission schema are in place.
+
+- The authenticated upload form supports file selection, drag-and-drop, transfer progress, speed, remaining time, and cancellation. The button is available to contributors and administrators when uploads are enabled.
+- The POST route accepts application/vnd.gtmods.upload. Send a fixed-length body with a UTF-8 JSON metadata prefix followed by the ZIP bytes. X-GTMods-Metadata-Length gives the prefix length in bytes. A session cookie and X-GTMods-Upload set to 1 are required. Browser requests must come from the configured site origin. Metadata stays in the request body.
+- ZIP checks cover end-record consistency, central and local records, ZIP64 offsets and counts, overlapping records, checksums, safe paths, and expansion limits. Integration tests use real loopback HTTP, including partial TCP uploads and the concurrent reservation limit.
+- Startup with uploads enabled validates stored paths and sizes against SQLite, locks upload storage to one server, and moves recognized unreferenced files to DATA_DIR/quarantine. Quarantined files continue to count against the quota. Inspect and resolve them before removing them. A missing or size-mismatched referenced archive blocks startup with uploads enabled.
+- Submissions remain pending. There is no browser moderation interface yet.
+
+Next work covers contributor submission history, moderation with approval and rejection, and public browsing and downloads. Then implement version management, screenshots and licensing, upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.

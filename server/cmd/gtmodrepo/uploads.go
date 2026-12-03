@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"gtmodmanager/server/internal/api"
 	"gtmodmanager/server/internal/storage"
@@ -67,6 +70,16 @@ func registerUploads(
 
 	if err != nil {
 		return err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	moved, err := manager.Reconcile(ctx, authAPI.DB)
+	if err != nil {
+		return fmt.Errorf("reconcile upload storage: %w", err)
+	}
+	if moved > 0 {
+		log.Printf("Quarantined %d orphaned upload files", moved)
 	}
 
 	uploads := &api.UploadAPI{
