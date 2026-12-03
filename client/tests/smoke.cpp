@@ -211,11 +211,16 @@ int main(int argc, char **argv)
         }
         return nullptr;
     };
+    bool readableDialog = false;
     auto clickAndConfirm = [&](QPushButton *button) {
         QTimer::singleShot(50, [&] {
             auto *prompt = window->findChild<QMessageBox *>();
-            if (prompt && prompt->button(QMessageBox::Yes))
+            if (prompt && prompt->button(QMessageBox::Yes)) {
+                const QImage surface = prompt->grab().toImage();
+                readableDialog = !surface.isNull() && surface.pixelColor(6, surface.height() / 2).lightness() < 90 &&
+                    prompt->textInteractionFlags() == Qt::NoTextInteraction;
                 prompt->button(QMessageBox::Yes)->click();
+            }
         });
         button->click();
     };
@@ -225,6 +230,10 @@ int main(int argc, char **argv)
         return 1;
     }
     clickAndConfirm(install);
+    if (!readableDialog) {
+        qCritical() << "The install confirmation did not use the dark dialog theme.";
+        return 1;
+    }
     const QString installed = temp.filePath(QStringLiteral("mods/desktop-test/files/example"));
     auto *uninstall = findButton(QStringLiteral("Uninstall"));
     if (!uninstall || !waitFor([&] { return QFileInfo::exists(installed) && uninstall->isEnabled(); })) {

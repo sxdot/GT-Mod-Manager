@@ -730,6 +730,7 @@ private:
     {
         QMessageBox prompt(QMessageBox::Question, title, message, QMessageBox::Yes | QMessageBox::No, this);
         prompt.setTextFormat(Qt::PlainText);
+        prompt.setTextInteractionFlags(Qt::NoTextInteraction);
         prompt.setDefaultButton(QMessageBox::No);
         return prompt.exec() == QMessageBox::Yes;
     }
@@ -744,7 +745,7 @@ private:
         if (folder.isEmpty())
             return;
         if (!confirmModChange(QStringLiteral("Install version"),
-            QStringLiteral("Install %1 %2 into %3? Close the game before changing mods.")
+            QStringLiteral("Install %1 %2?\n\nMods folder: %3\n\nClose the game before changing mods.")
                 .arg(release.name, release.version, QDir::toNativeSeparators(folder))))
             return;
         auto archive = std::make_shared<QTemporaryDir>();

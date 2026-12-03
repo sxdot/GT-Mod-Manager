@@ -6,7 +6,14 @@ inline QString desktopTheme()
 {
     return QString::fromLatin1(R"theme(
         QMainWindow, QWidget#workspace { background: #101218; color: #edf0f7; }
+        QDialog, QMessageBox { background-color: #151922; color: #edf0f7; }
         QLabel { color: #edf0f7; }
+        QMessageBox QLabel { color: #edf0f7; }
+        QMessageBox QTextEdit {
+            background: #111620; color: #edf0f7; border: 1px solid #344d70;
+            selection-background-color: #233f68;
+        }
+        QMessageBox QPushButton:default { border-color: #8bb3ff; }
         QWidget#topbar, QWidget#sidebar { background: #14171f; }
         QWidget#topbar { border-bottom: 1px solid #2b3140; }
         QWidget#sidebar { border-right: 1px solid #2b3140; }
@@ -26,7 +33,8 @@ inline QString desktopTheme()
             background: #192538; color: #edf0f7; border: 1px solid #344d70;
             border-radius: 6px; padding: 7px 11px;
         }
-        QPushButton#pageTab:checked { background: #233f68; border-color: #5683bc; }\n        QPushButton:hover { background: #253a56; }
+        QPushButton#pageTab:checked { background: #233f68; border-color: #5683bc; }
+        QPushButton:hover { background: #253a56; }
         QPushButton:focus, QLineEdit:focus, QComboBox:focus { border-color: #8bb3ff; }
         QPushButton:disabled, QComboBox:disabled { color: #8290a8; background: #1a202d; }
         QPushButton#download { background: #275eb8; border-color: #5683bc; font-weight: 700; }
