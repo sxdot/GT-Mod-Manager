@@ -250,6 +250,12 @@
         <label for="mod-changelog">Changelog</label>
         <textarea id="mod-changelog" name="changelog" maxlength="4000" rows="2"></textarea>
 
+        <label for="mod-license">License (optional)</label>
+        <input id="mod-license" name="license" maxlength="160" placeholder="For example, MIT or All rights reserved">
+        <label for="mod-screenshot">Screenshot (optional)</label>
+        <input id="mod-screenshot" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="screenshot-help">
+        <small id="screenshot-help" class="field-help">JPEG or PNG, up to 4 MiB and 8.8 megapixels.</small>
+
         <label id="upload-drop" for="mod-archive">Drop a ZIP here or choose a file</label>
         <input id="mod-archive" type="file" accept=".zip,application/zip">
         <p id="upload-file-info" class="field-help"></p>

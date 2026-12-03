@@ -21,6 +21,9 @@ type DownloadAPI struct {
 func (a *DownloadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/mods", a.catalog)
 	mux.HandleFunc("GET /api/v1/versions/{id}/download", a.Download)
+	mux.HandleFunc("GET /api/v1/versions/{id}/screenshot", func(w http.ResponseWriter, r *http.Request) {
+		a.screenshot(w, r, false)
+	})
 }
 
 func (a *DownloadAPI) Download(w http.ResponseWriter, r *http.Request) {

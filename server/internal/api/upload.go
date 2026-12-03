@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"gtmodmanager/server/internal/archive"
 	"gtmodmanager/server/internal/storage"
@@ -40,13 +41,14 @@ type uploadMetadata struct {
 	Version     string
 	Description string
 	Changelog   string
+	License     string
 }
 
 func (a *UploadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/mods/upload", a.Upload)
 	mux.HandleFunc("POST /api/v1/mods/{id}/versions", a.Upload)
 	mux.HandleFunc("GET /api/v1/mods/upload", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, http.StatusOK, map[string]int64{"max_archive_bytes": a.Storage.MaxUpload})
+		respond(w, http.StatusOK, map[string]int64{"max_archive_bytes": a.Storage.MaxUpload, "max_screenshot_bytes": maxScreenshotSize})
 	})
 }
 
@@ -91,13 +93,26 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Invalid upload metadata length")
 		return
 	}
-	size := r.ContentLength - metadataSize
+	var screenshotSize int64
+	if raw := r.Header.Get("X-GTMods-Screenshot-Length"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 1 || n > maxScreenshotSize || n >= r.ContentLength-metadataSize {
+			fail(w, 400, "Invalid screenshot length")
+			return
+		}
+		screenshotSize = n
+	}
+	size := r.ContentLength - metadataSize - screenshotSize
 	if size > a.Storage.MaxUpload {
 		fail(w, 413, "Archive exceeds maximum upload size")
 		return
 	}
 
-	release, err := a.Storage.Reserve(size)
+	var attachmentReservation int64
+	if screenshotSize != 0 {
+		attachmentReservation = maxScreenshotSize
+	}
+	release, err := a.Storage.ReserveWithAttachment(size, attachmentReservation)
 	if err != nil {
 		log.Printf("Upload reservation rejected: %v", err)
 		fail(w, 503, "Upload capacity unavailable")
@@ -130,6 +145,11 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	version := strings.TrimSpace(metadata.Version)
 	description := strings.TrimSpace(metadata.Description)
 	changelog := strings.TrimSpace(metadata.Changelog)
+	license := strings.TrimSpace(metadata.License)
+	if len(license) > 160 || strings.IndexFunc(license, unicode.IsControl) >= 0 {
+		fail(w, 400, "Invalid license")
+		return
+	}
 
 	if !uploadVersionPattern.MatchString(version) || len(changelog) > 4000 {
 		fail(w, 400, "Invalid version or changelog")
@@ -165,7 +185,7 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		if name != "" || slug != "" || game != "" || category != "" || description != "" {
-			fail(w, 400, "Version uploads accept a version and changelog")
+			fail(w, 400, "Mod name, slug, game, category and description are set on the original submission")
 			return
 		}
 		var existing bool
@@ -189,13 +209,26 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	uploadDir := filepath.Join(a.Storage.DataDir, "uploads")
+	var screenshotTemp string
+	var imageSize int64
+	if screenshotSize != 0 {
+		screenshotTemp, imageSize, err = stageScreenshot(r.Body, screenshotSize, uploadDir)
+		if err != nil {
+			log.Printf("Screenshot processing failed: %v", err)
+			fail(w, 422, "Could not process screenshot. Use a JPEG or PNG within the size limits.")
+			return
+		}
+		defer os.Remove(screenshotTemp)
+	}
+
 	if err := controller.SetReadDeadline(time.Now().Add(2 * time.Hour)); err != nil {
 		fail(w, 500, "Could not configure transfer deadline")
 		return
 	}
 
 	temp, err := os.CreateTemp(
-		filepath.Join(a.Storage.DataDir, "uploads"),
+		uploadDir,
 		"upload-*.zip",
 	)
 
@@ -322,6 +355,32 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 			os.Remove(finalPath)
 		}
 	}()
+
+	if license != "" || screenshotTemp != "" {
+		var imageKey any
+		if screenshotTemp != "" {
+			key := filepath.Join("mods", strings.TrimSuffix(storageName, ".zip")+".jpg")
+			imagePath := filepath.Join(a.Storage.DataDir, key)
+			if err := os.Link(screenshotTemp, imagePath); err != nil {
+				fail(w, 500, "Could not store screenshot")
+				return
+			}
+			defer func() {
+				if !committed {
+					os.Remove(imagePath)
+				}
+			}()
+			imageKey = key
+		}
+		if _, err := tx.ExecContext(r.Context(), `
+			INSERT INTO version_presentation (version_id, license, screenshot_path, screenshot_size)
+			VALUES (?, ?, ?, ?)
+		`, versionID, license, imageKey, imageSize); err != nil {
+			log.Printf("Could not save version presentation: %v", err)
+			fail(w, 500, "Could not save license or screenshot")
+			return
+		}
+	}
 
 	// Persist the directory entry before committing the database reference.
 	directory, err := os.Open(filepath.Dir(finalPath))

@@ -20,6 +20,8 @@ Public mod detail pages and catalog pagination are live. Verified the GT PSP Sup
 
 Contributors can submit additional versions from **My submissions** on the live site. Verified the version upload controls and HTTP 401 for an unauthenticated submission over HTTPS. Each version has its own changelog and moderation decision. An approved release stays downloadable while an update awaits review. Version labels must be unique within a mod.
 
-Next work covers screenshots and licensing, upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
+Optional license text and one screenshot per version are implemented in source, awaiting deployment. The upload protocol optionally accepts screenshot bytes between JSON metadata and ZIP, with their byte length in X-GTMods-Screenshot-Length. JPEG and PNG uploads up to 4 MiB are normalized to JPEG and counted against the storage quota. Administrators can preview them while reviewing. Approved version pages show the screenshot and license. Existing versions without this information still render.
+
+Next work covers upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
 
 The public homepage renders approved catalog entries in its initial HTML and uses content-versioned CSS and JavaScript URLs.

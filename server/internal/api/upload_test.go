@@ -9,6 +9,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
@@ -23,6 +26,7 @@ import (
 	"gtmodmanager/server/internal/auth"
 	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/storage"
+	"gtmodmanager/server/internal/web"
 
 	_ "modernc.org/sqlite"
 )
@@ -105,7 +109,7 @@ func TestUploadIntegration(t *testing.T) {
 
 	db.SetMaxOpenConns(1)
 
-	if _, err := db.Exec(testSchema); err != nil {
+	if _, err := db.Exec(testSchema + database.VersionPresentationSchema); err != nil {
 		t.Fatal(err)
 	}
 
@@ -158,7 +162,12 @@ func TestUploadIntegration(t *testing.T) {
 
 	mux := http.NewServeMux()
 	api.RegisterRoutes(mux)
-	(&DownloadAPI{DB: db, DataDir: dataDir}).RegisterRoutes(mux)
+	downloads := &DownloadAPI{DB: db, DataDir: dataDir}
+	downloads.RegisterRoutes(mux)
+	(&ModerationAPI{Auth: authAPI, Downloads: downloads}).RegisterRoutes(mux)
+	if err := web.RegisterRoutes(mux, db); err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client := server.Client()
@@ -182,15 +191,18 @@ func TestUploadIntegration(t *testing.T) {
 		return data
 	}
 
-	send := func(path string, prefix, body []byte, session, origin, contentType string) (int, string) {
+	sendWithImage := func(path string, prefix, screenshot, body []byte, session, origin, contentType string) (int, string) {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodPost, server.URL+path, bytes.NewReader(append(prefix, body...)))
+		req, err := http.NewRequest(http.MethodPost, server.URL+path, bytes.NewReader(bytes.Join([][]byte{prefix, screenshot, body}, nil)))
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		req.Header.Set("Content-Type", contentType)
 		req.Header.Set("X-GTMods-Metadata-Length", strconv.Itoa(len(prefix)))
+		if len(screenshot) > 0 {
+			req.Header.Set("X-GTMods-Screenshot-Length", strconv.Itoa(len(screenshot)))
+		}
 		req.Header.Set("X-GTMods-Upload", "1")
 		req.Header.Set("Origin", origin)
 
@@ -211,6 +223,11 @@ func TestUploadIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		return res.StatusCode, string(data)
+	}
+
+	send := func(path string, prefix, body []byte, session, origin, contentType string) (int, string) {
+		t.Helper()
+		return sendWithImage(path, prefix, nil, body, session, origin, contentType)
 	}
 
 	submit := func(slug, game string, body []byte, session, origin, contentType string) (int, string) {
@@ -513,6 +530,83 @@ func TestUploadIntegration(t *testing.T) {
 			if res.StatusCode != test.status {
 				t.Errorf("version %d: want HTTP %d, got %d", test.id, test.status, res.StatusCode)
 			}
+		}
+	})
+
+	t.Run("VersionPresentation", func(t *testing.T) {
+		const path = "/api/v1/mods/1/versions"
+		const prefix = `{"version":"1.2","license":"MIT <example>"}`
+		var screenshot bytes.Buffer
+		if err := png.Encode(&screenshot, image.NewRGBA(image.Rect(0, 0, 8, 6))); err != nil {
+			t.Fatal(err)
+		}
+		if status, body := sendWithImage(path, []byte(prefix), []byte("<svg/>"), validZIP, token, origin, uploadContentType); status != 422 {
+			t.Fatalf("expected invalid image rejection, got %d: %s", status, body)
+		}
+		status, body := sendWithImage(path, []byte(prefix), screenshot.Bytes(), validZIP, token, origin, uploadContentType)
+		if status != 201 {
+			t.Fatalf("expected version with screenshot, got %d: %s", status, body)
+		}
+		var result struct {
+			ID int64 `json:"version_id"`
+		}
+		if err := json.Unmarshal([]byte(body), &result); err != nil || result.ID < 1 {
+			t.Fatalf("missing version ID: %s: %v", body, err)
+		}
+
+		adminID, err := database.CreateUser(ctx, db, "reviewer", "reviewer@example.com", "unused", "admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		adminToken, adminHash, err := auth.GenerateSessionToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.CreateSession(ctx, db, adminID, adminHash, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		public := fmt.Sprintf("/api/v1/versions/%d/screenshot", result.ID)
+		admin := fmt.Sprintf("/api/v1/admin/submissions/%d/screenshot", result.ID)
+		check := func(path string, session string, want int) {
+			t.Helper()
+			req, err := http.NewRequest("GET", server.URL+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if session != "" {
+				req.AddCookie(&http.Cookie{Name: cookieName, Value: session})
+			}
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if res.StatusCode != want {
+				t.Fatalf("wanted %d from %s, got %d", want, path, res.StatusCode)
+			}
+			if want == 200 {
+				cfg, err := jpeg.DecodeConfig(res.Body)
+				if err != nil || cfg.Width != 8 || cfg.Height != 6 || res.Header.Get("Content-Type") != "image/jpeg" {
+					t.Fatalf("expected normalized JPEG, got %+v: %v", cfg, err)
+				}
+			}
+		}
+		check(public, "", 404)
+		check(admin, token, 403)
+		check(admin, adminToken, 200)
+		if _, err := db.Exec("UPDATE mod_versions SET status='approved' WHERE id=?", result.ID); err != nil {
+			t.Fatal(err)
+		}
+		check(public, "", 200)
+		check(admin, adminToken, 404)
+		res, err := client.Get(server.URL + "/mods/gt4r/test-textures")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		page, err := io.ReadAll(res.Body)
+		if err != nil || !strings.Contains(string(page), "MIT &lt;example&gt;") || !strings.Contains(string(page), public) {
+			t.Fatalf("public mod page missing escaped license or screenshot: %v", err)
 		}
 	})
 

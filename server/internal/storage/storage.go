@@ -3,6 +3,7 @@ package storage
 import (
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -99,9 +100,15 @@ func (m *Manager) FreeBytes() (int64, error) {
 }
 
 func (m *Manager) Reserve(size int64) (func(), error) {
-	if size <= 0 || size > m.MaxUpload {
+	return m.ReserveWithAttachment(size, 0)
+}
+
+func (m *Manager) ReserveWithAttachment(size, attachment int64) (func(), error) {
+	if size <= 0 || size > m.MaxUpload || attachment < 0 || attachment > math.MaxInt64-size {
 		return nil, fmt.Errorf("invalid upload size")
 	}
+
+	size += attachment
 
 	select {
 	case m.slots <- struct{}{}:

@@ -257,6 +257,7 @@ const uploadTitle = document.getElementById("upload-title");
 const uploadNewModFields = document.getElementById("upload-new-mod-fields");
 const uploadDrop = document.getElementById("upload-drop");
 const uploadInput = document.getElementById("mod-archive");
+const screenshotInput = document.getElementById("mod-screenshot");
 const uploadFileInfo = document.getElementById("upload-file-info");
 const uploadProgress = document.getElementById("upload-progress");
 const uploadStatus = document.getElementById("upload-status");
@@ -265,6 +266,7 @@ const uploadClose = document.getElementById("upload-close");
 const uploadSubmit = document.getElementById("upload-submit");
 
 let maxArchiveBytes = 0;
+let maxScreenshotBytes = 0;
 let archiveFile = null;
 let activeUpload = null;
 let uploadTarget = null;
@@ -272,12 +274,14 @@ let uploadTarget = null;
 async function refreshUploadAvailability(role) {
     uploadButton.hidden = true;
     maxArchiveBytes = 0;
+    maxScreenshotBytes = 0;
     if (role !== "contributor" && role !== "admin") return;
     try {
         const response = await fetch(uploadURL);
         if (response.ok) {
-            const { max_archive_bytes } = await response.json();
+            const { max_archive_bytes, max_screenshot_bytes } = await response.json();
             maxArchiveBytes = max_archive_bytes;
+            maxScreenshotBytes = max_screenshot_bytes;
             uploadButton.hidden = !(maxArchiveBytes > 0);
         }
     } catch {
@@ -368,12 +372,20 @@ uploadForm.addEventListener("submit", event => {
     const encoder = new TextEncoder();
     if (encoder.encode((metadata.description || "").trim()).length > 8000 ||
         encoder.encode(metadata.changelog.trim()).length > 4000 ||
-        encoder.encode((metadata.name || "").trim()).length > 120) {
-        uploadError.textContent = "Shorten the name, description, or changelog to fit the byte limit.";
+        encoder.encode((metadata.name || "").trim()).length > 120 ||
+        encoder.encode(metadata.license.trim()).length > 160) {
+        uploadError.textContent = "Shorten the name, description, changelog, or license to fit the byte limit.";
+        return;
+    }
+    const screenshot = screenshotInput.files[0];
+    if (screenshot && (screenshot.size < 1 || screenshot.size > maxScreenshotBytes ||
+        !/\.(jpe?g|png)$/i.test(screenshot.name))) {
+        uploadError.textContent = "Choose a JPEG or PNG screenshot up to " + formatBytes(maxScreenshotBytes) + ".";
         return;
     }
     const prefix = encoder.encode(JSON.stringify(metadata));
-    const body = new Blob([prefix, archiveFile], { type: "application/vnd.gtmods.upload" });
+    const body = new Blob(screenshot ? [prefix, screenshot, archiveFile] : [prefix, archiveFile],
+        { type: "application/vnd.gtmods.upload" });
     const request = new XMLHttpRequest();
     activeUpload = request;
     const fields = uploadForm.querySelectorAll("input, select, textarea");
@@ -427,6 +439,7 @@ uploadForm.addEventListener("submit", event => {
     request.responseType = "json";
     request.setRequestHeader("X-GTMods-Upload", "1");
     request.setRequestHeader("X-GTMods-Metadata-Length", String(prefix.length));
+    if (screenshot) request.setRequestHeader("X-GTMods-Screenshot-Length", String(screenshot.size));
     request.send(body);
 });
 
@@ -501,6 +514,16 @@ function renderSubmission(submission) {
     actions.className = "dialog-actions";
     const download = appendText(actions, "a", "Download for review");
     const url = moderationURL + "/" + submission.id;
+    if (submission.license) appendText(card, "p", "License: " + submission.license);
+    if (submission.has_screenshot) {
+        const image = document.createElement("img");
+        image.className = "mod-screenshot";
+        image.src = url + "/screenshot";
+        image.alt = submission.name + " version " + submission.version + " screenshot";
+        image.loading = "lazy";
+        image.decoding = "async";
+        card.append(image);
+    }
     download.href = url + "/download";
     const reject = appendText(actions, "button", "Reject");
     const approve = appendText(actions, "button", "Approve");

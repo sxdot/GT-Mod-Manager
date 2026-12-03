@@ -26,7 +26,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 
-	_, err = db.Exec(testSchema + `
+	_, err = db.Exec(testSchema + database.VersionPresentationSchema + `
 		ALTER TABLE mods ADD COLUMN updated_at DATETIME;
 		CREATE TABLE moderation_decisions (
 			version_id INTEGER PRIMARY KEY, admin_id INTEGER, decision TEXT

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"gtmodmanager/server/internal/api"
+	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/web"
 	"log"
 	_ "modernc.org/sqlite"
@@ -105,7 +106,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if len(os.Args) > 1 {

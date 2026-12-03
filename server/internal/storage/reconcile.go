@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var uploadFilename = regexp.MustCompile("^upload-[0-9]+[.]zip$")
+var uploadFilename = regexp.MustCompile("^upload-[0-9]+[.](zip|jpg)$")
 
 // Reconcile runs before upload routes are registered. It acquires a lock
 // for the manager's lifetime so a second server cannot move active uploads.
@@ -38,7 +38,8 @@ func (m *Manager) Reconcile(ctx context.Context, db *sql.DB) (int, error) {
 }
 
 func (m *Manager) reconcile(ctx context.Context, db *sql.DB) (int, error) {
-	rows, err := db.QueryContext(ctx, "SELECT storage_path, size_bytes FROM mod_versions")
+	rows, err := db.QueryContext(ctx, "SELECT storage_path, size_bytes FROM mod_versions "+
+		"UNION ALL SELECT screenshot_path, screenshot_size FROM version_presentation WHERE screenshot_path IS NOT NULL")
 	if err != nil {
 		return 0, err
 	}
@@ -52,14 +53,14 @@ func (m *Manager) reconcile(ctx context.Context, db *sql.DB) (int, error) {
 			return 0, err
 		}
 		if filepath.Dir(key) != "mods" || key != filepath.Join("mods", filepath.Base(key)) {
-			return 0, fmt.Errorf("invalid archive storage path %q", key)
+			return 0, fmt.Errorf("invalid storage path %q", key)
 		}
 		info, err := os.Lstat(filepath.Join(m.DataDir, key))
 		if err != nil {
-			return 0, fmt.Errorf("verify referenced archive %q: %w", key, err)
+			return 0, fmt.Errorf("verify referenced file %q: %w", key, err)
 		}
 		if !info.Mode().IsRegular() || info.Size() != size {
-			return 0, fmt.Errorf("invalid stored archive %q", key)
+			return 0, fmt.Errorf("invalid stored file %q", key)
 		}
 		referenced[key] = true
 	}

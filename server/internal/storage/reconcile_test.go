@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gtmodmanager/server/internal/database"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -21,7 +23,7 @@ func TestReconcilePreservesArchives(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.Exec("CREATE TABLE mod_versions (storage_path TEXT, size_bytes INTEGER); INSERT INTO mod_versions VALUES ('mods/upload-1.zip', 4)")
+	_, err = db.Exec("CREATE TABLE mod_versions (storage_path TEXT, size_bytes INTEGER); INSERT INTO mod_versions VALUES ('mods/upload-1.zip', 4);" + database.VersionPresentationSchema)
 	if err != nil {
 		t.Fatal(err)
 	}

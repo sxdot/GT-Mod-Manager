@@ -23,6 +23,8 @@
         {{range .Mod.Versions}}
         <article class="submission-card">
             <h3>{{.Version}}</h3>
+            {{if .HasScreenshot}}<img class="mod-screenshot" src="/api/v1/versions/{{.ID}}/screenshot" alt="{{$.Mod.Name}} version {{.Version}} screenshot" loading="lazy" decoding="async">{{end}}
+            {{if .License}}<p>License: {{.License}}</p>{{end}}
             {{if .Changelog}}<p>{{.Changelog}}</p>{{end}}
             <p><a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a> &middot; {{archiveSize .Size}}</p>
             <details>
