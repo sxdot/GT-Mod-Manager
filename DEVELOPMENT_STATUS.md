@@ -22,6 +22,10 @@ Contributors can submit additional versions from **My submissions** on the live 
 
 Optional license text and one screenshot per version are implemented in source, awaiting deployment. The upload protocol optionally accepts screenshot bytes between JSON metadata and ZIP, with their byte length in X-GTMods-Screenshot-Length. JPEG and PNG uploads up to 4 MiB are normalized to JPEG and counted against the storage quota. Administrators can preview them while reviewing. Approved version pages show the screenshot and license. Existing versions without this information still render.
 
-Next work covers upstream mod-format verification, the Qt client, native packages, and CI. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
+Upstream Linux and Windows profile locations and both Revisited ZIP planners are recorded in docs/revisited-compatibility.md, with source commits and the structure of the live GT PSP Supercars ZIP as a reference.
+
+The Qt 6 desktop client now has profile detection, public catalog browsing and search, a link to each mod page, and size/SHA-256-verified ZIP downloads. The server catalog exposure of archive size and checksum is in source, awaiting deployment. GitHub Actions covers Go tests, Linux and Windows Qt builds, and an experimental portable Windows artifact.
+
+Next work covers safe desktop installation and ownership tracking, conflict detection, updating, uninstalling and rollback, followed by Linux AppImage packaging and release workflows. Exercise large real-world ZIPs and proxy transfers when representative archives become available. The quota calculation conservatively counts bytes already written by active uploads alongside their reservations.
 
 The public homepage renders approved catalog entries in its initial HTML and uses content-versioned CSS and JavaScript URLs.

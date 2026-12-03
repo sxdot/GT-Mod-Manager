@@ -1,0 +1,59 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - run: go test -p 2 -count=1 ./server/...
+      - run: go vet ./server/...
+      - run: go build -p 2 -trimpath ./server/cmd/gtmodrepo
+
+  desktop-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev ninja-build
+      - run: cmake -S client -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/desktop --parallel 2
+      - run: QT_QPA_PLATFORM=offscreen build/desktop/gtmodmanager --help
+
+  desktop-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - run: cmake -S client -B build/desktop -A x64
+      - run: cmake --build build/desktop --config Release --parallel 2
+      - name: Bundle Windows runtime
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/desktop/Release/gtmodmanager.exe dist/
+          windeployqt --release --no-translations dist/gtmodmanager.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path dist/Qt6Widgets.dll) -or !(Test-Path dist/platforms/qwindows.dll)) {
+            throw 'The Windows package is missing required Qt runtime files.'
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gtmodmanager-windows-x64
+          path: dist/
+          if-no-files-found: error

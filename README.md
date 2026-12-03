@@ -21,7 +21,7 @@ GT3-Revisited and GT4-Revisited.
 - SQLite database
 - HTML, CSS and JavaScript web interface
 - Caddy reverse proxy
-- Planned Qt 6 desktop client
+- Native Qt 6 desktop client
 
 ## Development Status
 
@@ -37,6 +37,10 @@ Requires Go.
 
     go test ./server/...
     go build -o bin/gtmodrepo ./server/cmd/gtmodrepo
+
+## Desktop client
+
+See [client/README.md](client/README.md) for build instructions and [Revisited mod compatibility](docs/revisited-compatibility.md) for the games' mod layouts.
 
 ## Disclaimer
 

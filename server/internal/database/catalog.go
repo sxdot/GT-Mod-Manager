@@ -12,12 +12,14 @@ type CatalogVersion struct {
 	Game        string `json:"game"`
 	Category    string `json:"category"`
 	Description string `json:"description"`
+	Size        int64  `json:"size_bytes"`
+	SHA256      string `json:"sha256"`
 	Version     string `json:"version"`
 }
 
 func Catalog(ctx context.Context, db *sql.DB, game, category, search string, before int64) ([]CatalogVersion, int64, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT v.id, m.slug, m.name, m.game, m.category, m.description, v.version
+		SELECT v.id, m.slug, m.name, m.game, m.category, m.description, v.version, v.size_bytes, v.sha256
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
 		WHERE m.status = 'approved' AND v.status = 'approved'
 		  AND (? = 0 OR v.id < ?)
@@ -37,7 +39,7 @@ func Catalog(ctx context.Context, db *sql.DB, game, category, search string, bef
 	mods := make([]CatalogVersion, 0)
 	for rows.Next() {
 		var v CatalogVersion
-		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.Description, &v.Version); err != nil {
+		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.Description, &v.Version, &v.Size, &v.SHA256); err != nil {
 			return nil, 0, err
 		}
 		mods = append(mods, v)
