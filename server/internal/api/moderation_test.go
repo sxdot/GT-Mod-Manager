@@ -76,6 +76,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	mux := http.NewServeMux()
 	adminAPI.RegisterRoutes(mux)
 	downloads.RegisterRoutes(mux)
+	adminAPI.Auth.RegisterRoutes(mux)
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client := server.Client()
@@ -125,6 +126,16 @@ func TestModerationAndPublicDownload(t *testing.T) {
 		t.Fatalf("pending version missing from queue: %s", body)
 	}
 
+	const own = "/api/v1/me/submissions"
+	check("GET", own, "", "", "", "", 401)
+	if body := check("GET", own, admin, "", "", "", 200); !strings.Contains(body, "\"submissions\":[]") {
+		t.Fatalf("another account's submissions were visible: %s", body)
+	}
+	if body := check("GET", own+"?before=2", contributor, "", "", "", 200); !strings.Contains(body, "\"status\":\"pending\"") || strings.Contains(body, "Another") {
+		t.Fatalf("unexpected pending submission page: %s", body)
+	}
+	check("GET", own+"?before=-1", contributor, "", "", "", 400)
+
 	const approval = `{"decision":"approved"}`
 	check("POST", queue+"/1/decision", contributor, origin, approval, "", 403)
 	check("POST", queue+"/1/decision", admin, "https://elsewhere.example", approval, "", 403)
@@ -142,6 +153,11 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	if body := check("GET", queue, admin, "", "", "", 200); !strings.Contains(body, `"submissions":[]`) {
 		t.Fatalf("decided versions still in queue: %s", body)
 	}
+	if body := check("GET", own, contributor, "", "", "", 200); !strings.Contains(body, "\"status\":\"approved\"") || !strings.Contains(body, "\"status\":\"rejected\"") ||
+		!strings.Contains(body, "\"download_available\":true") {
+		t.Fatalf("expected submission history with both decisions: %s", body)
+	}
+
 	var auditCount int
 	if err := db.QueryRow("SELECT COUNT(*) FROM moderation_decisions WHERE admin_id = 2").Scan(&auditCount); err != nil || auditCount != 2 {
 		t.Fatalf("expected two recorded decisions, got %d: %v", auditCount, err)

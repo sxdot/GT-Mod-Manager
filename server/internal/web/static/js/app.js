@@ -18,6 +18,10 @@ async function refreshAccount() {
             logoutButton.hidden = true;
             uploadButton.hidden = true;
             moderationButton.hidden = true;
+            submissionsButton.hidden = true;
+            submissionsDialog.close();
+            submissionsRequest?.abort();
+            submissionsList.replaceChildren();
             return;
         }
 
@@ -31,6 +35,7 @@ async function refreshAccount() {
         document.getElementById("register-button").hidden = true;
         logoutButton.hidden = false;
         moderationButton.hidden = user.role !== "admin";
+        submissionsButton.hidden = false;
         await refreshUploadAvailability(user.role);
     } catch {
         accountName.textContent = "Connection unavailable";
@@ -585,5 +590,69 @@ catalogSearch.addEventListener("input", () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(refreshCatalog, 200);
 });
+
+const submissionsButton = document.getElementById("submissions-button");
+const submissionsDialog = document.getElementById("submissions-dialog");
+const submissionsList = document.getElementById("submissions-list");
+const submissionsStatus = document.getElementById("submissions-status");
+const submissionsMore = document.getElementById("submissions-more");
+const submissionsRefresh = document.getElementById("submissions-refresh");
+const submissionLabels = {
+    pending: "Pending review",
+    approved: "Approved",
+    rejected: "Rejected"
+};
+let submissionsCursor = 0;
+let submissionsRequest;
+
+async function loadSubmissions(append = false) {
+    submissionsRequest?.abort();
+    const request = new AbortController();
+    submissionsRequest = request;
+    submissionsRefresh.disabled = true;
+    submissionsMore.disabled = true;
+    submissionsStatus.textContent = "Loading submissions…";
+    const url = "/api/v1/me/submissions" +
+        (append ? "?before=" + submissionsCursor : "");
+
+    try {
+        const response = await fetch(url, { signal: request.signal });
+        const result = await response.json();
+        if (request.signal.aborted) return;
+        if (!response.ok) throw new Error(result.error || "Could not load submissions.");
+        if (!append) submissionsList.replaceChildren();
+        for (const submission of result.submissions) {
+            const card = document.createElement("article");
+            card.className = "submission-card";
+            appendText(card, "h3", submission.name + " " + submission.version);
+            appendText(card, "p", submissionLabels[submission.status] +
+                " · " + gameName(submission.game) + " · " + submission.category +
+                " · " + formatBytes(submission.size_bytes));
+            if (submission.download_available) {
+                const link = appendText(card, "a", "Download ZIP");
+                link.href = "/api/v1/versions/" + submission.id + "/download";
+            }
+            submissionsList.append(card);
+        }
+        submissionsCursor = result.next;
+        submissionsMore.hidden = !submissionsCursor;
+        submissionsStatus.textContent = submissionsList.childElementCount ?
+            "" : "You haven’t submitted any mods yet.";
+    } catch (error) {
+        if (!request.signal.aborted) submissionsStatus.textContent = error.message;
+    } finally {
+        if (!request.signal.aborted) {
+            submissionsRefresh.disabled = false;
+            submissionsMore.disabled = false;
+        }
+    }
+}
+
+submissionsButton.addEventListener("click", () => {
+    submissionsDialog.showModal();
+    loadSubmissions();
+});
+submissionsMore.addEventListener("click", () => loadSubmissions(true));
+submissionsRefresh.addEventListener("click", () => loadSubmissions());
 
 refreshAccount();

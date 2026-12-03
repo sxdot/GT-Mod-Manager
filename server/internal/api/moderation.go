@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"gtmodmanager/server/internal/auth"
 	"gtmodmanager/server/internal/database"
 )
 
@@ -38,18 +37,8 @@ func (a *ModerationAPI) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (a *ModerationAPI) requireAdmin(w http.ResponseWriter, r *http.Request) *database.User {
-	cookie, err := r.Cookie(cookieName)
-	if err != nil {
-		fail(w, 401, "Authentication required")
-		return nil
-	}
-	user, err := database.FindSessionUser(r.Context(), a.Auth.DB, auth.HashSessionToken(cookie.Value))
-	if errors.Is(err, sql.ErrNoRows) {
-		fail(w, 401, "Invalid or expired session")
-		return nil
-	}
-	if err != nil {
-		fail(w, 500, "Authentication failed")
+	user := a.Auth.requireSession(w, r)
+	if user == nil {
 		return nil
 	}
 	if user.Role != "admin" {

@@ -89,6 +89,7 @@ func (a *AuthAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/register", a.Register)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.Logout)
 	mux.HandleFunc("GET /api/v1/auth/me", a.Me)
+	mux.HandleFunc("GET /api/v1/me/submissions", a.submissions)
 }
 
 func (a *AuthAPI) Login(w http.ResponseWriter, r *http.Request) {
@@ -199,29 +200,28 @@ func (a *AuthAPI) Login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *AuthAPI) Me(w http.ResponseWriter, r *http.Request) {
+func (a *AuthAPI) requireSession(w http.ResponseWriter, r *http.Request) *database.User {
 	cookie, err := r.Cookie(cookieName)
 	if err != nil {
-		fail(w, 401, "Not authenticated")
-		return
+		fail(w, 401, "Authentication required")
+		return nil
 	}
-
-	user, err := database.FindSessionUser(
-		r.Context(),
-		a.DB,
-		auth.HashSessionToken(cookie.Value),
-	)
-
+	user, err := database.FindSessionUser(r.Context(), a.DB, auth.HashSessionToken(cookie.Value))
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 401, "Invalid or expired session")
+		return nil
+	}
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, 401, "Invalid or expired session")
-		} else {
-			fail(w, 500, "Internal server error")
-		}
-		return
+		fail(w, 500, "Authentication failed")
+		return nil
 	}
+	return user
+}
 
-	respond(w, 200, user)
+func (a *AuthAPI) Me(w http.ResponseWriter, r *http.Request) {
+	if user := a.requireSession(w, r); user != nil {
+		respond(w, 200, user)
+	}
 }
 
 func (a *AuthAPI) Logout(w http.ResponseWriter, r *http.Request) {

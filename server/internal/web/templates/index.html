@@ -22,6 +22,7 @@
         <button id="register-button" class="primary">
             Create account
         </button>
+        <button id="submissions-button" hidden>My submissions</button>
         <button id="moderation-button" hidden>Moderation</button>
         <button id="upload-button" hidden>Upload mod</button>
         <button id="logout-button" hidden>Sign out</button>
@@ -268,6 +269,17 @@
     <div class="dialog-actions">
         <button type="button" id="moderation-more" hidden>Load more</button>
         <button type="button" id="moderation-refresh">Refresh</button>
+        <form method="dialog"><button>Close</button></form>
+    </div>
+</dialog>
+
+<dialog id="submissions-dialog" aria-labelledby="submissions-title">
+    <h2 id="submissions-title">My submissions</h2>
+    <p id="submissions-status" role="status"></p>
+    <div id="submissions-list"></div>
+    <div class="dialog-actions">
+        <button type="button" id="submissions-more" hidden>Load more</button>
+        <button type="button" id="submissions-refresh">Refresh</button>
         <form method="dialog"><button>Close</button></form>
     </div>
 </dialog>
