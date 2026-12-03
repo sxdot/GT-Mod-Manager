@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(GTModManager VERSION 0.1.0 LANGUAGES CXX)
+project(GTModManager VERSION 0.2.1 LANGUAGES CXX)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 
@@ -10,6 +10,7 @@ target_include_directories(gtmodmanager_ui PUBLIC .)
 
 qt_add_executable(gtmodmanager WIN32 main.cpp)
 target_link_libraries(gtmodmanager PRIVATE gtmodmanager_ui)
+target_compile_definitions(gtmodmanager PRIVATE GTMODMANAGER_VERSION="${PROJECT_VERSION}")
 
 include(CTest)
 if(BUILD_TESTING)

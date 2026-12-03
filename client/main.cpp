@@ -10,8 +10,10 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("GTModManager"));
     QCoreApplication::setApplicationName(QStringLiteral("GT Mod Manager"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(GTMODMANAGER_VERSION));
     QCommandLineParser parser;
     parser.addHelpOption();
+    parser.addVersionOption();
     const QCommandLineOption repository(
         QStringLiteral("repository"), QStringLiteral("Repository origin"), QStringLiteral("url"),
         QStringLiteral("https://gtmods.privatedns.org"));
