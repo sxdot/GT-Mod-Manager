@@ -97,7 +97,18 @@ func main() {
 	if _, err := db.Exec(schema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "create-admin":
+			if err := createAdmin(db, os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
 
+		default:
+			log.Fatal("Unknown command: ", os.Args[1])
+		}
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
