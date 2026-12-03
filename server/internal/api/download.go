@@ -19,10 +19,15 @@ type DownloadAPI struct {
 }
 
 func (a *DownloadAPI) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/mods", a.catalog)
 	mux.HandleFunc("GET /api/v1/versions/{id}/download", a.Download)
 }
 
 func (a *DownloadAPI) Download(w http.ResponseWriter, r *http.Request) {
+	a.serve(w, r, false)
+}
+
+func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
 		http.NotFound(w, r)
@@ -31,11 +36,14 @@ func (a *DownloadAPI) Download(w http.ResponseWriter, r *http.Request) {
 
 	var key, filename string
 	var size int64
-	err = a.DB.QueryRowContext(r.Context(),
-		"SELECT v.storage_path, v.filename, v.size_bytes "+
-			"FROM mod_versions v JOIN mods m ON m.id = v.mod_id "+
-			"WHERE v.id = ? AND v.status = 'approved' AND m.status = 'approved'", id,
-	).Scan(&key, &filename, &size)
+	query := "SELECT v.storage_path, v.filename, v.size_bytes " +
+		"FROM mod_versions v JOIN mods m ON m.id = v.mod_id WHERE v.id = ?"
+	if pending {
+		query += " AND v.status = 'pending'"
+	} else {
+		query += " AND v.status = 'approved' AND m.status = 'approved'"
+	}
+	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &filename, &size)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return

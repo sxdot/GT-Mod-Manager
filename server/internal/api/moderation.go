@@ -1,0 +1,208 @@
+package api
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+
+	"gtmodmanager/server/internal/auth"
+	"gtmodmanager/server/internal/database"
+)
+
+type ModerationAPI struct {
+	Auth      *AuthAPI
+	Downloads *DownloadAPI
+}
+
+type pendingVersion struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Username    string `json:"username"`
+	Version     string `json:"version"`
+	Game        string `json:"game"`
+	Category    string `json:"category"`
+	Description string `json:"description"`
+	Changelog   string `json:"changelog"`
+	Size        int64  `json:"size_bytes"`
+	SHA256      string `json:"sha256"`
+}
+
+func (a *ModerationAPI) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/admin/submissions", a.list)
+	mux.HandleFunc("GET /api/v1/admin/submissions/{id}/download", a.download)
+	mux.HandleFunc("POST /api/v1/admin/submissions/{id}/decision", a.decide)
+}
+
+func (a *ModerationAPI) requireAdmin(w http.ResponseWriter, r *http.Request) *database.User {
+	cookie, err := r.Cookie(cookieName)
+	if err != nil {
+		fail(w, 401, "Authentication required")
+		return nil
+	}
+	user, err := database.FindSessionUser(r.Context(), a.Auth.DB, auth.HashSessionToken(cookie.Value))
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 401, "Invalid or expired session")
+		return nil
+	}
+	if err != nil {
+		fail(w, 500, "Authentication failed")
+		return nil
+	}
+	if user.Role != "admin" {
+		fail(w, 403, "Administrator access required")
+		return nil
+	}
+	return user
+}
+
+func (a *ModerationAPI) list(w http.ResponseWriter, r *http.Request) {
+	if a.requireAdmin(w, r) == nil {
+		return
+	}
+	var after int64
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value < 0 {
+			fail(w, 400, "Invalid submission cursor")
+			return
+		}
+		after = value
+	}
+
+	const pageSize = 25
+	rows, err := a.Auth.DB.QueryContext(r.Context(), `
+		SELECT v.id, m.name, u.username, v.version, m.game, m.category,
+		       m.description, v.changelog, v.size_bytes, v.sha256
+		FROM mod_versions v
+		JOIN mods m ON m.id = v.mod_id
+		JOIN users u ON u.id = m.user_id
+		WHERE v.status = 'pending' AND v.id > ?
+		ORDER BY v.id LIMIT ?
+	`, after, pageSize+1)
+	if err != nil {
+		fail(w, 500, "Could not load submissions")
+		return
+	}
+	defer rows.Close()
+
+	entries := make([]pendingVersion, 0, pageSize+1)
+	for rows.Next() {
+		var v pendingVersion
+		err := rows.Scan(&v.ID, &v.Name, &v.Username, &v.Version, &v.Game, &v.Category,
+			&v.Description, &v.Changelog, &v.Size, &v.SHA256)
+		if err != nil {
+			fail(w, 500, "Could not load submissions")
+			return
+		}
+		entries = append(entries, v)
+	}
+	if rows.Err() != nil {
+		fail(w, 500, "Could not load submissions")
+		return
+	}
+	var next int64
+	if len(entries) > pageSize {
+		entries = entries[:pageSize]
+		next = entries[len(entries)-1].ID
+	}
+	respond(w, 200, map[string]any{"submissions": entries, "next": next})
+}
+
+func (a *ModerationAPI) download(w http.ResponseWriter, r *http.Request) {
+	if a.requireAdmin(w, r) == nil {
+		return
+	}
+	a.Downloads.serve(w, r, true)
+}
+
+func (a *ModerationAPI) decide(w http.ResponseWriter, r *http.Request) {
+	user := a.requireAdmin(w, r)
+	if user == nil {
+		return
+	}
+	if a.Auth.PublicURL == "" || r.Header.Get("Origin") != a.Auth.PublicURL ||
+		r.Header.Get("X-GTMods-Moderation") != "1" {
+		fail(w, 403, "Invalid request origin")
+		return
+	}
+
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		fail(w, 404, "Submission not found")
+		return
+	}
+	var request struct {
+		Decision string `json:"decision"`
+	}
+	if r.Header.Get("Content-Type") != "application/json" {
+		fail(w, 415, "Content-Type must be application/json")
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF ||
+		(request.Decision != "approved" && request.Decision != "rejected") {
+		fail(w, 400, "Invalid moderation decision")
+		return
+	}
+
+	ctx := r.Context()
+	tx, err := a.Auth.DB.BeginTx(ctx, nil)
+	if err != nil {
+		fail(w, 500, "Could not start moderation")
+		return
+	}
+	defer tx.Rollback()
+
+	var modID, size int64
+	var key string
+	err = tx.QueryRowContext(ctx, `
+		UPDATE mod_versions SET status = ?
+		WHERE id = ? AND status = 'pending'
+		RETURNING mod_id, storage_path, size_bytes
+	`, request.Decision, id).Scan(&modID, &key, &size)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 409, "Submission is no longer pending")
+		return
+	}
+	if err != nil {
+		log.Printf("Moderation update failed for version %d: %v", id, err)
+		fail(w, 500, "Could not update submission")
+		return
+	}
+	if request.Decision == "approved" {
+		file, err := openStoredArchive(a.Downloads.DataDir, key, size)
+		if err != nil {
+			log.Printf("Moderation archive unavailable for version %d: %v", id, err)
+			fail(w, 409, "Archive unavailable for approval")
+			return
+		}
+		file.Close()
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		UPDATE mods SET updated_at = CURRENT_TIMESTAMP, status = CASE
+			WHEN EXISTS (SELECT 1 FROM mod_versions WHERE mod_id = ? AND status = 'approved') THEN 'approved'
+			WHEN EXISTS (SELECT 1 FROM mod_versions WHERE mod_id = ? AND status = 'pending') THEN 'pending'
+			ELSE 'rejected' END
+		WHERE id = ?
+	`, modID, modID, modID)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO moderation_decisions (version_id, admin_id, decision) VALUES (?, ?, ?)
+		`, id, user.ID, request.Decision)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		log.Printf("Moderation transaction failed for version %d: %v", id, err)
+		fail(w, 500, "Could not save moderation decision")
+		return
+	}
+	respond(w, 200, map[string]any{"id": id, "status": request.Decision})
+}

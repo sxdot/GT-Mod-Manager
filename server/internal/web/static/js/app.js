@@ -17,6 +17,7 @@ async function refreshAccount() {
             document.getElementById("register-button").hidden = false;
             logoutButton.hidden = true;
             uploadButton.hidden = true;
+            moderationButton.hidden = true;
             return;
         }
 
@@ -29,6 +30,7 @@ async function refreshAccount() {
         loginButton.hidden = true;
         document.getElementById("register-button").hidden = true;
         logoutButton.hidden = false;
+        moderationButton.hidden = user.role !== "admin";
         await refreshUploadAvailability(user.role);
     } catch {
         accountName.textContent = "Connection unavailable";
@@ -124,6 +126,8 @@ document.querySelectorAll("[data-game]").forEach(button => {
 
         document.getElementById("catalog-title").textContent =
             titles[game];
+        catalogGame = game === "all" ? "" : game;
+        refreshCatalog();
     });
 });
 
@@ -409,4 +413,178 @@ uploadForm.addEventListener("submit", event => {
     request.send(body);
 });
 
+
+const moderationButton = document.getElementById("moderation-button");
+const moderationDialog = document.getElementById("moderation-dialog");
+const moderationList = document.getElementById("moderation-list");
+const moderationStatus = document.getElementById("moderation-status");
+const moderationMore = document.getElementById("moderation-more");
+const moderationRefresh = document.getElementById("moderation-refresh");
+const moderationURL = "/api/v1/admin/submissions";
+let moderationCursor = 0;
+
+function appendText(container, tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    container.append(element);
+    return element;
+}
+
+function gameName(game) {
+    return game === "gt3r" ? "GT3-Revisited" : "GT4-Revisited";
+}
+
+async function loadModeration(append = false, notice = "") {
+    moderationRefresh.disabled = true;
+    moderationMore.disabled = true;
+    moderationStatus.textContent = "Loading submissions…";
+    if (!append) {
+        moderationCursor = 0;
+        moderationList.replaceChildren();
+        moderationMore.hidden = true;
+    }
+    try {
+        const response = await fetch(moderationURL + "?after=" + moderationCursor);
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load submissions.");
+        result.submissions.forEach(renderSubmission);
+        moderationCursor = result.next;
+        moderationMore.hidden = !moderationCursor;
+        const empty = moderationList.childElementCount ? "" : "No pending submissions.";
+        moderationStatus.textContent = [notice, empty].filter(Boolean).join(" ");
+    } catch (error) {
+        moderationStatus.textContent = error.message;
+    } finally {
+        moderationRefresh.disabled = false;
+        moderationMore.disabled = false;
+    }
+}
+
+function renderSubmission(submission) {
+    const card = document.createElement("article");
+    card.className = "submission-card";
+    appendText(card, "h3", submission.name + " " + submission.version);
+    appendText(card, "p", "Submitted by " + submission.username + " · " +
+        gameName(submission.game) + " · " + submission.category + " · " +
+        formatBytes(submission.size_bytes));
+    if (submission.description) {
+        appendText(card, "h4", "Description");
+        appendText(card, "p", submission.description);
+    }
+    if (submission.changelog) {
+        appendText(card, "h4", "Changelog");
+        appendText(card, "p", submission.changelog);
+    }
+    const details = document.createElement("details");
+    appendText(details, "summary", "SHA-256 checksum");
+    appendText(details, "code", submission.sha256);
+    card.append(details);
+
+    const actions = document.createElement("div");
+    actions.className = "dialog-actions";
+    const download = appendText(actions, "a", "Download for review");
+    const url = moderationURL + "/" + submission.id;
+    download.href = url + "/download";
+    const reject = appendText(actions, "button", "Reject");
+    const approve = appendText(actions, "button", "Approve");
+    approve.className = "primary";
+    card.append(actions);
+    moderationList.append(card);
+
+    async function decide(decision) {
+        const message = decision === "approved" ?
+            "Approve and publish this ZIP for public download?" :
+            "Reject this submission?";
+        if (!window.confirm(message)) return;
+        approve.disabled = true;
+        reject.disabled = true;
+        try {
+            const response = await fetch(url + "/decision", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-GTMods-Moderation": "1"
+                },
+                body: JSON.stringify({ decision })
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Could not save the decision.");
+            await Promise.all([
+                loadModeration(false, submission.name + " was " + decision + "."),
+                refreshCatalog()
+            ]);
+        } catch (error) {
+            moderationStatus.textContent = error.message;
+            approve.disabled = false;
+            reject.disabled = false;
+        }
+    }
+
+    reject.addEventListener("click", () => decide("rejected"));
+    approve.addEventListener("click", () => decide("approved"));
+}
+
+moderationButton.addEventListener("click", () => {
+    moderationDialog.showModal();
+    loadModeration();
+});
+moderationMore.addEventListener("click", () => loadModeration(true));
+moderationRefresh.addEventListener("click", () => loadModeration());
+
+const catalogSearch = document.getElementById("catalog-search");
+const catalogResults = document.getElementById("catalog-results");
+const catalogStatus = document.getElementById("catalog-status");
+let catalogGame = "";
+let catalogCategory = "";
+let catalogRequest;
+let searchTimer;
+
+async function refreshCatalog() {
+    catalogRequest?.abort();
+    const request = new AbortController();
+    catalogRequest = request;
+    const query = new URLSearchParams({
+        game: catalogGame,
+        category: catalogCategory,
+        q: catalogSearch.value.trim()
+    });
+    try {
+        const response = await fetch("/api/v1/mods?" + query, { signal: request.signal });
+        if (!response.ok) throw new Error();
+        const versions = await response.json();
+        if (request.signal.aborted) return;
+        catalogResults.replaceChildren();
+        catalogStatus.textContent = versions.length ? "" : "No approved mods match these filters.";
+        versions.forEach(version => {
+            const card = document.createElement("article");
+            card.className = "submission-card";
+            appendText(card, "h3", version.name + " " + version.version);
+            appendText(card, "p", gameName(version.game) + " · " + version.category);
+            if (version.description) appendText(card, "p", version.description);
+            const download = appendText(card, "a", "Download ZIP");
+            download.href = "/api/v1/versions/" + version.id + "/download";
+            catalogResults.append(card);
+        });
+    } catch {
+        if (request.signal.aborted) return;
+        catalogResults.replaceChildren();
+        catalogStatus.textContent = "Unable to load the catalog.";
+    }
+}
+
+document.querySelectorAll("[data-category]").forEach(button => {
+    button.addEventListener("click", () => {
+        document.querySelectorAll("[data-category]").forEach(option => {
+            option.classList.toggle("selected", option === button);
+        });
+        catalogCategory = button.dataset.category;
+        refreshCatalog();
+    });
+});
+catalogSearch.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(refreshCatalog, 200);
+});
+
 refreshAccount();
+refreshCatalog();

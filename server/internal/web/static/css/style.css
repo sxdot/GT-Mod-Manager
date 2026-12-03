@@ -399,3 +399,34 @@ button:disabled {
 #upload-error {
     color: #ff9c9c;
 }
+
+#moderation-dialog {
+    width: min(680px, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+}
+
+.submission-card {
+    padding: 16px;
+    margin: 12px 0;
+    background: #151922;
+    border: 1px solid #424958;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.submission-card h3 {
+    margin-top: 0;
+}
+
+.submission-card p {
+    white-space: pre-wrap;
+}
+
+.submission-card a {
+    color: #a7c4ff;
+}
+
+.category.selected {
+    background: #263149;
+}

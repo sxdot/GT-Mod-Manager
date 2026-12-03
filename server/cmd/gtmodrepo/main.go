@@ -88,6 +88,16 @@ func main() {
 		expires_at DATETIME NOT NULL
 	);
 
+	CREATE TABLE IF NOT EXISTS moderation_decisions (
+		version_id INTEGER PRIMARY KEY REFERENCES mod_versions(id),
+		admin_id INTEGER NOT NULL REFERENCES users(id),
+		decision TEXT NOT NULL CHECK(decision IN ('approved', 'rejected')),
+		decided_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_versions_pending ON mod_versions(id)
+		WHERE status = 'pending';
+
 	CREATE INDEX IF NOT EXISTS idx_mods_game
 		ON mods(game, status);
 
@@ -123,6 +133,8 @@ func main() {
 	authAPI.RegisterRoutes(mux)
 	downloads := &api.DownloadAPI{DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
 	downloads.RegisterRoutes(mux)
+	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}
+	moderation.RegisterRoutes(mux)
 
 	if env("ENABLE_UPLOADS", "false") == "true" {
 		if err := registerUploads(mux, authAPI); err != nil {

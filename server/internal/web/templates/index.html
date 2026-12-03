@@ -22,6 +22,7 @@
         <button id="register-button" class="primary">
             Create account
         </button>
+        <button id="moderation-button" hidden>Moderation</button>
         <button id="upload-button" hidden>Upload mod</button>
         <button id="logout-button" hidden>Sign out</button>
         <span id="account-name"></span>
@@ -47,14 +48,14 @@
 
         <div class="section-label">CATEGORIES</div>
 
-        <button class="category">All modifications</button>
-        <button class="category">Textures</button>
-        <button class="category">Liveries</button>
-        <button class="category">Cars</button>
-        <button class="category">Tracks</button>
-        <button class="category">Audio</button>
-        <button class="category">Gameplay</button>
-        <button class="category">Utilities</button>
+        <button class="category selected" data-category="">All modifications</button>
+        <button class="category" data-category="textures">Textures</button>
+        <button class="category" data-category="liveries">Liveries</button>
+        <button class="category" data-category="cars">Cars</button>
+        <button class="category" data-category="tracks">Tracks</button>
+        <button class="category" data-category="audio">Audio</button>
+        <button class="category" data-category="gameplay">Gameplay</button>
+        <button class="category" data-category="utilities">Utilities</button>
     </aside>
 
     <main>
@@ -95,16 +96,11 @@
                 <input type="search"
                        placeholder="Search mods..."
                        aria-label="Search mods"
-                       disabled>
+                       id="catalog-search" maxlength="80">
             </div>
 
-            <div class="empty-state">
-                <h3>The repository is coming online.</h3>
-                <p>
-                    Community modifications will appear here
-                    once submissions are enabled.
-                </p>
-            </div>
+            <p id="catalog-status" role="status"></p>
+            <div id="catalog-results"></div>
         </section>
 
         <footer>
@@ -254,6 +250,17 @@
             <button id="upload-submit" type="submit" class="primary">Submit for approval</button>
         </div>
     </form>
+</dialog>
+
+<dialog id="moderation-dialog" aria-labelledby="moderation-title">
+    <h2 id="moderation-title">Moderation</h2>
+    <p id="moderation-status" role="status"></p>
+    <div id="moderation-list"></div>
+    <div class="dialog-actions">
+        <button type="button" id="moderation-more" hidden>Load more</button>
+        <button type="button" id="moderation-refresh">Refresh</button>
+        <form method="dialog"><button>Close</button></form>
+    </div>
 </dialog>
 
 </body>
