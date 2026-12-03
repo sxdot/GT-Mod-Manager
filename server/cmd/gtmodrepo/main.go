@@ -121,6 +121,13 @@ func main() {
 	}
 
 	authAPI.RegisterRoutes(mux)
+
+	if env("ENABLE_UPLOADS", "false") == "true" {
+		if err := registerUploads(mux, authAPI); err != nil {
+			log.Fatal("Upload initialization failed: ", err)
+		}
+		log.Println("Mod uploads enabled")
+	}
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
