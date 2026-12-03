@@ -60,6 +60,7 @@ type Manager struct {
 type Options struct {
 	Command, ModsDir, Key, Version, Archive, SHA256 string
 	AllowOverlaps                                   bool
+	Converter, DiscImage, TextureDumps              string
 }
 
 type Result struct {
@@ -234,7 +235,7 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	incoming := filepath.Join(workRel, "incoming")
 	switch opts.Command {
 	case "install":
-		next.Folders, err = stageArchive(ctx, opts.Archive, opts.SHA256, opts.Key[5:], work)
+		next.Folders, err = stageArchive(ctx, opts, work)
 		if err != nil {
 			return nil, err
 		}

@@ -62,6 +62,8 @@ struct CatalogEntry {
     QString changelog;
     QString license;
     bool screenshot = false;
+    bool pcsx2 = false;
+    bool includesDumps = false;
 
     bool canDownload() const
     {
@@ -80,6 +82,8 @@ void setRelease(CatalogEntry &entry, const QJsonObject &object)
     entry.changelog = object.value(QStringLiteral("changelog")).toString();
     entry.license = object.value(QStringLiteral("license")).toString();
     entry.screenshot = object.value(QStringLiteral("has_screenshot")).toBool();
+    entry.pcsx2 = object.value(QStringLiteral("pcsx2")).toBool();
+    entry.includesDumps = object.value(QStringLiteral("includes_dumps")).toBool();
 }
 
 bool validVersion(const QString &version)
@@ -119,6 +123,9 @@ struct InstallRequest {
     QString operation;
     CatalogEntry entry;
     std::shared_ptr<QTemporaryDir> archive;
+    QString converter;
+    QString disc;
+    QString dumps;
 };
 
 struct Transfer {
@@ -604,6 +611,9 @@ private:
         if (!description_.isEmpty())
             text.append(description_);
         if (release) {
+            if (release->pcsx2)
+                text.append(release->includesDumps ? QStringLiteral("PCSX2 texture pack. Converts locally with your game disc. Includes dumps.") :
+                    QStringLiteral("PCSX2 texture pack. Converts locally with your game disc and matching PCSX2 dumps when needed."));
             if (!release->changelog.isEmpty())
                 text.append(QStringLiteral("Changelog\n") + release->changelog);
             if (!release->license.isEmpty())
@@ -668,6 +678,8 @@ private:
         install_->setText(installed ? QStringLiteral("Install this version") : QStringLiteral("Install version"));
         if (installed && release && release->version == installedVersion_)
             install_->setText(QStringLiteral("Installed"));
+        if (release && release->pcsx2 && release->version != installedVersion_)
+            install_->setText(QStringLiteral("Convert and install"));
         install_->setEnabled(release && release->canDownload() && installer_.available() &&
             !busy && !checkingInstalled_ && release->version != installedVersion_);
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
@@ -735,6 +747,47 @@ private:
         return prompt.exec() == QMessageBox::Yes;
     }
 
+    bool selectConversionInputs(InstallRequest &request)
+    {
+        const QString game = request.entry.game;
+        const QString tool = game == QStringLiteral("gt3r") ? QStringLiteral("gt3tool") : QStringLiteral("gt4tool");
+        QSettings settings;
+        const QString prefix = QStringLiteral("pcsx2/") + game + u'/';
+        request.converter = settings.value(prefix + QStringLiteral("tool")).toString();
+        if (!QFileInfo(request.converter).isExecutable())
+            request.converter = QStandardPaths::findExecutable(tool);
+        if (!QFileInfo(request.converter).isExecutable()) {
+            request.converter = QFileDialog::getOpenFileName(this,
+                QStringLiteral("Choose %1 from your Revisited installation").arg(tool));
+        }
+        if (request.converter.isEmpty())
+            return false;
+        if (QFileInfo(request.converter).completeBaseName().compare(tool, Qt::CaseInsensitive) != 0) {
+            statusBar()->showMessage(QStringLiteral("Choose %1 from your Revisited installation.").arg(tool));
+            settings.remove(prefix + QStringLiteral("tool"));
+            return false;
+        }
+        const QString savedDisc = settings.value(prefix + QStringLiteral("disc")).toString();
+        request.disc = QFileDialog::getOpenFileName(this, QStringLiteral("Choose the matching game disc image"),
+            savedDisc, QStringLiteral("Game disc images (*.iso *.chd)"));
+        if (request.disc.isEmpty())
+            return false;
+        if (!request.entry.includesDumps) {
+            if (confirmModChange(QStringLiteral("PCSX2 texture dumps"),
+                QStringLiteral("This ZIP has no dumps folder. Add your matching PCSX2 dumps to improve conversion?"))) {
+                request.dumps = QFileDialog::getExistingDirectory(this,
+                    QStringLiteral("Choose the PCSX2 dumps folder for this disc"),
+                    settings.value(prefix + QStringLiteral("dumps")).toString());
+                if (request.dumps.isEmpty())
+                    return false;
+                settings.setValue(prefix + QStringLiteral("dumps"), request.dumps);
+            }
+        }
+        settings.setValue(prefix + QStringLiteral("tool"), request.converter);
+        settings.setValue(prefix + QStringLiteral("disc"), request.disc);
+        return true;
+    }
+
     void installRelease()
     {
         const auto *selected = selectedRelease();
@@ -753,7 +806,10 @@ private:
             statusBar()->showMessage(QStringLiteral("Could not create a temporary download folder."));
             return;
         }
-        download(InstallRequest{folder, QStringLiteral("install"), release, archive});
+        InstallRequest request{folder, QStringLiteral("install"), release, archive};
+        if (release.pcsx2 && !selectConversionInputs(request))
+            return;
+        download(request);
     }
 
     void changeInstalled(const QString &operation)
@@ -779,12 +835,19 @@ private:
         installerBusy_ = true;
         ++installationRequest_;
         updateDownloadActions();
-        statusBar()->showMessage(QStringLiteral("Applying mod changes…"));
+        statusBar()->showMessage(request.entry.pcsx2 && request.archive ?
+            QStringLiteral("Converting PCSX2 textures and applying mod changes…") : QStringLiteral("Applying mod changes…"));
         QStringList arguments{QStringLiteral("-operation"), request.operation, QStringLiteral("-key"), installKey(request.entry)};
         if (request.archive) {
             arguments << QStringLiteral("-version") << request.entry.version
                       << QStringLiteral("-archive") << request.archive->filePath(QStringLiteral("mod.zip"))
                       << QStringLiteral("-sha256") << QString::fromLatin1(request.entry.checksum.toHex());
+        }
+        if (!request.converter.isEmpty()) {
+            arguments << QStringLiteral("-pcsx2-converter") << request.converter
+                      << QStringLiteral("-disc") << request.disc;
+            if (!request.dumps.isEmpty())
+                arguments << QStringLiteral("-dumps") << request.dumps;
         }
         if (acceptOverlap)
             arguments << QStringLiteral("-allow-overlaps");

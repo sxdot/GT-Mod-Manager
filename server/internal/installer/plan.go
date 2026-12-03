@@ -11,11 +11,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
 
 	"gtmodmanager/server/internal/archive"
+	"gtmodmanager/server/internal/pcsx2"
 )
 
 const MaxArchiveBytes = 8 << 30
@@ -25,8 +27,8 @@ type folder struct {
 	Hash string `json:"sha256"`
 }
 
-func stageArchive(ctx context.Context, filename, digest, slug, work string) ([]folder, error) {
-	input, err := os.Open(filename)
+func stageArchive(ctx context.Context, opts Options, work string) ([]folder, error) {
+	input, err := os.Open(opts.Archive)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +44,7 @@ func stageArchive(ctx context.Context, filename, digest, slug, work string) ([]f
 	hash := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(out, hash), io.LimitReader(input, MaxArchiveBytes+1))
 	closeErr := out.Close()
-	if copyErr != nil || closeErr != nil || n != info.Size() || digest != hex.EncodeToString(hash.Sum(nil)) {
+	if copyErr != nil || closeErr != nil || n != info.Size() || opts.SHA256 != hex.EncodeToString(hash.Sum(nil)) {
 		return nil, fmt.Errorf("ZIP failed size or SHA-256 verification")
 	}
 	archivePath := out.Name()
@@ -54,6 +56,15 @@ func stageArchive(ctx context.Context, filename, digest, slug, work string) ([]f
 		return nil, err
 	}
 	defer reader.Close()
+	if opts.Converter != "" {
+		return importPCSX2(ctx, reader, opts, work)
+	}
+
+	if _, err := pcsx2.Inspect(reader.File); err == nil && !slices.ContainsFunc(reader.File, func(entry *zip.File) bool {
+		return strings.EqualFold(path.Base(entry.Name), "mod.ini")
+	}) {
+		return nil, fmt.Errorf("this ZIP is a PCSX2 texture pack and needs conversion")
+	}
 
 	files := make([]*zip.File, 0, len(reader.File))
 	var candidates []string
@@ -119,7 +130,7 @@ func stageArchive(ctx context.Context, filename, digest, slug, work string) ([]f
 	rootIDs := make(map[string]string)
 	result := make([]folder, 0, len(roots))
 	for _, prefix := range roots {
-		id := folderID(slug)
+		id := folderID(opts.Key[5:])
 		if prefix != "" {
 			id = folderID(path.Base(strings.TrimSuffix(prefix, "/")))
 		}

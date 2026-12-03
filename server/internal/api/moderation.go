@@ -30,6 +30,8 @@ type pendingVersion struct {
 	Changelog     string `json:"changelog"`
 	Size          int64  `json:"size_bytes"`
 	License       string `json:"license"`
+	PCSX2         bool   `json:"pcsx2"`
+	IncludesDumps bool   `json:"includes_dumps"`
 	HasScreenshot bool   `json:"has_screenshot"`
 	SHA256        string `json:"sha256"`
 }
@@ -75,11 +77,13 @@ func (a *ModerationAPI) list(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.Auth.DB.QueryContext(r.Context(), `
 		SELECT v.id, m.name, u.username, v.version, m.game, m.category,
 		       m.description, v.changelog, v.size_bytes, v.sha256,
-		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL
+		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL,
+		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
 		FROM mod_versions v
 		JOIN mods m ON m.id = v.mod_id
 		JOIN users u ON u.id = m.user_id
 		LEFT JOIN version_presentation p ON p.version_id = v.id
+		LEFT JOIN version_pcsx2 x ON x.version_id = v.id
 		WHERE v.status = 'pending' AND v.id > ?
 		ORDER BY v.id LIMIT ?
 	`, after, pageSize+1)
@@ -93,7 +97,7 @@ func (a *ModerationAPI) list(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var v pendingVersion
 		err := rows.Scan(&v.ID, &v.Name, &v.Username, &v.Version, &v.Game, &v.Category,
-			&v.Description, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot)
+			&v.Description, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot, &v.PCSX2, &v.IncludesDumps)
 		if err != nil {
 			fail(w, 500, "Could not load submissions")
 			return

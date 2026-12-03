@@ -24,6 +24,7 @@
         <article class="submission-card">
             <h3>{{.Version}}</h3>
             {{if .HasScreenshot}}<img class="mod-screenshot" src="/api/v1/versions/{{.ID}}/screenshot" alt="{{$.Mod.Name}} version {{.Version}} screenshot" loading="lazy" decoding="async">{{end}}
+            {{if .PCSX2}}<p>PCSX2 texture pack · Convert in GT Mod Manager or with the game's PCSX2 pack tool using your matching disc image. {{if .IncludesDumps}}Includes a dumps folder.{{else}}The archive has no dumps folder. Some replacements may need matching PCSX2 dumps.{{end}}</p>{{end}}
             {{if .License}}<p>License: {{.License}}</p>{{end}}
             {{if .Changelog}}<p>{{.Changelog}}</p>{{end}}
             <p><a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a> &middot; {{archiveSize .Size}}</p>

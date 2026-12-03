@@ -109,7 +109,7 @@ func TestUploadIntegration(t *testing.T) {
 
 	db.SetMaxOpenConns(1)
 
-	if _, err := db.Exec(testSchema + database.VersionPresentationSchema); err != nil {
+	if _, err := db.Exec(testSchema + database.VersionPresentationSchema + database.PCSX2Schema); err != nil {
 		t.Fatal(err)
 	}
 
@@ -607,6 +607,23 @@ func TestUploadIntegration(t *testing.T) {
 		page, err := io.ReadAll(res.Body)
 		if err != nil || !strings.Contains(string(page), "MIT &lt;example&gt;") || !strings.Contains(string(page), public) {
 			t.Fatalf("public mod page missing escaped license or screenshot: %v", err)
+		}
+	})
+
+	t.Run("PCSX2Version", func(t *testing.T) {
+		const path = "/api/v1/mods/1/versions"
+		const prefix = `{"version":"1.3","packageFormat":"pcsx2"}`
+		if status, _ := send(path, []byte(prefix), validZIP, token, origin, uploadContentType); status != 422 {
+			t.Fatalf("invalid PCSX2 layout got HTTP %d", status)
+		}
+		pack := makeUploadZIP(t, "SCUS-97436/replacements/example.png")
+		status, body := send(path, []byte(prefix), pack, token, origin, uploadContentType)
+		if status != 201 {
+			t.Fatalf("PCSX2 upload got %d: %s", status, body)
+		}
+		var includesDumps bool
+		if err := db.QueryRow("SELECT includes_dumps FROM version_pcsx2").Scan(&includesDumps); err != nil || includesDumps {
+			t.Fatalf("unexpected PCSX2 flag: %t %v", includesDumps, err)
 		}
 	})
 

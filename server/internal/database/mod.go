@@ -21,6 +21,8 @@ type PublicVersion struct {
 	Size          int64  `json:"size_bytes"`
 	SHA256        string `json:"sha256"`
 	License       string `json:"license"`
+	PCSX2         bool   `json:"pcsx2"`
+	IncludesDumps bool   `json:"includes_dumps"`
 	HasScreenshot bool   `json:"has_screenshot"`
 }
 
@@ -29,11 +31,13 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	rows, err := db.QueryContext(ctx, `
 		SELECT m.name, m.game, m.category, u.username, m.description,
 		       v.id, v.version, v.changelog, v.size_bytes, v.sha256,
-		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL
+		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL,
+		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
 		FROM mods m
 		JOIN users u ON u.id = m.user_id
 		JOIN mod_versions v ON v.mod_id = m.id
 		LEFT JOIN version_presentation p ON p.version_id = v.id
+		LEFT JOIN version_pcsx2 x ON x.version_id = v.id
 		WHERE m.game = ? AND m.slug = ? AND m.status = 'approved' AND v.status = 'approved'
 		ORDER BY v.id DESC
 	`, game, slug)
@@ -44,7 +48,7 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	for rows.Next() {
 		var v PublicVersion
 		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.Username, &mod.Description,
-			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot); err != nil {
+			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot, &v.PCSX2, &v.IncludesDumps); err != nil {
 			return mod, err
 		}
 		mod.Versions = append(mod.Versions, v)

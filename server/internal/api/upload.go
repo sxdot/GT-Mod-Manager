@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"gtmodmanager/server/internal/archive"
+	"gtmodmanager/server/internal/pcsx2"
 	"gtmodmanager/server/internal/storage"
 )
 
@@ -34,14 +35,15 @@ const uploadContentType = "application/vnd.gtmods.upload"
 const maxUploadMetadata = 80 * 1024
 
 type uploadMetadata struct {
-	Name        string
-	Slug        string
-	Game        string
-	Category    string
-	Version     string
-	Description string
-	Changelog   string
-	License     string
+	Name          string
+	Slug          string
+	Game          string
+	Category      string
+	Version       string
+	Description   string
+	Changelog     string
+	License       string
+	PackageFormat string
 }
 
 func (a *UploadAPI) RegisterRoutes(mux *http.ServeMux) {
@@ -146,6 +148,11 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	description := strings.TrimSpace(metadata.Description)
 	changelog := strings.TrimSpace(metadata.Changelog)
 	license := strings.TrimSpace(metadata.License)
+	format := metadata.PackageFormat
+	if format != "" && format != "native" && format != pcsx2.Format {
+		fail(w, 400, "Unsupported package format")
+		return
+	}
 	if len(license) > 160 || strings.IndexFunc(license, unicode.IsControl) >= 0 {
 		fail(w, 400, "Invalid license")
 		return
@@ -190,11 +197,11 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 		var existing bool
 		err = a.Auth.DB.QueryRowContext(r.Context(), `
-			SELECT name, slug, game, EXISTS (
+			SELECT name, slug, game, category, EXISTS (
 				SELECT 1 FROM mod_versions WHERE mod_id = mods.id AND version = ?
 			)
 			FROM mods WHERE id = ? AND user_id = ?
-		`, version, modID, user.ID).Scan(&name, &slug, &game, &existing)
+		`, version, modID, user.ID).Scan(&name, &slug, &game, &category, &existing)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 404, "Mod not found")
 			return
@@ -207,6 +214,11 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "This version already exists")
 			return
 		}
+	}
+
+	if format == pcsx2.Format && category != "textures" {
+		fail(w, 400, "PCSX2 packs must be submitted as textures")
+		return
 	}
 
 	uploadDir := filepath.Join(a.Storage.DataDir, "uploads")
@@ -278,6 +290,15 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Archive rejected: %v", err)
 		fail(w, 422, "Archive failed security validation")
 		return
+	}
+
+	var pack pcsx2.Pack
+	if format == pcsx2.Format {
+		pack, err = pcsx2.InspectZIP(tempPath)
+		if err != nil {
+			fail(w, 422, err.Error())
+			return
+		}
 	}
 
 	checksum := hex.EncodeToString(hash.Sum(nil))
@@ -355,6 +376,15 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 			os.Remove(finalPath)
 		}
 	}()
+
+	if format == pcsx2.Format {
+		if _, err := tx.ExecContext(r.Context(),
+			"INSERT INTO version_pcsx2 (version_id, includes_dumps) VALUES (?, ?)", versionID, pack.IncludesDumps); err != nil {
+			log.Printf("Could not save PCSX2 pack metadata: %v", err)
+			fail(w, 500, "Could not save package format")
+			return
+		}
+	}
 
 	if license != "" || screenshotTemp != "" {
 		var imageKey any

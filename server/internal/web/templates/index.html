@@ -105,7 +105,7 @@
                 {{range .Catalog}}
                 <article class="submission-card">
                     <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
-                    <p>{{gameName .Game}} &middot; {{.Category}}</p>
+                    <p>{{gameName .Game}} &middot; {{.Category}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
                     {{if .Description}}<p>{{.Description}}</p>{{end}}
                     <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
                 </article>
@@ -250,6 +250,15 @@
         <label for="mod-changelog">Changelog</label>
         <textarea id="mod-changelog" name="changelog" maxlength="4000" rows="2"></textarea>
 
+        <label for="mod-package-format">Package format</label>
+        <select id="mod-package-format" name="packageFormat" aria-describedby="pcsx2-upload-help">
+            <option value="native">Native Revisited mod ZIP</option>
+            <option value="pcsx2">PCSX2 texture pack ZIP</option>
+        </select>
+        <small id="pcsx2-upload-help" class="field-help" hidden>
+            Use the Textures category. Include one pack with PNG files in replacements/.
+            Include matching dumps/ if available. The desktop app converts the pack using the player's local game disc.
+        </small>
         <label for="mod-license">License (optional)</label>
         <input id="mod-license" name="license" maxlength="160" placeholder="For example, MIT or All rights reserved">
         <label for="mod-screenshot">Screenshot (optional)</label>

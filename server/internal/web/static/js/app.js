@@ -255,6 +255,8 @@ const uploadButton = document.getElementById("upload-button");
 const uploadForm = document.getElementById("upload-form");
 const uploadTitle = document.getElementById("upload-title");
 const uploadNewModFields = document.getElementById("upload-new-mod-fields");
+const uploadFormat = document.getElementById("mod-package-format");
+const pcsx2UploadHelp = document.getElementById("pcsx2-upload-help");
 const uploadDrop = document.getElementById("upload-drop");
 const uploadInput = document.getElementById("mod-archive");
 const screenshotInput = document.getElementById("mod-screenshot");
@@ -317,6 +319,8 @@ function showArchive(file) {
 function openUpload(target = null) {
     uploadTarget = target;
     uploadForm.reset();
+    uploadFormat.options[1].disabled = Boolean(target && target.category !== "textures");
+    pcsx2UploadHelp.hidden = true;
     uploadNewModFields.hidden = Boolean(target);
     uploadNewModFields.disabled = Boolean(target);
     uploadTitle.textContent = target ? "Upload a new version of " + target.name : "Upload a mod";
@@ -327,6 +331,10 @@ function openUpload(target = null) {
 }
 
 uploadButton.addEventListener("click", () => openUpload());
+
+uploadFormat.addEventListener("change", () => {
+    pcsx2UploadHelp.hidden = uploadFormat.value !== "pcsx2";
+});
 
 uploadInput.addEventListener("change", () => showArchive(uploadInput.files[0]));
 uploadDrop.addEventListener("dragover", event => {
@@ -369,6 +377,10 @@ uploadForm.addEventListener("submit", event => {
     }
 
     const metadata = Object.fromEntries(new FormData(uploadForm));
+    if (metadata.packageFormat === "pcsx2" && (uploadTarget?.category || metadata.category) !== "textures") {
+        uploadError.textContent = "Choose the Textures category for a PCSX2 pack.";
+        return;
+    }
     const encoder = new TextEncoder();
     if (encoder.encode((metadata.description || "").trim()).length > 8000 ||
         encoder.encode(metadata.changelog.trim()).length > 4000 ||
@@ -538,6 +550,8 @@ function renderSubmission(submission) {
     actions.className = "dialog-actions";
     const download = appendText(actions, "a", "Download for review");
     const url = moderationURL + "/" + submission.id;
+    if (submission.pcsx2) appendText(card, "p", submission.includes_dumps ?
+        "PCSX2 texture pack · Includes dumps" : "PCSX2 texture pack · No dumps included");
     if (submission.license) appendText(card, "p", "License: " + submission.license);
     if (submission.has_screenshot) {
         const image = document.createElement("img");
@@ -637,7 +651,7 @@ async function refreshCatalog(append = false) {
             const details = appendText(title, "a", version.name);
             details.href = "/mods/" + encodeURIComponent(version.game) + "/" + encodeURIComponent(version.slug);
             title.append(" " + version.version);
-            appendText(card, "p", gameName(version.game) + " · " + version.category);
+            appendText(card, "p", gameName(version.game) + " · " + version.category + (version.pcsx2 ? " · PCSX2 texture pack" : ""));
             if (version.description) appendText(card, "p", version.description);
             const download = appendText(card, "a", "Download ZIP");
             download.href = "/api/v1/versions/" + version.id + "/download";
