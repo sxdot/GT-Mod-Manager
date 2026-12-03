@@ -3,3 +3,33 @@
 *.db-wal
 *.db-shm
 *.env
+
+# Compiled binaries
+/bin/
+/build/
+/dist/
+
+# Configuration and secrets
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.crt
+
+# Databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Repository runtime data
+/data/
+/uploads/
+/backups/
+
+# Editor and temporary files
+*.swp
+*.tmp
+*~
