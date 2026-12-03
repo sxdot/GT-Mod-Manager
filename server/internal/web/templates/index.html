@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <title>GT Mod Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+
+<header class="topbar">
+    <a href="/" class="brand">
+        <span class="logo">GT</span>
+        <span>MOD MANAGER</span>
+    </a>
+
+    <nav>
+        <a href="/" class="active">Discover</a>
+        <button id="login-button">Sign in</button>
+        <button id="logout-button" hidden>Sign out</button>
+        <span id="account-name"></span>
+    </nav>
+</header>
+
+<div class="layout">
+
+    <aside class="sidebar">
+        <div class="section-label">GAMES</div>
+
+        <button class="filter selected" data-game="all">
+            All games
+        </button>
+
+        <button class="filter" data-game="gt3r">
+            GT3-Revisited
+        </button>
+
+        <button class="filter" data-game="gt4r">
+            GT4-Revisited
+        </button>
+
+        <div class="section-label">CATEGORIES</div>
+
+        <button class="category">All modifications</button>
+        <button class="category">Textures</button>
+        <button class="category">Liveries</button>
+        <button class="category">Cars</button>
+        <button class="category">Tracks</button>
+        <button class="category">Audio</button>
+        <button class="category">Gameplay</button>
+        <button class="category">Utilities</button>
+    </aside>
+
+    <main>
+        <section class="hero">
+            <div class="eyebrow">THE COMMUNITY MOD REPOSITORY</div>
+
+            <h1>Rediscover Gran Turismo.</h1>
+
+            <p>
+                Discover, download and share modifications
+                for GT3-Revisited and GT4-Revisited.
+            </p>
+        </section>
+
+        <section class="games">
+
+            <button class="game-card gt3" data-game="gt3r">
+                <span class="game-number">03</span>
+                <span class="game-title">GT3-Revisited</span>
+                <span class="game-description">
+                    Explore Gran Turismo 3 modifications
+                </span>
+            </button>
+
+            <button class="game-card gt4" data-game="gt4r">
+                <span class="game-number">04</span>
+                <span class="game-title">GT4-Revisited</span>
+                <span class="game-description">
+                    Explore Gran Turismo 4 modifications
+                </span>
+            </button>
+
+        </section>
+
+        <section class="repository">
+            <div class="section-heading">
+                <h2 id="catalog-title">Latest modifications</h2>
+                <input type="search"
+                       placeholder="Search mods..."
+                       aria-label="Search mods"
+                       disabled>
+            </div>
+
+            <div class="empty-state">
+                <h3>The repository is coming online.</h3>
+                <p>
+                    Community modifications will appear here
+                    once submissions are enabled.
+                </p>
+            </div>
+        </section>
+
+        <footer>
+            GT Mod Manager &middot; Community project
+            &middot; Version 0.1.0
+        </footer>
+    </main>
+
+</div>
+
+<dialog id="login-dialog">
+    <form id="login-form">
+        <h2>Sign in</h2>
+        <p>Access your GT Mod Manager account.</p>
+
+        <label for="identifier">Username or email</label>
+        <input id="identifier"
+               autocomplete="username"
+               required>
+
+        <label for="password">Password</label>
+        <input id="password"
+               type="password"
+               autocomplete="current-password"
+               required>
+
+        <p id="login-error" role="alert"></p>
+
+        <div class="dialog-actions">
+            <button type="button" id="cancel-login">
+                Cancel
+            </button>
+            <button type="submit" class="primary">
+                Sign in
+            </button>
+        </div>
+    </form>
+</dialog>
+
+</body>
+</html>

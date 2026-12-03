@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"gtmodmanager/server/internal/api"
+	"gtmodmanager/server/internal/web"
 	"log"
 	_ "modernc.org/sqlite"
 	"net/http"
@@ -139,10 +140,9 @@ func main() {
 		})
 	})
 
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write([]byte("GT Mod Manager repository backend is online.\n"))
-	})
+	if err := web.RegisterRoutes(mux); err != nil {
+		log.Fatal("Website initialization failed: ", err)
+	}
 
 	server := &http.Server{
 		Addr:              addr,
