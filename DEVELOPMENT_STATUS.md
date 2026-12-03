@@ -34,4 +34,6 @@ The Linux x86-64 AppImage was built in an isolated Ubuntu 24.04 container on the
 
 The public homepage renders approved catalog entries in its initial HTML and uses content-versioned CSS and JavaScript URLs.
 
-PCSX2 texture pack support is implemented in source, awaiting website deployment. The catalog marks raw packs separately, and the desktop app uses the local upstream converter and the player's matching disc image. The Go installer was tested with a converter fixture and the Qt smoke test passed on the laptop. A real disc and replacement pack have not yet been used to verify the full conversion.
+PCSX2 texture pack support is live on the website after owner-approved deployment on December 3, 2026. The catalog marks raw packs separately, and the desktop app uses the local upstream converter and the player's matching disc image. The Go installer was tested with a converter fixture and the Qt smoke test passed on the laptop. A real disc and replacement pack have not yet been used to verify the full conversion.
+
+Deployment of `7cb3b8f` passed fresh server tests, vet, and build. The previous executable and an integrity-checked SQLite backup are in `/var/backups/gt-mod-repo.pcsx2-20261203T162846Z`. After restart, verified HTTPS health, the PCSX2 upload selector and versioned JavaScript, public catalog, upload discovery, protected endpoint authentication, the new database table, and production SQLite integrity. Real-disc conversion verification remains outstanding.
