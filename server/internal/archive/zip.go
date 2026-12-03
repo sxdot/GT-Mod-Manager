@@ -23,6 +23,10 @@ type ZipInfo struct {
 func ValidateZIP(filename string) (ZipInfo, error) {
 	var info ZipInfo
 
+	if err := PreflightZIP(filename); err != nil {
+		return info, err
+	}
+
 	reader, err := zip.OpenReader(filename)
 	if err != nil {
 		return info, fmt.Errorf("invalid ZIP archive: %w", err)
