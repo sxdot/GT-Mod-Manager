@@ -9,6 +9,6 @@ Use the Go server, SQLite, and embedded web frontend. The VPS has about 1 GiB of
     GOMAXPROCS=2 go vet ./server/...
     GOMAXPROCS=2 go build -p 1 -trimpath -o bin/gtmodrepo ./server/cmd/gtmodrepo
 
-Use temporary SQLite and storage for upload tests. Keep archives streamed to disk. Preserve pending moderation for new uploads and validate archives before storage. Maintain DEVELOPMENT_STATUS.md and commit and push tested work.
+Use temporary SQLite and storage for upload tests. Keep archives streamed to disk. Preserve pending moderation for new uploads and validate archives before storage. Maintain DEVELOPMENT_STATUS.md and commit and push tested work. The owner uses local build and test workflows, with GitHub Actions disabled for the repository.
 
 Obtain approval for destructive operations and consequential production changes. Back up SQLite before schema migrations. The service is gt-mod-repo.service with its environment in /etc/gt-mod-repo/config.env. Its health endpoint is /api/v1/health. Limit production work to this project.
