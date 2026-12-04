@@ -582,7 +582,7 @@ private:
             description_ = mod.value(QStringLiteral("description")).toString();
             const QString contributor = mod.value(QStringLiteral("username")).toString();
             if (!contributor.isEmpty())
-                meta_->setText(meta_->text() + QStringLiteral(" · By ") + contributor);
+                meta_->setText(meta_->text() + QStringLiteral(" · Uploaded by ") + contributor);
             setVersions(releases);
         });
     }

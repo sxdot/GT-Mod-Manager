@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(GTModManager VERSION 0.2.1 LANGUAGES CXX)
+project(GTModManager VERSION 0.2.2 LANGUAGES CXX)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 

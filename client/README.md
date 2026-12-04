@@ -22,7 +22,7 @@ Build the Linux AppImage on Ubuntu 24.04 after compiling the client.
 
 The package bundles the app, installer, and required Qt plugins. The Windows bundle uses Qt's windeployqt with both the app and installer executables. Build and test packages locally. Repository GitHub Actions is disabled.
 
-## Release 0.2.1
+## Release 0.2.2
 
 The `v0.2.1` GitHub release provides a Linux x86-64 AppImage, a Windows x64 standalone ZIP, and `SHA256SUMS`. Make the AppImage executable before running it. On Windows, extract the entire ZIP and keep the helper, DLLs, and plugin directories alongside `gtmodmanager.exe`. Run `gtmodmanager --version` to check the desktop version.
 
