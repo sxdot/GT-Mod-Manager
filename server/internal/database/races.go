@@ -31,6 +31,13 @@ const RacesSchema = `
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		UNIQUE(event_id, discord_name)
 	);
+
+	CREATE TABLE IF NOT EXISTS race_reminders (
+		event_id INTEGER NOT NULL REFERENCES race_events(id) ON DELETE CASCADE,
+		lead_seconds INTEGER NOT NULL,
+		sent_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (event_id, lead_seconds)
+	);
 `
 
 // MigrateRaces adds columns introduced after the race tables first shipped.
@@ -131,13 +138,20 @@ func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEven
 	return events, signups.Err()
 }
 
-// DueRaceReminders claims events starting within lead that have not been reminded yet.
-// Events are marked reminded before they are returned so a crash never causes repeat DMs.
-func DueRaceReminders(ctx context.Context, db *sql.DB, now time.Time, lead time.Duration) ([]RaceEvent, error) {
+// DueRaceReminders claims the reminders that are due at now. leads must be sorted
+// shortest first. For each race only the shortest lead that has been reached is
+// sent; any longer leads that were reached at the same time are marked as sent,
+// so a race scheduled at short notice gets one reminder rather than several.
+// Reminders are recorded before they are returned so a crash never repeats DMs.
+func DueRaceReminders(ctx context.Context, db *sql.DB, now time.Time, leads []time.Duration) ([]RaceEvent, error) {
+	if len(leads) == 0 {
+		return nil, nil
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, title, game, starts_at FROM race_events
-		WHERE reminded = 0 AND starts_at > ? AND starts_at <= ?
-	`, now.Unix(), now.Add(lead).Unix())
+		WHERE starts_at > ? AND starts_at <= ?
+		ORDER BY id
+	`, now.Unix(), now.Add(leads[len(leads)-1]).Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -155,14 +169,33 @@ func DueRaceReminders(ctx context.Context, db *sql.DB, now time.Time, lead time.
 		return nil, err
 	}
 
-	claimed := events[:0]
+	var claimed []RaceEvent
 	for _, e := range events {
-		result, err := db.ExecContext(ctx, `UPDATE race_events SET reminded = 1 WHERE id = ? AND reminded = 0`, e.ID)
+		remaining := time.Unix(e.StartsAt, 0).Sub(now)
+		var due []time.Duration
+		for _, lead := range leads {
+			if lead >= remaining {
+				due = append(due, lead)
+			}
+		}
+		if len(due) == 0 {
+			continue
+		}
+		result, err := db.ExecContext(ctx, `
+			INSERT OR IGNORE INTO race_reminders (event_id, lead_seconds) VALUES (?, ?)`,
+			e.ID, int64(due[0].Seconds()))
 		if err != nil {
 			return nil, err
 		}
 		if n, _ := result.RowsAffected(); n == 0 {
-			continue
+			continue // the shortest due reminder was already sent
+		}
+		for _, lead := range due[1:] {
+			if _, err := db.ExecContext(ctx, `
+				INSERT OR IGNORE INTO race_reminders (event_id, lead_seconds) VALUES (?, ?)`,
+				e.ID, int64(lead.Seconds())); err != nil {
+				return nil, err
+			}
 		}
 		names, err := db.QueryContext(ctx, `SELECT id, discord_name, nickname FROM race_signups WHERE event_id = ? ORDER BY id`, e.ID)
 		if err != nil {

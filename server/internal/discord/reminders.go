@@ -23,8 +23,8 @@ type Reminder struct {
 	DB        *sql.DB
 	Token     string
 	GuildID   string
-	ChannelID string // optional channel that gets a summary with @mentions
-	Lead      time.Duration
+	ChannelID string          // optional channel that gets a summary with @mentions
+	Leads     []time.Duration // sorted shortest first
 	PublicURL string
 	Client    *http.Client
 }
@@ -47,7 +47,7 @@ func (r *Reminder) Run(ctx context.Context) {
 }
 
 func (r *Reminder) tick(ctx context.Context) {
-	events, err := database.DueRaceReminders(ctx, r.DB, time.Now(), r.Lead)
+	events, err := database.DueRaceReminders(ctx, r.DB, time.Now(), r.Leads)
 	if err != nil {
 		log.Printf("Race reminders: %v", err)
 		return

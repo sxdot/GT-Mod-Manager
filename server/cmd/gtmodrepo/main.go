@@ -12,6 +12,8 @@ import (
 	_ "modernc.org/sqlite"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"time"
 	_ "time/tzdata"
 )
@@ -146,19 +148,26 @@ func main() {
 	races.RegisterRoutes(mux)
 
 	if token := os.Getenv("DISCORD_BOT_TOKEN"); token != "" {
-		lead, err := time.ParseDuration(env("RACE_REMINDER_LEAD", "1h"))
-		if err != nil || lead <= 0 {
-			log.Fatal("Invalid RACE_REMINDER_LEAD: ", env("RACE_REMINDER_LEAD", ""))
+		var leads []time.Duration
+		for _, raw := range strings.Split(env("RACE_REMINDER_LEAD", "1h"), ",") {
+			lead, err := time.ParseDuration(strings.TrimSpace(raw))
+			if err != nil || lead <= 0 {
+				log.Fatal("Invalid RACE_REMINDER_LEAD entry: ", raw)
+			}
+			if !slices.Contains(leads, lead) {
+				leads = append(leads, lead)
+			}
 		}
+		slices.Sort(leads)
 		guild := os.Getenv("DISCORD_GUILD_ID")
 		if guild == "" {
 			log.Fatal("DISCORD_GUILD_ID is required with DISCORD_BOT_TOKEN")
 		}
 		reminder := &discord.Reminder{DB: db, Token: token, GuildID: guild,
-			ChannelID: os.Getenv("DISCORD_REMINDER_CHANNEL_ID"), Lead: lead,
+			ChannelID: os.Getenv("DISCORD_REMINDER_CHANNEL_ID"), Leads: leads,
 			PublicURL: authAPI.PublicURL}
 		go reminder.Run(context.Background())
-		log.Printf("Discord race reminders enabled (%s before start)", lead)
+		log.Printf("Discord race reminders enabled (%v before start)", leads)
 	}
 
 	if env("ENABLE_UPLOADS", "false") == "true" {
