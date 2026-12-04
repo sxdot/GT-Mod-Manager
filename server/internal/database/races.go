@@ -14,6 +14,7 @@ const RacesSchema = `
 		game TEXT NOT NULL CHECK(game IN ('gt3r', 'gt4r')),
 		description TEXT NOT NULL DEFAULT '',
 		starts_at INTEGER NOT NULL,
+		timezone TEXT NOT NULL DEFAULT 'UTC',
 		capacity INTEGER NOT NULL DEFAULT 0 CHECK(capacity >= 0),
 		reminded INTEGER NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -31,6 +32,20 @@ const RacesSchema = `
 	);
 `
 
+// MigrateRaces adds columns introduced after the race tables first shipped.
+func MigrateRaces(ctx context.Context, db *sql.DB) error {
+	var count int
+	if err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('race_events') WHERE name = 'timezone'`).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		_, err := db.ExecContext(ctx, `ALTER TABLE race_events ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'`)
+		return err
+	}
+	return nil
+}
+
 type RaceSignup struct {
 	ID          int64  `json:"id"`
 	DiscordName string `json:"discord_name"`
@@ -44,6 +59,7 @@ type RaceEvent struct {
 	Game        string       `json:"game"`
 	Description string       `json:"description"`
 	StartsAt    int64        `json:"starts_at"`
+	TimeZone    string       `json:"timezone"`
 	Capacity    int          `json:"capacity"`
 	Signups     []RaceSignup `json:"signups"`
 }
@@ -51,7 +67,7 @@ type RaceEvent struct {
 // UpcomingRaces returns events starting after since, with their signups.
 func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEvent, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT e.id, e.user_id, u.username, e.title, e.game, e.description, e.starts_at, e.capacity
+		SELECT e.id, e.user_id, u.username, e.title, e.game, e.description, e.starts_at, e.timezone, e.capacity
 		FROM race_events e JOIN users u ON u.id = e.user_id
 		WHERE e.starts_at >= ?
 		ORDER BY e.starts_at, e.id LIMIT 300
@@ -64,7 +80,7 @@ func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEven
 	for rows.Next() {
 		var e RaceEvent
 		if err := rows.Scan(&e.ID, &e.UserID, &e.Organizer, &e.Title, &e.Game, &e.Description,
-			&e.StartsAt, &e.Capacity); err != nil {
+			&e.StartsAt, &e.TimeZone, &e.Capacity); err != nil {
 			rows.Close()
 			return nil, err
 		}

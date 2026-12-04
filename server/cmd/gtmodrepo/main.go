@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"time"
+	_ "time/tzdata"
 )
 
 func env(key, fallback string) string {
@@ -110,6 +111,9 @@ func main() {
 
 	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
+	}
+	if err := database.MigrateRaces(context.Background(), db); err != nil {
+		log.Fatal("Race table migration failed: ", err)
 	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {

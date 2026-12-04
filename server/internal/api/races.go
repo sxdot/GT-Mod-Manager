@@ -111,7 +111,8 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		Title       string `json:"title"`
 		Game        string `json:"game"`
 		Description string `json:"description"`
-		StartsAt    string `json:"starts_at"`
+		StartsAt    string `json:"starts_at"` // local wall-clock time, 2006-01-02T15:04
+		TimeZone    string `json:"timezone"`  // IANA name, e.g. Australia/Sydney
 		Capacity    int    `json:"capacity"`
 	}
 	if !a.decode(w, r, &req) {
@@ -135,7 +136,16 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Choose GT3 or GT4")
 		return
 	}
-	start, err := time.Parse(time.RFC3339, req.StartsAt)
+	if req.TimeZone == "" || len(req.TimeZone) > 64 || strings.EqualFold(req.TimeZone, "Local") {
+		fail(w, 400, "Choose a time zone")
+		return
+	}
+	location, err := time.LoadLocation(req.TimeZone)
+	if err != nil {
+		fail(w, 400, "Unknown time zone")
+		return
+	}
+	start, err := time.ParseInLocation("2006-01-02T15:04", req.StartsAt, location)
 	if err != nil || start.Before(time.Now()) || start.After(time.Now().AddDate(1, 0, 0)) {
 		fail(w, 400, "Start time must be in the next year")
 		return
@@ -156,8 +166,8 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := a.Auth.DB.ExecContext(r.Context(), `
-		INSERT INTO race_events (user_id, title, game, description, starts_at, capacity)
-		VALUES (?, ?, ?, ?, ?, ?)`, user.ID, title, req.Game, description, start.Unix(), req.Capacity)
+		INSERT INTO race_events (user_id, title, game, description, starts_at, timezone, capacity)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, user.ID, title, req.Game, description, start.Unix(), location.String(), req.Capacity)
 	if err != nil {
 		fail(w, 500, "Could not create race")
 		return

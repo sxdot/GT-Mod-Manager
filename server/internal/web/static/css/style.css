@@ -665,3 +665,25 @@ button:disabled {
         padding: 0;
     }
 }
+
+.tz-setting {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 16px 8px 0;
+}
+
+.tz-setting select {
+    font: inherit;
+    color: var(--text);
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    max-width: 280px;
+}
+
+.race-zone {
+    color: var(--muted);
+    margin: 2px 0;
+}

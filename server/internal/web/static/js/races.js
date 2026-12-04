@@ -27,6 +27,41 @@ function forgetToken(signupID) {
     localStorage.setItem(tokenKey, JSON.stringify(tokens));
 }
 
+const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const zoneKey = "gtmods.timeZoneMode";
+let zoneMode = localStorage.getItem(zoneKey) || "auto";
+
+// zoneFor returns the IANA zone a race's times should be shown in.
+function zoneFor(race) {
+    if (zoneMode === "event") return race.timezone;
+    if (zoneMode === "auto") return localZone;
+    return zoneMode;
+}
+
+function formatIn(date, zone, options) {
+    try {
+        return date.toLocaleString(undefined, { ...options, timeZone: zone, timeZoneName: "short" });
+    } catch {
+        return date.toLocaleString(undefined, { ...options, timeZoneName: "short" });
+    }
+}
+
+function dayKey(date, zone) {
+    const parts = {};
+    for (const p of new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date)) {
+        parts[p.type] = p.value;
+    }
+    return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function localKey(day) {
+    return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+}
+
+function zoneLabel(zone) {
+    return zone.replaceAll("_", " ");
+}
+
 function gameName(game) {
     return game === "gt3r" ? "GT3-Revisited" : "GT4-Revisited";
 }
@@ -84,18 +119,19 @@ function renderCalendar() {
     }
     const start = new Date(first);
     start.setDate(1 - first.getDay());
-    const today = new Date();
+    const today = dayKey(new Date(), zoneMode === "event" ? localZone : zoneFor({}));
     for (let i = 0; i < 42; i++) {
         const day = new Date(start);
         day.setDate(start.getDate() + i);
         const cell = el("div", { className: "calendar-day" });
         if (day.getMonth() !== month.getMonth()) cell.classList.add("outside");
-        if (sameDay(day, today)) cell.classList.add("today");
+        if (localKey(day) === today) cell.classList.add("today");
         cell.append(el("span", { className: "calendar-date", textContent: day.getDate() }));
         for (const race of races) {
             const when = new Date(race.starts_at * 1000);
-            if (!sameDay(when, day)) continue;
-            const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+            const zone = zoneFor(race);
+            if (dayKey(when, zone) !== localKey(day)) continue;
+            const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone });
             cell.append(el("a", {
                 className: "calendar-race " + race.game,
                 href: "#race-" + race.id,
@@ -122,9 +158,18 @@ function raceCard(race) {
     const card = el("article", { className: "submission-card race-card", id: "race-" + race.id });
     card.append(
         el("h3", {}, race.title, " ", el("span", { className: "race-game " + race.game, textContent: gameName(race.game) })),
-        el("p", { className: "race-when", textContent: when.toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" }) + (started ? " · In progress" : "") }),
-        el("p", { className: "field-help", textContent: "Organized by " + race.organizer }),
+        el("p", { className: "race-when", textContent: formatIn(when, zoneFor(race), { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }) + (started ? " · In progress" : "") }),
     );
+    const full_ = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+    if (zoneFor(race) !== race.timezone) {
+        card.append(el("p", { className: "race-zone", textContent: `Organizer's time (${zoneLabel(race.timezone)}): ${formatIn(when, race.timezone, full_)}` }));
+    } else {
+        card.append(el("p", { className: "race-zone", textContent: `Scheduled in ${zoneLabel(race.timezone)} time` }));
+    }
+    if (zoneFor(race) !== localZone) {
+        card.append(el("p", { className: "race-zone", textContent: `Your time (${zoneLabel(localZone)}): ${formatIn(when, localZone, full_)}` }));
+    }
+    card.append(el("p", { className: "field-help", textContent: "Organized by " + race.organizer }));
     if (race.description) card.append(el("p", { className: "race-description", textContent: race.description }));
 
     const count = race.capacity > 0 ? `${race.signups.length} / ${race.capacity}` : `${race.signups.length}`;
@@ -204,7 +249,29 @@ async function loadUser() {
     }
 }
 
-$("timezone").textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+function setupZones() {
+    const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [localZone, "UTC"];
+    if (!zones.includes(localZone)) zones.unshift(localZone);
+    const display = $("display-tz");
+    display.options[0].textContent = `My time zone (${zoneLabel(localZone)})`;
+    const group = el("optgroup", { label: "A specific time zone" });
+    for (const zone of zones) group.append(el("option", { value: zone, textContent: zoneLabel(zone) }));
+    display.append(group);
+    if (![...display.options].some((o) => o.value === zoneMode)) zoneMode = "auto";
+    display.value = zoneMode;
+    display.addEventListener("change", () => {
+        zoneMode = display.value;
+        localStorage.setItem(zoneKey, zoneMode);
+        renderCalendar();
+        renderList();
+    });
+
+    const raceZone = $("race-tz");
+    for (const zone of zones) raceZone.append(el("option", { value: zone, textContent: zoneLabel(zone) }));
+    raceZone.value = localZone;
+}
+
+setupZones();
 $("prev-month").addEventListener("click", () => { month.setMonth(month.getMonth() - 1); renderCalendar(); });
 $("next-month").addEventListener("click", () => { month.setMonth(month.getMonth() + 1); renderCalendar(); });
 $("new-race-button").addEventListener("click", () => { $("race-error").textContent = ""; $("race-dialog").showModal(); });
@@ -212,8 +279,9 @@ $("race-cancel").addEventListener("click", () => $("race-dialog").close());
 $("race-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.target);
-    const start = new Date(form.get("starts_at"));
-    if (isNaN(start)) {
+    const local = String(form.get("starts_at") || "").slice(0, 16);
+    const match = /^(\d{4})-(\d{2})-\d{2}T\d{2}:\d{2}$/.exec(local);
+    if (!match) {
         $("race-error").textContent = "Choose a start time";
         return;
     }
@@ -222,12 +290,14 @@ $("race-form").addEventListener("submit", async (event) => {
             title: form.get("title"),
             game: form.get("game"),
             description: form.get("description"),
-            starts_at: start.toISOString().replace(/\.\d{3}Z$/, "Z"),
+            starts_at: local,
+            timezone: form.get("timezone"),
             capacity: Number(form.get("capacity") || 0),
         }));
         $("race-dialog").close();
         event.target.reset();
-        month = new Date(start.getFullYear(), start.getMonth(), 1);
+        $("race-tz").value = localZone;
+        month = new Date(Number(match[1]), Number(match[2]) - 1, 1);
         await loadRaces();
         location.hash = "race-" + result.id;
     } catch (err) {

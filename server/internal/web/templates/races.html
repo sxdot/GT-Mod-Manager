@@ -23,7 +23,13 @@
         <h1>Race Calendar</h1>
         <p>Pick a race, enter the name you use on our Discord server, and you're on the grid.
             Signed-up drivers get a Discord reminder before the race starts.
-            Times are shown in your local time zone (<span id="timezone"></span>).</p>
+            Each race is scheduled in its organizer's time zone, and you can choose which time zone to see times in.</p>
+        <label class="tz-setting">Show times in
+            <select id="display-tz">
+                <option value="auto">My time zone</option>
+                <option value="event">Each race's own time zone</option>
+            </select>
+        </label>
         <button id="new-race-button" class="primary" hidden>Schedule a race</button>
         <p id="sign-in-hint" class="field-help" hidden><a href="/">Sign in on the home page</a> to schedule a race.</p>
     </section>
@@ -54,7 +60,8 @@
                 <option value="gt3r">GT3-Revisited</option>
             </select>
         </label>
-        <label>Start time (your local time) <input name="starts_at" type="datetime-local" required></label>
+        <label>Start time <input name="starts_at" type="datetime-local" required></label>
+        <label>Time zone of that start time <select name="timezone" id="race-tz" required></select></label>
         <label>Driver limit (0 = no limit) <input name="capacity" type="number" min="0" max="64" value="0"></label>
         <label>Details <textarea name="description" maxlength="1000" rows="4" placeholder="Track, car rules, lobby info…"></textarea></label>
         <p id="race-error" class="form-error" role="alert"></p>
