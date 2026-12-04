@@ -42,6 +42,12 @@ Requires Go.
 
 See [client/README.md](client/README.md) for build instructions and [Revisited mod compatibility](docs/revisited-compatibility.md) for the games' mod layouts.
 
+## Support the project
+
+If you find GT Mod Manager useful, you can support the project through Buy Me a Coffee. Contributions help cover hosting costs for the mod repository and support continued development of the desktop app and website.
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_the_project-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://www.buymeacoffee.com/sxdot)
+
 ## Disclaimer
 
 This is an unofficial community project and is not affiliated

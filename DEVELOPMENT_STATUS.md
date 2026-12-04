@@ -1,5 +1,9 @@
 # Development status
 
+## December 4, 2026
+
+Added GitHub funding configuration and a README support button for Buy Me a Coffee (`sxdot`). Contributions help cover mod repository hosting costs and continued desktop app and website development. Verified the funding entry, support link, and preservation of existing README content; no application code changed.
+
 ## December 3, 2026
 
 Browser uploads are live at https://gtmods.privatedns.org after owner approval. Checked the production HTTPS health endpoint, upload capability (8 GiB), embedded form, and HTTP 401 for an unauthenticated submission. The authenticated end-to-end submission used an isolated database and storage on the VPS. The production SQLite backup passed its integrity check before the restart.
