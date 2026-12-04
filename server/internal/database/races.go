@@ -1,0 +1,151 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+const RacesSchema = `
+	CREATE TABLE IF NOT EXISTS race_events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		title TEXT NOT NULL,
+		game TEXT NOT NULL CHECK(game IN ('gt3r', 'gt4r')),
+		description TEXT NOT NULL DEFAULT '',
+		starts_at INTEGER NOT NULL,
+		capacity INTEGER NOT NULL DEFAULT 0 CHECK(capacity >= 0),
+		reminded INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_race_events_start ON race_events(starts_at);
+
+	CREATE TABLE IF NOT EXISTS race_signups (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		event_id INTEGER NOT NULL REFERENCES race_events(id) ON DELETE CASCADE,
+		discord_name TEXT NOT NULL COLLATE NOCASE,
+		cancel_hash TEXT NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(event_id, discord_name)
+	);
+`
+
+type RaceSignup struct {
+	ID          int64  `json:"id"`
+	DiscordName string `json:"discord_name"`
+}
+
+type RaceEvent struct {
+	ID          int64        `json:"id"`
+	UserID      int64        `json:"organizer_id"`
+	Organizer   string       `json:"organizer"`
+	Title       string       `json:"title"`
+	Game        string       `json:"game"`
+	Description string       `json:"description"`
+	StartsAt    int64        `json:"starts_at"`
+	Capacity    int          `json:"capacity"`
+	Signups     []RaceSignup `json:"signups"`
+}
+
+// UpcomingRaces returns events starting after since, with their signups.
+func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEvent, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT e.id, e.user_id, u.username, e.title, e.game, e.description, e.starts_at, e.capacity
+		FROM race_events e JOIN users u ON u.id = e.user_id
+		WHERE e.starts_at >= ?
+		ORDER BY e.starts_at, e.id LIMIT 300
+	`, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	events := []RaceEvent{}
+	index := map[int64]int{}
+	for rows.Next() {
+		var e RaceEvent
+		if err := rows.Scan(&e.ID, &e.UserID, &e.Organizer, &e.Title, &e.Game, &e.Description,
+			&e.StartsAt, &e.Capacity); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		e.Signups = []RaceSignup{}
+		index[e.ID] = len(events)
+		events = append(events, e)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	signups, err := db.QueryContext(ctx, `
+		SELECT s.event_id, s.id, s.discord_name FROM race_signups s
+		JOIN race_events e ON e.id = s.event_id
+		WHERE e.starts_at >= ? ORDER BY s.id
+	`, since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer signups.Close()
+	for signups.Next() {
+		var eventID int64
+		var s RaceSignup
+		if err := signups.Scan(&eventID, &s.ID, &s.DiscordName); err != nil {
+			return nil, err
+		}
+		if i, ok := index[eventID]; ok {
+			events[i].Signups = append(events[i].Signups, s)
+		}
+	}
+	return events, signups.Err()
+}
+
+// DueRaceReminders claims events starting within lead that have not been reminded yet.
+// Events are marked reminded before they are returned so a crash never causes repeat DMs.
+func DueRaceReminders(ctx context.Context, db *sql.DB, now time.Time, lead time.Duration) ([]RaceEvent, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT id, title, game, starts_at FROM race_events
+		WHERE reminded = 0 AND starts_at > ? AND starts_at <= ?
+	`, now.Unix(), now.Add(lead).Unix())
+	if err != nil {
+		return nil, err
+	}
+	var events []RaceEvent
+	for rows.Next() {
+		var e RaceEvent
+		if err := rows.Scan(&e.ID, &e.Title, &e.Game, &e.StartsAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	claimed := events[:0]
+	for _, e := range events {
+		result, err := db.ExecContext(ctx, `UPDATE race_events SET reminded = 1 WHERE id = ? AND reminded = 0`, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			continue
+		}
+		names, err := db.QueryContext(ctx, `SELECT id, discord_name FROM race_signups WHERE event_id = ? ORDER BY id`, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		for names.Next() {
+			var s RaceSignup
+			if err := names.Scan(&s.ID, &s.DiscordName); err != nil {
+				names.Close()
+				return nil, err
+			}
+			e.Signups = append(e.Signups, s)
+		}
+		names.Close()
+		claimed = append(claimed, e)
+	}
+	return claimed, nil
+}

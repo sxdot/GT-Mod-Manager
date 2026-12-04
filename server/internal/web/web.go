@@ -53,6 +53,11 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	racesScript, err := fs.ReadFile(staticFiles, "js/races.js")
+	if err != nil {
+		return err
+	}
+	racesVersion := fmt.Sprintf("%x", sha256.Sum256(racesScript))
 	stylesVersion := fmt.Sprintf("%x", sha256.Sum256(styles))
 	scriptVersion := fmt.Sprintf("%x", sha256.Sum256(script))
 
@@ -83,6 +88,14 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 			StylesVersion: stylesVersion, ScriptVersion: scriptVersion}
 		if err := templates.ExecuteTemplate(w, "index.html", page); err != nil {
 			log.Printf("Render home page: %v", err)
+		}
+	})
+
+	mux.HandleFunc("GET /races", func(w http.ResponseWriter, r *http.Request) {
+		setPageHeaders(w)
+		page := struct{ StylesVersion, ScriptVersion string }{stylesVersion, racesVersion}
+		if err := templates.ExecuteTemplate(w, "races.html", page); err != nil {
+			log.Printf("Render races page: %v", err)
 		}
 	})
 

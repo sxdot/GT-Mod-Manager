@@ -504,3 +504,164 @@ button:disabled {
 #reject-error {
     color: #ff9c9c;
 }
+
+.races-page {
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.calendar {
+    margin: 24px 0 36px;
+}
+
+.calendar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.calendar-head h2 {
+    margin: 0;
+}
+
+.calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.calendar-weekday {
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 4px 0;
+}
+
+.calendar-day {
+    min-height: 92px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    overflow: hidden;
+}
+
+.calendar-day.outside {
+    opacity: 0.45;
+}
+
+.calendar-day.today {
+    border-color: var(--accent);
+}
+
+.calendar-date {
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.calendar-race {
+    display: block;
+    font-size: 12px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: #1d3a6b;
+}
+
+.calendar-race.gt3r,
+.race-game.gt3r {
+    background: #5c2a2a;
+}
+
+.calendar-race:hover {
+    filter: brightness(1.25);
+}
+
+.race-game {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: #1d3a6b;
+    vertical-align: middle;
+}
+
+.race-card {
+    scroll-margin-top: 16px;
+}
+
+.race-card:target {
+    border-color: var(--accent);
+}
+
+.race-when {
+    font-weight: 600;
+}
+
+.race-description {
+    white-space: pre-line;
+}
+
+.race-roster {
+    margin: 0 0 12px;
+    padding-left: 20px;
+}
+
+.race-roster li {
+    padding: 2px 0;
+}
+
+.race-signup {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.race-signup input {
+    flex: 1 1 200px;
+    margin: 0;
+}
+
+.form-error {
+    color: #ff7b7b;
+    width: 100%;
+    margin: 4px 0;
+}
+
+.form-error:empty {
+    display: none;
+}
+
+.text-button.danger {
+    color: #ff7b7b;
+}
+
+#race-dialog select,
+#race-dialog textarea {
+    width: 100%;
+    font: inherit;
+    color: var(--text);
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px;
+}
+
+@media (max-width: 700px) {
+    .calendar-day {
+        min-height: 60px;
+    }
+
+    .calendar-race {
+        font-size: 0;
+        height: 8px;
+        padding: 0;
+    }
+}

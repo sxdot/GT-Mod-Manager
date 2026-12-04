@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <title>Race Calendar · GT Mod Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+</head>
+<body>
+<header class="topbar">
+    <a href="/" class="brand"><span class="logo">GT</span><span>MOD MANAGER</span></a>
+    <nav>
+        <a href="/">Discover</a>
+        <a href="/races" aria-current="page">Races</a>
+        <a href="https://github.com/sxdot/GT-Mod-Manager/releases" target="_blank" rel="noopener">Download app</a>
+        <span id="account-name"></span>
+    </nav>
+</header>
+<main class="races-page">
+    <section class="hero">
+        <div class="eyebrow">GT3 &amp; GT4 REVISITED MULTIPLAYER</div>
+        <h1>Race Calendar</h1>
+        <p>Pick a race, enter the name you use on our Discord server, and you're on the grid.
+            Signed-up drivers get a Discord reminder before the race starts.
+            Times are shown in your local time zone (<span id="timezone"></span>).</p>
+        <button id="new-race-button" class="primary" hidden>Schedule a race</button>
+        <p id="sign-in-hint" class="field-help" hidden><a href="/">Sign in on the home page</a> to schedule a race.</p>
+    </section>
+
+    <section class="calendar" aria-labelledby="month-title">
+        <div class="calendar-head">
+            <button id="prev-month" aria-label="Previous month">&larr;</button>
+            <h2 id="month-title"></h2>
+            <button id="next-month" aria-label="Next month">&rarr;</button>
+        </div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+    </section>
+
+    <section aria-labelledby="upcoming-title">
+        <h2 id="upcoming-title">Upcoming races</h2>
+        <p id="races-status" class="empty-state">Loading races…</p>
+        <div id="race-list"></div>
+    </section>
+</main>
+
+<dialog id="race-dialog">
+    <form id="race-form" method="dialog">
+        <h2>Schedule a race</h2>
+        <label>Title <input name="title" maxlength="80" required placeholder="Sunday Night Clubman Cup"></label>
+        <label>Game
+            <select name="game" required>
+                <option value="gt4r">GT4-Revisited</option>
+                <option value="gt3r">GT3-Revisited</option>
+            </select>
+        </label>
+        <label>Start time (your local time) <input name="starts_at" type="datetime-local" required></label>
+        <label>Driver limit (0 = no limit) <input name="capacity" type="number" min="0" max="64" value="0"></label>
+        <label>Details <textarea name="description" maxlength="1000" rows="4" placeholder="Track, car rules, lobby info…"></textarea></label>
+        <p id="race-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button type="button" id="race-cancel">Cancel</button>
+            <button type="submit" class="primary">Create race</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="/static/js/races.js?v={{.ScriptVersion}}" defer></script>
+</body>
+</html>

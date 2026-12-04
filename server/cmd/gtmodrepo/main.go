@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"gtmodmanager/server/internal/api"
 	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/discord"
 	"gtmodmanager/server/internal/web"
 	"log"
 	_ "modernc.org/sqlite"
@@ -106,7 +108,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if len(os.Args) > 1 {
@@ -136,6 +138,24 @@ func main() {
 	downloads.RegisterRoutes(mux)
 	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}
 	moderation.RegisterRoutes(mux)
+	races := &api.RaceAPI{Auth: authAPI}
+	races.RegisterRoutes(mux)
+
+	if token := os.Getenv("DISCORD_BOT_TOKEN"); token != "" {
+		lead, err := time.ParseDuration(env("RACE_REMINDER_LEAD", "1h"))
+		if err != nil || lead <= 0 {
+			log.Fatal("Invalid RACE_REMINDER_LEAD: ", env("RACE_REMINDER_LEAD", ""))
+		}
+		guild := os.Getenv("DISCORD_GUILD_ID")
+		if guild == "" {
+			log.Fatal("DISCORD_GUILD_ID is required with DISCORD_BOT_TOKEN")
+		}
+		reminder := &discord.Reminder{DB: db, Token: token, GuildID: guild,
+			ChannelID: os.Getenv("DISCORD_REMINDER_CHANNEL_ID"), Lead: lead,
+			PublicURL: authAPI.PublicURL}
+		go reminder.Run(context.Background())
+		log.Printf("Discord race reminders enabled (%s before start)", lead)
+	}
 
 	if env("ENABLE_UPLOADS", "false") == "true" {
 		if err := registerUploads(mux, authAPI); err != nil {

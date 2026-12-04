@@ -1,0 +1,222 @@
+// Package discord sends race reminders through a Discord bot using the REST API.
+package discord
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"gtmodmanager/server/internal/database"
+)
+
+const apiBase = "https://discord.com/api/v10"
+
+type Reminder struct {
+	DB        *sql.DB
+	Token     string
+	GuildID   string
+	ChannelID string // optional channel that gets a summary with @mentions
+	Lead      time.Duration
+	PublicURL string
+	Client    *http.Client
+}
+
+// Run checks for due reminders every minute until ctx ends.
+func (r *Reminder) Run(ctx context.Context) {
+	if r.Client == nil {
+		r.Client = &http.Client{Timeout: 15 * time.Second}
+	}
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		r.tick(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (r *Reminder) tick(ctx context.Context) {
+	events, err := database.DueRaceReminders(ctx, r.DB, time.Now(), r.Lead)
+	if err != nil {
+		log.Printf("Race reminders: %v", err)
+		return
+	}
+	for _, event := range events {
+		r.remind(ctx, event)
+	}
+}
+
+func gameName(game string) string {
+	if game == "gt3r" {
+		return "GT3-Revisited"
+	}
+	return "GT4-Revisited"
+}
+
+func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
+	when := fmt.Sprintf("<t:%d:F> (<t:%d:R>)", event.StartsAt, event.StartsAt)
+	link := r.PublicURL + "/races#race-" + fmt.Sprint(event.ID)
+	var mentioned, unmatched, failed []string
+	for _, signup := range event.Signups {
+		userID, err := r.findMember(ctx, signup.DiscordName)
+		if err != nil {
+			log.Printf("Race %d: look up %q: %v", event.ID, signup.DiscordName, err)
+		}
+		if userID == "" {
+			unmatched = append(unmatched, signup.DiscordName)
+			continue
+		}
+		mentioned = append(mentioned, userID)
+		message := fmt.Sprintf("🏁 Reminder: you're signed up for **%s** (%s) starting %s.\n%s",
+			event.Title, gameName(event.Game), when, link)
+		if err := r.dm(ctx, userID, message); err != nil {
+			log.Printf("Race %d: DM %q: %v", event.ID, signup.DiscordName, err)
+			failed = append(failed, signup.DiscordName)
+		}
+	}
+	log.Printf("Race %d reminders: %d DMs, %d names not found, %d DMs failed",
+		event.ID, len(mentioned)-len(failed), len(unmatched), len(failed))
+
+	if r.ChannelID == "" || len(event.Signups) == 0 {
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "🏁 **%s** (%s) starts %s\n", event.Title, gameName(event.Game), when)
+	for _, id := range mentioned {
+		fmt.Fprintf(&b, "<@%s> ", id)
+	}
+	if len(unmatched) > 0 {
+		fmt.Fprintf(&b, "\nAlso signed up: %s", strings.Join(unmatched, ", "))
+	}
+	fmt.Fprintf(&b, "\n%s", link)
+	if err := r.send(ctx, r.ChannelID, b.String(), mentioned); err != nil {
+		log.Printf("Race %d: channel reminder: %v", event.ID, err)
+	}
+}
+
+type member struct {
+	Nick *string `json:"nick"`
+	User struct {
+		ID         string  `json:"id"`
+		Username   string  `json:"username"`
+		GlobalName *string `json:"global_name"`
+	} `json:"user"`
+}
+
+// findMember resolves a typed name to a guild member ID, matching username first,
+// then server nickname, then display name. It returns "" when nothing matches exactly.
+func (r *Reminder) findMember(ctx context.Context, name string) (string, error) {
+	var members []member
+	path := fmt.Sprintf("/guilds/%s/members/search?limit=25&query=%s", r.GuildID, url.QueryEscape(name))
+	if err := r.call(ctx, http.MethodGet, path, nil, &members); err != nil {
+		return "", err
+	}
+	match := func(get func(member) string) string {
+		for _, m := range members {
+			if strings.EqualFold(get(m), name) {
+				return m.User.ID
+			}
+		}
+		return ""
+	}
+	deref := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	if id := match(func(m member) string { return m.User.Username }); id != "" {
+		return id, nil
+	}
+	if id := match(func(m member) string { return deref(m.Nick) }); id != "" {
+		return id, nil
+	}
+	return match(func(m member) string { return deref(m.User.GlobalName) }), nil
+}
+
+func (r *Reminder) dm(ctx context.Context, userID, content string) error {
+	var channel struct {
+		ID string `json:"id"`
+	}
+	if err := r.call(ctx, http.MethodPost, "/users/@me/channels",
+		map[string]string{"recipient_id": userID}, &channel); err != nil {
+		return err
+	}
+	return r.send(ctx, channel.ID, content, nil)
+}
+
+func (r *Reminder) send(ctx context.Context, channelID, content string, users []string) error {
+	if users == nil {
+		users = []string{}
+	}
+	if len(content) > 1900 {
+		content = content[:1900] + "…"
+	}
+	body := map[string]any{
+		"content":          content,
+		"allowed_mentions": map[string]any{"parse": []string{}, "users": users},
+	}
+	return r.call(ctx, http.MethodPost, "/channels/"+channelID+"/messages", body, nil)
+}
+
+func (r *Reminder) call(ctx context.Context, method, path string, body, out any) error {
+	for attempt := 0; ; attempt++ {
+		var reader io.Reader
+		if body != nil {
+			data, err := json.Marshal(body)
+			if err != nil {
+				return err
+			}
+			reader = bytes.NewReader(data)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, apiBase+path, reader)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "Bot "+r.Token)
+		req.Header.Set("User-Agent", "DiscordBot ("+r.PublicURL+", 1.0)")
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := r.Client.Do(req)
+		if err != nil {
+			return err
+		}
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests && attempt < 3 {
+			var limit struct {
+				RetryAfter float64 `json:"retry_after"`
+			}
+			json.Unmarshal(data, &limit)
+			wait := time.Duration(limit.RetryAfter*float64(time.Second)) + 100*time.Millisecond
+			if wait > 30*time.Second {
+				wait = 30 * time.Second
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(wait):
+			}
+			continue
+		}
+		if resp.StatusCode >= 300 {
+			return fmt.Errorf("discord %s %s: %s: %.200s", method, strings.Split(path, "?")[0], resp.Status, data)
+		}
+		if out != nil {
+			return json.Unmarshal(data, out)
+		}
+		return nil
+	}
+}
