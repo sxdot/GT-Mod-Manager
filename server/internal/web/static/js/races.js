@@ -278,7 +278,20 @@ function setupZones() {
 setupZones();
 $("prev-month").addEventListener("click", () => { month.setMonth(month.getMonth() - 1); renderCalendar(); });
 $("next-month").addEventListener("click", () => { month.setMonth(month.getMonth() + 1); renderCalendar(); });
-$("new-race-button").addEventListener("click", () => { $("race-error").textContent = ""; $("race-dialog").showModal(); });
+function syncJoinFields() {
+    const join = $("race-join").checked;
+    $("race-join-fields").hidden = !join;
+    $("race-join-username").required = join;
+    $("race-join-nickname").required = join;
+}
+$("race-join").addEventListener("change", syncJoinFields);
+$("new-race-button").addEventListener("click", () => {
+    $("race-error").textContent = "";
+    if (!$("race-join-username").value) $("race-join-username").value = localStorage.getItem("gtmods.discordName") || "";
+    if (!$("race-join-nickname").value) $("race-join-nickname").value = localStorage.getItem("gtmods.discordNickname") || "";
+    syncJoinFields();
+    $("race-dialog").showModal();
+});
 $("race-cancel").addEventListener("click", () => $("race-dialog").close());
 $("race-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -290,16 +303,27 @@ $("race-form").addEventListener("submit", async (event) => {
         return;
     }
     try {
-        const result = await request("/api/v1/races", jsonOptions("POST", {
+        const body = {
             title: form.get("title"),
             game: form.get("game"),
             description: form.get("description"),
             starts_at: local,
             timezone: form.get("timezone"),
             capacity: Number(form.get("capacity") || 0),
-        }));
+        };
+        if ($("race-join").checked) {
+            body.discord_name = form.get("discord_name");
+            body.nickname = form.get("nickname");
+        }
+        const result = await request("/api/v1/races", jsonOptions("POST", body));
+        if (result.signup) {
+            saveToken(result.signup.id, result.signup.cancel_token);
+            localStorage.setItem("gtmods.discordName", result.signup.discord_name);
+            localStorage.setItem("gtmods.discordNickname", result.signup.nickname);
+        }
         $("race-dialog").close();
         event.target.reset();
+        syncJoinFields();
         $("race-tz").value = localZone;
         month = new Date(Number(match[1]), Number(match[2]) - 1, 1);
         await loadRaces();

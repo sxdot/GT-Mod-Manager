@@ -64,6 +64,11 @@
         <label>Time zone of that start time <select name="timezone" id="race-tz" required></select></label>
         <label>Driver limit (0 = no limit) <input name="capacity" type="number" min="0" max="64" value="0"></label>
         <label>Details <textarea name="description" maxlength="1000" rows="4" placeholder="Track, car rules, lobby info…"></textarea></label>
+        <label class="checkbox-label"><input type="checkbox" id="race-join" checked> Sign me up as a driver</label>
+        <div id="race-join-fields">
+            <label>Your Discord username <input name="discord_name" id="race-join-username" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. sxdot" required></label>
+            <label>Your nickname in the GT Revisited server <input name="nickname" id="race-join-nickname" maxlength="32" autocomplete="nickname" required></label>
+        </div>
         <p id="race-error" class="form-error" role="alert"></p>
         <div class="dialog-actions">
             <button type="button" id="race-cancel">Cancel</button>

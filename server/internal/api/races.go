@@ -21,6 +21,8 @@ import (
 // RaceAPI serves the multiplayer race calendar.
 type RaceAPI struct {
 	Auth *AuthAPI
+	// OnCreate, when set, is called after a race is scheduled (e.g. to announce it).
+	OnCreate func(database.RaceEvent)
 
 	mu      sync.Mutex
 	clients map[string]rateEntry
@@ -114,6 +116,9 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		StartsAt    string `json:"starts_at"` // local wall-clock time, 2006-01-02T15:04
 		TimeZone    string `json:"timezone"`  // IANA name, e.g. Australia/Sydney
 		Capacity    int    `json:"capacity"`
+		// Optional: sign the organizer up as a driver.
+		DiscordName string `json:"discord_name"`
+		Nickname    string `json:"nickname"`
 	}
 	if !a.decode(w, r, &req) {
 		return
@@ -165,7 +170,24 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "You already have 50 upcoming races")
 		return
 	}
-	result, err := a.Auth.DB.ExecContext(r.Context(), `
+	join := strings.TrimSpace(req.DiscordName) != "" || strings.TrimSpace(req.Nickname) != ""
+	username := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(req.DiscordName), "@"))
+	nickname := strings.TrimSpace(req.Nickname)
+	if join && !ValidDiscordUsername(username) {
+		fail(w, 400, "Enter your Discord username (2-32 characters: letters, numbers, _ and .)")
+		return
+	}
+	if join && !ValidDiscordName(nickname) {
+		fail(w, 400, "Enter your GT Revisited server nickname (2-32 characters, no @, #, : or <>)")
+		return
+	}
+	tx, err := a.Auth.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500, "Could not create race")
+		return
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(r.Context(), `
 		INSERT INTO race_events (user_id, title, game, description, starts_at, timezone, capacity)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, user.ID, title, req.Game, description, start.Unix(), location.String(), req.Capacity)
 	if err != nil {
@@ -173,7 +195,34 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := result.LastInsertId()
-	respond(w, 201, map[string]any{"id": id})
+	response := map[string]any{"id": id}
+	if join {
+		token, tokenHash, err := auth.GenerateSessionToken()
+		if err != nil {
+			fail(w, 500, "Could not create race")
+			return
+		}
+		signup, err := tx.ExecContext(r.Context(), `
+			INSERT INTO race_signups (event_id, discord_name, nickname, cancel_hash) VALUES (?, ?, ?, ?)`,
+			id, username, nickname, tokenHash)
+		if err != nil {
+			fail(w, 500, "Could not create race")
+			return
+		}
+		signupID, _ := signup.LastInsertId()
+		response["signup"] = map[string]any{"id": signupID, "discord_name": username,
+			"nickname": nickname, "cancel_token": token}
+	}
+	if err := tx.Commit(); err != nil {
+		fail(w, 500, "Could not create race")
+		return
+	}
+	if a.OnCreate != nil {
+		a.OnCreate(database.RaceEvent{ID: id, UserID: user.ID, Organizer: user.Username, Title: title,
+			Game: req.Game, Description: description, StartsAt: start.Unix(),
+			TimeZone: location.String(), Capacity: req.Capacity})
+	}
+	respond(w, 201, response)
 }
 
 func (a *RaceAPI) remove(w http.ResponseWriter, r *http.Request) {

@@ -17,7 +17,7 @@ import (
 	"gtmodmanager/server/internal/database"
 )
 
-const apiBase = "https://discord.com/api/v10"
+var apiBase = "https://discord.com/api/v10"
 
 type Reminder struct {
 	DB        *sql.DB
@@ -27,6 +27,8 @@ type Reminder struct {
 	Leads     []time.Duration // sorted shortest first
 	PublicURL string
 	Client    *http.Client
+
+	AnnounceChannelID string // optional channel told about newly scheduled races
 }
 
 // Run checks for due reminders every minute until ctx ends.
@@ -103,6 +105,37 @@ func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
 	if err := r.send(ctx, r.ChannelID, b.String(), mentioned); err != nil {
 		log.Printf("Race %d: channel reminder: %v", event.ID, err)
 	}
+}
+
+// Announce posts a newly scheduled race to the announcement channel. It runs in
+// the background so the web request is not held up by Discord.
+func (r *Reminder) Announce(event database.RaceEvent) {
+	if r.AnnounceChannelID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		var b strings.Builder
+		fmt.Fprintf(&b, "🏁 **New race scheduled: %s** (%s)\n", event.Title, gameName(event.Game))
+		fmt.Fprintf(&b, "🕒 <t:%d:F> (<t:%d:R>) · shown in your own time zone\n", event.StartsAt, event.StartsAt)
+		fmt.Fprintf(&b, "Organized by %s", event.Organizer)
+		if event.Capacity > 0 {
+			fmt.Fprintf(&b, " · %d drivers max", event.Capacity)
+		}
+		if desc := []rune(event.Description); len(desc) > 0 {
+			if len(desc) > 400 {
+				desc = append(desc[:400], '…')
+			}
+			fmt.Fprintf(&b, "\n> %s", strings.ReplaceAll(string(desc), "\n", "\n> "))
+		}
+		fmt.Fprintf(&b, "\n\nRSVP here: %s/races#race-%d", r.PublicURL, event.ID)
+		if err := r.send(ctx, r.AnnounceChannelID, b.String(), nil); err != nil {
+			log.Printf("Race %d: announcement: %v", event.ID, err)
+			return
+		}
+		log.Printf("Race %d announced", event.ID)
+	}()
 }
 
 type member struct {
