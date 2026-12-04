@@ -74,7 +74,7 @@ func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
 			log.Printf("Race %d: look up %q: %v", event.ID, signup.DiscordName, err)
 		}
 		if userID == "" {
-			unmatched = append(unmatched, signup.DiscordName)
+			unmatched = append(unmatched, signup.Nickname)
 			continue
 		}
 		mentioned = append(mentioned, userID)

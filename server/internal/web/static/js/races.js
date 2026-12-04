@@ -177,7 +177,7 @@ function raceCard(race) {
     const roster = el("ul", { className: "race-roster" });
     if (!race.signups.length) roster.append(el("li", { className: "field-help", textContent: "No drivers yet. Be the first!" }));
     for (const signup of race.signups) {
-        const item = el("li", { textContent: signup.discord_name });
+        const item = el("li", { textContent: signup.nickname });
         if (tokens[signup.id] || canManage) {
             const remove = el("button", { className: "text-button", textContent: tokens[signup.id] ? "Cancel my spot" : "Remove" });
             remove.addEventListener("click", () => cancelSignup(race, signup, tokens[signup.id]));
@@ -189,17 +189,21 @@ function raceCard(race) {
 
     if (!started && !full) {
         const form = el("form", { className: "race-signup" });
-        const input = el("input", { name: "discord_name", placeholder: "Your Discord name", maxLength: 32, required: true, autocomplete: "nickname" });
+        const input = el("input", { name: "discord_name", placeholder: "Discord username", maxLength: 32, required: true, autocomplete: "username", autocapitalize: "none", spellcheck: false });
         input.value = localStorage.getItem("gtmods.discordName") || "";
+        const nick = el("input", { name: "nickname", placeholder: "Nickname in the GT Revisited server", maxLength: 32, required: true, autocomplete: "nickname" });
+        nick.value = localStorage.getItem("gtmods.discordNickname") || "";
         const error = el("p", { className: "form-error", role: "alert" });
-        form.append(input, el("button", { type: "submit", className: "primary", textContent: "Sign up" }), error);
+        const hint = el("p", { className: "field-help", textContent: "Username is the unique name in your Discord profile (e.g. sxdot). The bot uses it to DM your reminder; only your nickname is shown here." });
+        form.append(input, nick, el("button", { type: "submit", className: "primary", textContent: "Sign up" }), hint, error);
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
             error.textContent = "";
             try {
-                const result = await request(`/api/v1/races/${race.id}/signups`, jsonOptions("POST", { discord_name: input.value }));
+                const result = await request(`/api/v1/races/${race.id}/signups`, jsonOptions("POST", { discord_name: input.value, nickname: nick.value }));
                 saveToken(result.id, result.cancel_token);
                 localStorage.setItem("gtmods.discordName", result.discord_name);
+                localStorage.setItem("gtmods.discordNickname", result.nickname);
                 await loadRaces();
             } catch (err) {
                 error.textContent = err.message;
@@ -227,7 +231,7 @@ function raceCard(race) {
 }
 
 async function cancelSignup(race, signup, token) {
-    if (!confirm(`Remove ${signup.discord_name} from "${race.title}"?`)) return;
+    if (!confirm(`Remove ${signup.nickname} from "${race.title}"?`)) return;
     try {
         const headers = token ? { "X-Cancel-Token": token } : {};
         await request(`/api/v1/races/${race.id}/signups/${signup.id}`, { method: "DELETE", headers });

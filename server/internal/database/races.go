@@ -26,6 +26,7 @@ const RacesSchema = `
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		event_id INTEGER NOT NULL REFERENCES race_events(id) ON DELETE CASCADE,
 		discord_name TEXT NOT NULL COLLATE NOCASE,
+		nickname TEXT NOT NULL DEFAULT '',
 		cancel_hash TEXT NOT NULL,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		UNIQUE(event_id, discord_name)
@@ -40,15 +41,30 @@ func MigrateRaces(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if count == 0 {
-		_, err := db.ExecContext(ctx, `ALTER TABLE race_events ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'`)
+		if _, err := db.ExecContext(ctx, `ALTER TABLE race_events ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'`); err != nil {
+			return err
+		}
+	}
+	if err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('race_signups') WHERE name = 'nickname'`).Scan(&count); err != nil {
 		return err
+	}
+	if count == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE race_signups ADD COLUMN nickname TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+		// Older signups only had one name; show it as the nickname.
+		if _, err := db.ExecContext(ctx, `UPDATE race_signups SET nickname = discord_name WHERE nickname = ''`); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 type RaceSignup struct {
 	ID          int64  `json:"id"`
-	DiscordName string `json:"discord_name"`
+	DiscordName string `json:"-"`        // Discord username, used only by the reminder bot
+	Nickname    string `json:"nickname"` // name shown on the roster
 }
 
 type RaceEvent struct {
@@ -94,7 +110,7 @@ func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEven
 	}
 
 	signups, err := db.QueryContext(ctx, `
-		SELECT s.event_id, s.id, s.discord_name FROM race_signups s
+		SELECT s.event_id, s.id, s.discord_name, s.nickname FROM race_signups s
 		JOIN race_events e ON e.id = s.event_id
 		WHERE e.starts_at >= ? ORDER BY s.id
 	`, since.Unix())
@@ -105,7 +121,7 @@ func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEven
 	for signups.Next() {
 		var eventID int64
 		var s RaceSignup
-		if err := signups.Scan(&eventID, &s.ID, &s.DiscordName); err != nil {
+		if err := signups.Scan(&eventID, &s.ID, &s.DiscordName, &s.Nickname); err != nil {
 			return nil, err
 		}
 		if i, ok := index[eventID]; ok {
@@ -148,13 +164,13 @@ func DueRaceReminders(ctx context.Context, db *sql.DB, now time.Time, lead time.
 		if n, _ := result.RowsAffected(); n == 0 {
 			continue
 		}
-		names, err := db.QueryContext(ctx, `SELECT id, discord_name FROM race_signups WHERE event_id = ? ORDER BY id`, e.ID)
+		names, err := db.QueryContext(ctx, `SELECT id, discord_name, nickname FROM race_signups WHERE event_id = ? ORDER BY id`, e.ID)
 		if err != nil {
 			return nil, err
 		}
 		for names.Next() {
 			var s RaceSignup
-			if err := names.Scan(&s.ID, &s.DiscordName); err != nil {
+			if err := names.Scan(&s.ID, &s.DiscordName, &s.Nickname); err != nil {
 				names.Close()
 				return nil, err
 			}

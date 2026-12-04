@@ -687,3 +687,8 @@ button:disabled {
     color: var(--muted);
     margin: 2px 0;
 }
+
+.race-signup .field-help {
+    width: 100%;
+    margin: 0;
+}

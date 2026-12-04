@@ -207,6 +207,20 @@ func (a *RaceAPI) remove(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]string{"status": "deleted"})
 }
 
+// ValidDiscordUsername accepts current-style Discord usernames: 2-32 characters of
+// lowercase letters, digits, underscores and periods, without two periods in a row.
+func ValidDiscordUsername(name string) bool {
+	if len(name) < 2 || len(name) > 32 || strings.Contains(name, "..") {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidDiscordName accepts Discord usernames and display names without mention syntax.
 func ValidDiscordName(name string) bool {
 	if n := utf8.RuneCountInString(name); n < 2 || n > 32 {
@@ -227,6 +241,7 @@ func ValidDiscordName(name string) bool {
 func (a *RaceAPI) signup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DiscordName string `json:"discord_name"`
+		Nickname    string `json:"nickname"`
 	}
 	if !a.decode(w, r, &req) {
 		return
@@ -236,9 +251,14 @@ func (a *RaceAPI) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "Too many requests, try again in a minute")
 		return
 	}
-	name := strings.TrimPrefix(strings.TrimSpace(req.DiscordName), "@")
-	if !ValidDiscordName(name) {
-		fail(w, 400, "Enter your Discord name (2-32 characters, no @, #, : or <>)")
+	name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(req.DiscordName), "@"))
+	if !ValidDiscordUsername(name) {
+		fail(w, 400, "Enter your Discord username (2-32 characters: letters, numbers, _ and .)")
+		return
+	}
+	nickname := strings.TrimSpace(req.Nickname)
+	if !ValidDiscordName(nickname) {
+		fail(w, 400, "Enter your GT Revisited server nickname (2-32 characters, no @, #, : or <>)")
 		return
 	}
 	id := pathID(r, "id")
@@ -276,14 +296,14 @@ func (a *RaceAPI) signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO race_signups (event_id, discord_name, cancel_hash) VALUES (?, ?, ?)
-		ON CONFLICT(event_id, discord_name) DO NOTHING`, id, name, tokenHash)
+		INSERT INTO race_signups (event_id, discord_name, nickname, cancel_hash) VALUES (?, ?, ?, ?)
+		ON CONFLICT(event_id, discord_name) DO NOTHING`, id, name, nickname, tokenHash)
 	if err != nil {
 		fail(w, 500, "Could not sign up")
 		return
 	}
 	if n, _ := result.RowsAffected(); n == 0 {
-		fail(w, 409, "That Discord name is already signed up")
+		fail(w, 409, "That Discord username is already signed up")
 		return
 	}
 	signupID, _ := result.LastInsertId()
@@ -291,7 +311,7 @@ func (a *RaceAPI) signup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Could not sign up")
 		return
 	}
-	respond(w, 201, map[string]any{"id": signupID, "discord_name": name, "cancel_token": token})
+	respond(w, 201, map[string]any{"id": signupID, "discord_name": name, "nickname": nickname, "cancel_token": token})
 }
 
 func (a *RaceAPI) cancel(w http.ResponseWriter, r *http.Request) {
