@@ -816,6 +816,30 @@ private:
         return prompt.exec() == QMessageBox::Yes;
     }
 
+    // A game's disc image: the one chosen before while it is still there, else the one the game itself last opened (its
+    // config.ini beside the mods folder, [game] disc), else the player chooses one. The choice is kept under `setting`.
+    QString discImage(const QString &game, const QString &setting, const QString &title)
+    {
+        QSettings settings;
+        const QString saved = settings.value(setting).toString();
+        if (!saved.isEmpty() && QFileInfo(saved).isFile())
+            return saved;
+        const QString mods = gameFolder(game, false);
+        if (!mods.isEmpty()) {
+            const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
+            const QString used = config.value(QStringLiteral("game/disc")).toString();
+            if (!used.isEmpty() && QFileInfo(used).isFile()) {
+                settings.setValue(setting, used);
+                return used;
+            }
+        }
+        const QString start = saved.isEmpty() ? QString() : QFileInfo(saved).absolutePath();
+        const QString chosen = QFileDialog::getOpenFileName(this, title, start, QStringLiteral("Game disc images (*.iso *.chd)"));
+        if (!chosen.isEmpty())
+            settings.setValue(setting, chosen);
+        return chosen;
+    }
+
     bool selectConversionInputs(InstallRequest &request)
     {
         const QString game = request.entry.game;
@@ -836,9 +860,7 @@ private:
             settings.remove(prefix + QStringLiteral("tool"));
             return false;
         }
-        const QString savedDisc = settings.value(prefix + QStringLiteral("disc")).toString();
-        request.disc = QFileDialog::getOpenFileName(this, QStringLiteral("Choose the matching game disc image"),
-            savedDisc, QStringLiteral("Game disc images (*.iso *.chd)"));
+        request.disc = discImage(game, prefix + QStringLiteral("disc"), QStringLiteral("Choose the matching game disc image"));
         if (request.disc.isEmpty())
             return false;
         if (!request.entry.includesDumps) {
@@ -897,17 +919,15 @@ private:
         const QString folder = gameFolder(QStringLiteral("gt3r"), true);
         if (folder.isEmpty())
             return;
-        QSettings settings;
-        const QString disc = QFileDialog::getOpenFileName(this, QStringLiteral("Choose your Gran Turismo 3 disc image"),
-            settings.value(QStringLiteral("carport/gt3disc")).toString(), QStringLiteral("Game disc images (*.iso *.chd)"));
+        const QString disc = discImage(QStringLiteral("gt3r"), QStringLiteral("carport/gt3disc"),
+            QStringLiteral("Choose your Gran Turismo 3 disc image"));
         if (disc.isEmpty())
             return;
-        settings.setValue(QStringLiteral("carport/gt3disc"), disc);
         if (!confirmModChange(QStringLiteral("Install for GT3 Revisited"),
             QStringLiteral("Convert %1 %2 into GT3 Revisited cars and install them?\n\n"
                            "Each car keeps its own body, figures and pictures; a similar Gran Turismo 3 car lends its "
-                           "suspension, brakes, tires and engine sound.\n\nMods folder: %3\n\nClose the game before changing mods.")
-                .arg(release.name, release.version, QDir::toNativeSeparators(folder))))
+                           "suspension, brakes, tires and engine sound.\n\nMods folder: %3\nGran Turismo 3 disc: %4\n\nClose the game before changing mods.")
+                .arg(release.name, release.version, QDir::toNativeSeparators(folder), QDir::toNativeSeparators(disc))))
             return;
         auto archive = std::make_shared<QTemporaryDir>();
         if (!archive->isValid()) {
@@ -941,6 +961,26 @@ private:
 
     void runInstallOperation(const InstallRequest &request, bool acceptOverlap = false)
     {
+        // The game reads its mods folder only when it starts: a change made while it runs shows up only after a restart,
+        // and one it is reading can be half there.
+        const GameProfile &game = gameProfile(request.entry.game);
+        while (!acceptOverlap && game.running()) {
+            QMessageBox prompt(QMessageBox::Warning, QStringLiteral("%1 is running").arg(game.label),
+                QStringLiteral("%1 is open. It only finds mods when it starts, so this change will not show up until you "
+                               "restart it.\n\nClose %1, then choose Retry.").arg(game.label),
+                QMessageBox::Retry | QMessageBox::Ignore | QMessageBox::Cancel, this);
+            prompt.button(QMessageBox::Ignore)->setText(QStringLiteral("Continue anyway"));
+            prompt.setTextFormat(Qt::PlainText);
+            prompt.setDefaultButton(QMessageBox::Retry);
+            const int answer = prompt.exec();
+            if (answer == QMessageBox::Ignore)
+                break;
+            if (answer != QMessageBox::Retry) {
+                statusBar()->showMessage(QStringLiteral("Mod change cancelled: %1 is running.").arg(game.label));
+                updateDownloadActions();
+                return;
+            }
+        }
         installerBusy_ = true;
         ++installationRequest_;
         updateDownloadActions();

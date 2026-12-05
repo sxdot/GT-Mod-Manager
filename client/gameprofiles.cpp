@@ -1,7 +1,9 @@
 #include "gameprofiles.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QStandardPaths>
 
 namespace {
@@ -50,4 +52,38 @@ QString GameProfile::modsDirectory() const
 #endif
     const QString path = QDir(root).filePath(application + u'/' + application + QStringLiteral("/mods"));
     return QFileInfo(path).isDir() ? path : QString();
+}
+
+bool GameProfile::running() const
+{
+#if defined(Q_OS_LINUX)
+    // The process name (comm) of every process: the game's executable, or its AppImage's name.
+    const QDir proc(QStringLiteral("/proc"));
+    for (const QString &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool number = false;
+        pid.toUInt(&number);
+        if (!number)
+            continue;
+        QFile comm(proc.filePath(pid + QStringLiteral("/comm")));
+        if (!comm.open(QIODevice::ReadOnly))
+            continue;
+        const QString name = QString::fromUtf8(comm.readAll()).trimmed();
+        if (name.compare(executable, Qt::CaseInsensitive) == 0 || name.startsWith(application, Qt::CaseInsensitive) ||
+            name.startsWith(label, Qt::CaseInsensitive))
+            return true;
+    }
+    return false;
+#elif defined(Q_OS_WIN)
+    QProcess list;
+    list.start(QStringLiteral("tasklist"), {QStringLiteral("/NH"), QStringLiteral("/FO"), QStringLiteral("CSV")});
+    if (!list.waitForFinished(3000))
+        return false;
+    const QString out = QString::fromLocal8Bit(list.readAllStandardOutput()).toLower();
+    return out.contains(QStringLiteral("\"") + executable.toLower() + QStringLiteral(".exe\"")) ||
+        out.contains(QStringLiteral("\"") + application.toLower());
+#else
+    QProcess find;
+    find.start(QStringLiteral("pgrep"), {QStringLiteral("-x"), executable});
+    return find.waitForFinished(3000) && find.exitCode() == 0;
+#endif
 }
