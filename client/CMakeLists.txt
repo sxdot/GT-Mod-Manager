@@ -70,6 +70,10 @@ if(GTMM_BUILD_CARPORT)
             -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY -DGT3R_FETCH_SDL=ON
             "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++")
     endif()
+    # The converter opens no window: SDL, when built from source on Linux, needs no X11 or Wayland libraries.
+    if(UNIX AND NOT APPLE)
+        list(APPEND carport_cross -DSDL_UNIX_CONSOLE_BUILD=ON)
+    endif()
     ExternalProject_Add(gtcarport_build
         ${carport_source}
         BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/gtcarport-build"
