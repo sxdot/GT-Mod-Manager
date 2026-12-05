@@ -114,10 +114,20 @@ with a body of its own:
   paint; triangles that sample them become tintable `paint_*` materials over the computed white paint, and the
   `[paints]` list carries each colour's name (carcolor) and RGB. Triangles that only touch paint texels keep the first
   paint's picture with those texels dark, as window seals are. A car with one paint keeps its baked colour.
+- **Dealers.** Every chosen car is on sale, GT3's prize-only and hidden cars too. A car names GT4's own maker where GT4 has
+  it, matched by name. A maker GT4 lacks gets a maker file (`makers/<key>.ini`) with its country, so it has a dealer of
+  its own on that country's page: McLaren and Williams (UK), Porsche (Germany), Lamborghini (Italy). GT3 files its
+  hidden cars under the maker "-"; they get theirs by label. Cars of GT4's tuners (Nismo, Mugen, Spoon, TRD, Tom's,
+  Mine's) stay with their donor's maker.
 - **Pictures.** The dealer picture and thumbnail are drawn by a software renderer (`converter/render.cpp`) from the
   front three-quarters on the car's stock rims, with a soft ground shadow.
 
 ### GT4 cars in GT3 Revisited
+
+GT4's makers come out under their own names (Alfa Romeo, Mercedes-Benz, MG) and join GT3's dealers where GT3 has the
+maker. A maker GT3 lacks gets a dealer on its country's page, or on the nearest one GT3's map has: Volvo goes to
+Germany, SEAT to France, Spyker to Belgium, Hyundai and Proto Motors to Japan. Tire sizes outside GT3 Revisited's
+limits (the oldest cars' narrow tires on tall rims) become the nearest size with the same diameter.
 
 `gtcarport gt4-to-gt3` exports each chosen car as GT4 Revisited's Car database export does (`db::export_car`, with the
 GT4 program's maker names) into a scratch folder, then converts it as a downloaded GT4 Revisited car pack (above).
