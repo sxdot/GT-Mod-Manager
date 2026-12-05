@@ -198,6 +198,23 @@ func validateLedger(db ledger) error {
 
 func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string, error) {
 	current, installed := db.Mods[opts.Key]
+	if installed && m.removedElsewhere(current.Current) {
+		// Every folder of the installed version was deleted outside the app (the game's own Mods screen, a file manager):
+		// the record goes, with its rollback copy, and an install proceeds as a new one.
+		if current.Previous != nil && current.Previous.Backup != "" && transactionPattern.MatchString(current.Previous.Backup) {
+			if err := m.root.RemoveAll(filepath.Join(m.state, current.Previous.Backup)); err != nil {
+				return nil, err
+			}
+		}
+		delete(db.Mods, opts.Key)
+		if err := m.writeJSON("state.json", db); err != nil {
+			return nil, err
+		}
+		if opts.Command != "install" {
+			return nil, nil
+		}
+		current, installed = Installation{}, false
+	}
 	if !installed && opts.Command != "install" {
 		return nil, fmt.Errorf("this mod is not managed by the app")
 	}
@@ -315,6 +332,19 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 		keepWork = false
 	}
 	return conflicts, nil
+}
+
+// removedElsewhere reports a release none of whose folders is left in the mods directory.
+func (m Manager) removedElsewhere(r Release) bool {
+	if len(r.Folders) == 0 {
+		return false
+	}
+	for _, dir := range r.Folders {
+		if _, err := m.root.Lstat(filepath.Join(m.mods, dir.ID)); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	return true
 }
 
 func (m Manager) verifyFolder(name, hash string) error {

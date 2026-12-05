@@ -58,3 +58,33 @@ printf "1 cars converted\n"
 		t.Fatalf("conversion report missing: %v", err)
 	}
 }
+
+func TestRemovedElsewhere(t *testing.T) {
+	root := t.TempDir()
+	mods := filepath.Join(root, "mods")
+	if err := os.Mkdir(mods, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file, digest := testZIP(t, map[string]string{"gone/mod.ini": "[mod]\nname = Gone\n"})
+	opts := Options{Command: "install", ModsDir: mods, Key: "gt3r-gone", Version: "1", Archive: file, SHA256: digest}
+	if _, err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(mods, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Run(context.Background(), opts)
+	if err != nil || len(result.Installed) != 1 {
+		t.Fatalf("reinstall after removal elsewhere failed: %+v %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(mods, "gone", "mod.ini")); err != nil {
+		t.Fatalf("reinstalled folder missing: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(mods, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	result, err = Run(context.Background(), Options{Command: "uninstall", ModsDir: mods, Key: "gt3r-gone"})
+	if err != nil || len(result.Installed) != 0 {
+		t.Fatalf("uninstall after removal elsewhere failed: %+v %v", result, err)
+	}
+}
