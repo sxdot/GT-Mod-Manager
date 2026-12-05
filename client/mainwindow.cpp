@@ -239,6 +239,7 @@ public:
         connect(fetch_, &QPushButton::clicked, this, [this] { download(); });
         connect(install_, &QPushButton::clicked, this, [this] { installRelease(); });
         connect(installGt3_, &QPushButton::clicked, this, [this] { installCarsForGt3(); });
+        connect(uninstallGt3_, &QPushButton::clicked, this, [this] { uninstallCarsFromGt3(); });
         connect(rollback_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("rollback")); });
         connect(uninstall_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("uninstall")); });
         connect(cancel_, &QPushButton::clicked, this, [this] {
@@ -343,11 +344,15 @@ private:
         rollback_ = new QPushButton(QStringLiteral("Roll back"), panel);
         uninstall_ = new QPushButton(QStringLiteral("Uninstall"), panel);
         installGt3_ = new QPushButton(QStringLiteral("Install for GT3 Revisited"), panel);
+        uninstallGt3_ = new QPushButton(QStringLiteral("Uninstall from GT3 Revisited"), panel);
+        uninstallGt3_->setToolTip(QStringLiteral("Removes the GT3 Revisited conversion of these cars."));
+        uninstallGt3_->setVisible(false);
         installGt3_->setToolTip(QStringLiteral("Converts these GT4 Revisited cars into a GT3 Revisited car mod with your Gran Turismo 3 disc."));
         manage->addWidget(install_);
         manage->addWidget(rollback_);
         manage->addWidget(uninstall_);
         manage->addWidget(installGt3_);
+        manage->addWidget(uninstallGt3_);
         manage->addStretch();
         layout->addLayout(manage);
         progress_ = new QProgressBar(panel);
@@ -693,6 +698,12 @@ private:
         installGt3_->setVisible(gt4Cars && !installedOnly_);
         installGt3_->setEnabled(gt4Cars && release->canDownload() && installer_.available() &&
             !installer_.carPortProgram().isEmpty() && !busy);
+        if (gt4Cars && !gt3InstalledVersion_.isEmpty())
+            installGt3_->setText(QStringLiteral("Reinstall for GT3 Revisited"));
+        else
+            installGt3_->setText(QStringLiteral("Install for GT3 Revisited"));
+        uninstallGt3_->setVisible(gt4Cars && !gt3InstalledVersion_.isEmpty());
+        uninstallGt3_->setEnabled(installer_.available() && !busy);
         installGt3_->setToolTip(gt4Cars && installer_.carPortProgram().isEmpty() ?
             QStringLiteral("The gtcarport converter is missing from this GT Mod Manager installation.") :
             QStringLiteral("Converts these GT4 Revisited cars into a GT3 Revisited car mod with your Gran Turismo 3 disc."));
@@ -720,6 +731,7 @@ private:
             installedStatus_->setText(QStringLiteral("Choose a game mods folder when installing."));
             return;
         }
+        refreshGt3Installed(*entry);
         const auto key = installKey(*entry);
         checkingInstalled_ = true;
         installedStatus_->setText(QStringLiteral("Checking installed versions…"));
@@ -745,9 +757,54 @@ private:
                 QStringLiteral("Installed version: %1").arg(installedVersion_);
             if (!previousVersion_.isEmpty())
                 status += QStringLiteral(" · Rollback available: %1").arg(previousVersion_);
+            if (!gt3InstalledVersion_.isEmpty())
+                status += QStringLiteral(" · GT3 Revisited: %1 installed").arg(gt3InstalledVersion_);
             installedStatus_->setText(status);
             updateDownloadActions();
         });
+    }
+
+    // A GT4 Revisited car mod may also be installed into GT3 Revisited, converted (key gt3r-<slug>).
+    void refreshGt3Installed(const CatalogEntry &entry)
+    {
+        const auto request = ++gt3Request_;
+        gt3InstalledVersion_.clear();
+        if (entry.game != QStringLiteral("gt4r") || entry.category != QStringLiteral("cars"))
+            return;
+        const QString folder = gameFolder(QStringLiteral("gt3r"), false);
+        if (folder.isEmpty() || !QFileInfo(folder).isDir())
+            return;
+        const QString key = QStringLiteral("gt3r-") + entry.slug;
+        installer_.run(folder, {}, [this, request, key](int code, const QJsonObject &result, const QString &) {
+            if (request != gt3Request_ || code != 0)
+                return;
+            for (const auto value : result.value(QStringLiteral("installed")).toArray()) {
+                const auto item = value.toObject();
+                if (item.value(QStringLiteral("key")).toString() == key)
+                    gt3InstalledVersion_ = item.value(QStringLiteral("current")).toObject().value(QStringLiteral("version")).toString();
+            }
+            if (!gt3InstalledVersion_.isEmpty() && !installedStatus_->text().contains(QStringLiteral("GT3 Revisited")))
+                installedStatus_->setText(installedStatus_->text() +
+                    QStringLiteral(" · GT3 Revisited: %1 installed").arg(gt3InstalledVersion_));
+            updateDownloadActions();
+        });
+    }
+
+    void uninstallCarsFromGt3()
+    {
+        const auto *selected = selection();
+        if (!selected || gt3InstalledVersion_.isEmpty() || installerBusy_ || downloadReply_)
+            return;
+        auto entry = *selected;
+        const QString folder = gameFolder(QStringLiteral("gt3r"), false);
+        if (folder.isEmpty())
+            return;
+        if (!confirmModChange(QStringLiteral("Uninstall from GT3 Revisited"),
+            QStringLiteral("Uninstall the GT3 Revisited conversion of %1 and its saved rollback version? "
+                           "Close the game before changing mods.").arg(entry.name)))
+            return;
+        entry.game = QStringLiteral("gt3r");
+        runInstallOperation(InstallRequest{folder, QStringLiteral("uninstall"), entry, {}});
     }
 
     bool confirmModChange(const QString &title, const QString &message)
@@ -1072,6 +1129,9 @@ private:
     QPushButton *rollback_;
     QPushButton *uninstall_;
     QPushButton *installGt3_;
+    QPushButton *uninstallGt3_;
+    QString gt3InstalledVersion_;
+    quint64 gt3Request_ = 0;
     QLabel *installedStatus_;
     QProgressBar *progress_;
 };

@@ -201,8 +201,15 @@ gt3r::scene::Model build_body(ByteSpan file, ByteSpan pat, const std::string& na
     for (u16 id = 11; id <= 18; ++id) mo.scene.callback_values[id] = kSkip;
     for (u16 id = 20; id <= 39; ++id) mo.scene.callback_values[id] = kSkip;
     mo.scene.callback_values[47] = 0; // the spoiler as built
-    gt3r::scene::Model m = car::paint_count(pat) ? mdls::build_model(car::apply_paint(file.subspan(c.body), pat, 0), mo, name)
-                                                 : mdls::build_model(file.subspan(c.body), mo, name);
+    // As GT4 Revisited draws its cars: the programs' alpha test cuts holes (arches, grilles, wiper strips) out of opaque
+    // surfaces, so their hidden texels (often a loud keyed colour) never show.
+    gt3r::gtm1::Options go;
+    go.program_alpha_test = true;
+    go.gs_mip_levels = true;
+    go.node = 0;
+    go.run.lod = 0;
+    const Bytes painted = car::paint_count(pat) ? car::apply_paint(file.subspan(c.body), pat, 0) : Bytes();
+    gt3r::scene::Model m = mdls::build_model(painted.empty() ? file.subspan(c.body) : ByteSpan(painted), go, mo.scene, name);
     m.name = name;
     return m;
 }
@@ -230,6 +237,34 @@ void mark_reflective(gt3r::scene::Model& m) {
             u32 hit = 0, all = 0;
             for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3, ++all) hit += shone.count(key(mesh, i)) ? 1 : 0;
             if (all && hit * 2 >= all) p.flags |= gt3r::scene::kTintable;
+        }
+}
+
+// GT4's paint is its texture plus an additive reflection pass weighted by the texel's alpha (its reflectivity,
+// docs/formats/car_model.md); the base textures alone are about half as bright as the car looks (a gold Altezza came out
+// olive, white cars grey). GT3 Revisited's own paint reflection is weaker, so the pass's average light is baked into
+// copies of the paint textures (copies: trim sharing a texture keeps it as it is).
+constexpr int kBakedReflection = 72; // the light the pass adds at full reflectivity, 0..255
+void bake_reflection(gt3r::scene::Model& m) {
+    std::map<int, int> copies;
+    for (gt3r::scene::Mesh& mesh : m.meshes)
+        for (gt3r::scene::Primitive& p : mesh.primitives) {
+            if (!(p.flags & gt3r::scene::kTintable) || p.texture < 0 || size_t(p.texture) >= m.textures.size()) continue;
+            auto [it, fresh] = copies.try_emplace(p.texture, int(m.textures.size()));
+            if (fresh) {
+                gt3r::scene::Texture t = m.textures[size_t(p.texture)];
+                std::vector<u32> px(t.rgba.begin(), t.rgba.end());
+                for (u32& c : px) {
+                    const u32 a = c >> 24, add = kBakedReflection * a / 255;
+                    u32 out = c & 0xFF000000u;
+                    for (int k = 0; k < 3; ++k) out |= std::min<u32>(255, ((c >> (8 * k)) & 0xFF) + add) << (8 * k);
+                    c = out;
+                }
+                t.rgba = std::move(px);
+                t.name += "_lit";
+                m.textures.push_back(std::move(t));
+            }
+            p.texture = it->second;
         }
 }
 
@@ -364,16 +399,16 @@ bool port_car(Port& p, const std::string& file) {
                     const float hub_z = (axle == 0 ? -1.0f : 1.0f) * ch->wheelbase_mm * 0.0005f;
                     const float radius = tire_radius[axle], hub_y = radius - (axle == 0 ? ride_front : ride_rear);
                     if (half <= 0 || radius <= 0) continue;
-                    for (gt3r::scene::Mesh& mesh : m.meshes)
-                        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
-                            bool inside = true;
-                            for (int k = 0; k < 3 && inside; ++k) {
-                                const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i + size_t(k)]];
-                                inside = std::fabs(std::fabs(v.pos[0]) - half) < 0.03f &&
-                                         std::hypot(v.pos[1] - hub_y, v.pos[2] - hub_z) < 1.3f * radius;
-                            }
-                            if (inside) mesh.indices[i + 1] = mesh.indices[i + 2] = mesh.indices[i];
+                    // Whole shapes only: a shape with any vertex outside the wheel's disc is bodywork (the arches).
+                    for (gt3r::scene::Mesh& mesh : m.meshes) {
+                        bool inside = !mesh.indices.empty();
+                        for (size_t i = 0; i < mesh.indices.size() && inside; ++i) {
+                            const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i]];
+                            inside = std::fabs(std::fabs(v.pos[0]) - half) < 0.03f &&
+                                     std::hypot(v.pos[1] - hub_y, v.pos[2] - hub_z) < 1.1f * radius;
                         }
+                        if (inside) mesh.indices.clear();
+                    }
                 }
                 // The body's frame has y = 0 at the ride height (the body's underside above the road, the front at -z); a glTF
                 // body has its origin on the ground: lifted by the stock ride heights, front axle to rear axle.
@@ -393,6 +428,7 @@ bool port_car(Port& p, const std::string& file) {
                         }
                 if (hi > lo) body_width = (hi - lo) * 1000.0f;
                 mark_reflective(m);
+                bake_reflection(m);
                 // Vertex colours are the PS2's, 0x80 = 1.0 (docs/formats/model.md); a glTF's 255 = 1.0.
                 for (gt3r::scene::Mesh& mesh : m.meshes)
                     for (gt3r::scene::Vertex& v : mesh.vertices) {
@@ -475,6 +511,10 @@ bool port_car(Port& p, const std::string& file) {
     set_kv("tires", "rear", rear_tire);
 
     if (!model_file.empty()) out.set("model", "file", model_file);
+    // The body's paint textures already carry the GT4 paint (paint 0 is baked in); GT3 Revisited multiplies its paint
+    // materials by the chosen colour, so the car's only colour is white, else the donor's colours tint them (white
+    // cars came out grey).
+    if (!model_file.empty()) out.set("paints", "Original", "#FFFFFF");
 
     // ---- pictures ----
     out.set("dealer", "for_sale", get("dealer", "for_sale").empty() ? "yes" : get("dealer", "for_sale"));

@@ -35,3 +35,30 @@ Per car, `gtcarport` writes:
 The donor is the GT3 car with the same label when there is one, otherwise the GT3 car with the same drive layout closest in power and weight. It lends suspension geometry, steering, brakes, tire compounds, driving aids, the engine sound and the rims. Engine sounds, extra paints and the menu model are not converted.
 
 `gtcarport` is compiled from GT4 Revisited's unchanged source (its engine library, which includes GT3 Revisited's engine) at the commit in `client/CMakeLists.txt` (`GTMM_GT4R_COMMIT`); `converter/gtcarport.cmake` adds the program to that project through `CMAKE_PROJECT_GT4Revisited_INCLUDE`. Set `GTMM_GT4R_SOURCE` to build against a local checkout, or `GTMM_BUILD_CARPORT=OFF` to leave it out.
+
+### How gtcarport converts a body
+
+These rules live in `converter/gtcarport.cpp` and apply to every pack the app converts, so a fix found on one car carries
+over to the next pack:
+
+- **Model and frame.** Model 0, LOD 0 of the body set, with its first paint. GT4's frame puts y = 0 at the body's
+  underside and the front at -z; the converter lifts every vertex by the stock ride heights (SUSPENSION +0x04 front,
+  +0x0A rear), interpolated from axle to axle, because a GT3 Revisited body sits on the ground.
+- **Draw-program switches.** Brake lamps and headlamps are off (callbacks 0 and 7). Shapes drawn in a wheel's frame
+  (11-18, brake discs and calipers) and in the other part frames (20-39) are skipped. The spoiler stays as built (47).
+- **Alpha test.** GT4 body textures keep reflectivity in their alpha. Texels with alpha 0 are holes that GT4 removes
+  with an alpha test (arches, grilles, wiper strips). Those holes are often filled with a loud key colour, such as the
+  red under a wiper. The body is decoded with `program_alpha_test`, as GT4 Revisited's race renderer does, so those
+  surfaces export as glTF `MASK` materials.
+- **Wheel faces.** Some bodies draw flat wheel faces in the plane of the tyres' outer faces. GT3 Revisited draws its own
+  wheels, so these must go. A shape is removed only when every vertex lies within 3 cm of that plane and inside the
+  hub's disc. Removing single triangles cut jagged holes in arch bodywork that shares the plane.
+- **Lighting.** PS2 vertex colours use 0x80 = 1.0, so they are doubled for glTF. Surfaces that GT4 draws a reflection
+  pass over export as `paint_*` materials, which GT3 Revisited lights and reflects as paint. Blended surfaces export as
+  `glass_*`. Without this, cars turn black in dark areas.
+- **Paint brightness.** GT4 draws paint as a dark base texture plus an additive reflection pass weighted by texel alpha.
+  The converter bakes that light into copies of the paint textures (`kBakedReflection`). Each car gets one paint,
+  `Original = #FFFFFF`, because GT3 Revisited multiplies paint materials by the chosen colour. Without both steps,
+  white cars came out grey and gold ones olive.
+- **Reinstalling.** If GT3 Revisited's own mod screen removed a converted pack, every folder of the installed version
+  is gone. The installer then drops the stale record, so the app can install the pack again.
