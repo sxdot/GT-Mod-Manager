@@ -11,6 +11,7 @@
 #include "gt4r/formats/db/car_export.h"
 #include "gt4r/formats/db/car_parts.h"
 #include "gt4r/formats/model/car_model.h"
+#include "gt4r/formats/model/mdls.h"
 
 #include "base/config.h"
 #include "base/log.h"
@@ -180,6 +181,31 @@ std::string region_of_maker(const std::string& maker) {
     return it == k.end() ? "us" : it->second;
 }
 
+// ---- the body ----
+
+// The car's body as a race draws it standing (docs/formats/model.md "Cars"): model 0 of the body set with its first paint, the
+// draw program's switches settled as the race settles them: brake lamps off, headlamps off, the shapes drawn in a wheel's
+// frame (brake discs and calipers, 11-18) and the other per-part frames (20-39) left out, the spoiler as built.
+gt3r::scene::Model build_body(ByteSpan file, ByteSpan pat, const std::string& name) {
+    const car::CarFile c = car::CarFile::parse(file);
+    if (c.body_paint && c.body_paint < file.size()) pat = file.subspan(c.body_paint);
+    constexpr int kSkip = 99; // a value no switch has a case for: the construct is left out
+    mdls::Options mo;
+    mo.model = 0;
+    mo.lod = 0;
+    mo.scene.resolve_callbacks = true;
+    mo.scene.callback_default = 0;
+    mo.scene.callback_values[0] = 0; // brake lamps
+    mo.scene.callback_values[7] = 0; // lamp level
+    for (u16 id = 11; id <= 18; ++id) mo.scene.callback_values[id] = kSkip;
+    for (u16 id = 20; id <= 39; ++id) mo.scene.callback_values[id] = kSkip;
+    mo.scene.callback_values[47] = 0; // the spoiler as built
+    gt3r::scene::Model m = car::paint_count(pat) ? mdls::build_model(car::apply_paint(file.subspan(c.body), pat, 0), mo, name)
+                                                 : mdls::build_model(file.subspan(c.body), mo, name);
+    m.name = name;
+    return m;
+}
+
 // ---- one car ----
 
 struct Rows {
@@ -246,12 +272,22 @@ bool port_car(Port& p, const std::string& file) {
     const std::optional<db::Drivetrain> dt = db::Drivetrain::read(stock(db::PartTable::Drivetrain));
     const std::optional<db::Gear> ge = db::Gear::read(stock(db::PartTable::Gear));
     const ByteSpan en_row = stock(db::PartTable::Engine), rm = stock(db::PartTable::RacingModify);
+    // SUSPENSION: the front ride height's default at +0x04, the rear's at +0x0A (u16 mm).
+    const ByteSpan su = stock(db::PartTable::Suspension);
+    const int ride_front_mm = su.size() >= 0x0C ? su[4] | su[5] << 8 : 0, ride_rear_mm = su.size() >= 0x0C ? su[10] | su[11] << 8 : 0;
+    const float ride_front = ride_front_mm * 0.001f, ride_rear = ride_rear_mm * 0.001f;
     if (!ch || !en || !dt) return fail("the records lack the chassis, engine or drivetrain as sold");
     auto tire_size_of = [&](db::PartTable t) -> std::string {
         const ByteSpan tire = stock(t);
         return tire.size() >= 4 ? tire_text(rows.row("TIRESIZE", rd32(tire, 0))) : std::string();
     };
     const std::string front_tire = tire_size_of(db::PartTable::FrontTire), rear_tire = tire_size_of(db::PartTable::RearTire);
+    float tire_radius[2] = {};
+    for (int axle = 0; axle < 2; ++axle) {
+        const ByteSpan tire = stock(axle ? db::PartTable::RearTire : db::PartTable::FrontTire);
+        if (tire.size() >= 4)
+            if (const auto t = db::TireSize::read(rows.row("TIRESIZE", rd32(tire, 0)))) tire_radius[axle] = t->radius_m();
+    }
     const db::Engine::Peak peak = en->peak();
 
     // The GT3 donor.
@@ -293,9 +329,33 @@ bool port_car(Port& p, const std::string& file) {
         const Bytes pat = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name + ".pat").value_or(Bytes());
         if (carf) {
             try {
-                car::Options o;
-                o.wheels = false;
-                const gt3r::scene::Model m = car::build_car(*carf, pat, nullptr, o, model_name);
+                gt3r::scene::Model m = build_body(*carf, pat, model_name);
+                // The wheel faces some bodies draw themselves (flat shapes in the plane of the tires' outer faces, inside the
+                // wheels, which the game textures with the wheel set's picture): GT3 Revisited draws wheels of its own there.
+                for (int axle = 0; axle < 2; ++axle) {
+                    const float half = ch->outer_width_mm[axle] * 0.0005f;
+                    const float hub_z = (axle == 0 ? -1.0f : 1.0f) * ch->wheelbase_mm * 0.0005f;
+                    const float radius = tire_radius[axle], hub_y = radius - (axle == 0 ? ride_front : ride_rear);
+                    if (half <= 0 || radius <= 0) continue;
+                    for (gt3r::scene::Mesh& mesh : m.meshes)
+                        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+                            bool inside = true;
+                            for (int k = 0; k < 3 && inside; ++k) {
+                                const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i + size_t(k)]];
+                                inside = std::fabs(std::fabs(v.pos[0]) - half) < 0.03f &&
+                                         std::hypot(v.pos[1] - hub_y, v.pos[2] - hub_z) < 1.3f * radius;
+                            }
+                            if (inside) mesh.indices[i + 1] = mesh.indices[i + 2] = mesh.indices[i];
+                        }
+                }
+                // The body's frame has y = 0 at the ride height (the body's underside above the road, the front at -z); a glTF
+                // body has its origin on the ground: lifted by the stock ride heights, front axle to rear axle.
+                const float half_wb = ch->wheelbase_mm * 0.0005f;
+                for (gt3r::scene::Mesh& mesh : m.meshes)
+                    for (gt3r::scene::Vertex& v : mesh.vertices) {
+                        const float t = half_wb > 0 ? (v.pos[2] + half_wb) / (2 * half_wb) : 0.5f; // 0 front axle, 1 rear
+                        v.pos[1] += ride_front + (ride_rear - ride_front) * t;
+                    }
                 float lo = 1e9f, hi = -1e9f;
                 for (const gt3r::scene::Mesh& mesh : m.meshes)
                     if (mesh.lod == 0)
@@ -330,6 +390,7 @@ bool port_car(Port& p, const std::string& file) {
     if (body_width > 500) out.set("body", "width_mm", fmt(body_width));
     if (ch->height_mm) out.set("body", "height_mm", std::to_string(ch->height_mm));
     if (ch->wheelbase_mm) out.set("body", "wheelbase_mm", std::to_string(ch->wheelbase_mm));
+    if (ride_front_mm > 0 && ride_front_mm < 400) out.set("body", "ride_height_mm", std::to_string(ride_front_mm));
     if (rm.size() >= 0x15) { // RACINGMODIFY: the treads less twice the wheels' offsets, the drag coefficient x 100
         for (int axle = 0; axle < 2; ++axle) {
             const int tread = rm[2 + 2 * axle] | rm[3 + 2 * axle] << 8, offset = gt3r::s8(rm[0x13 + axle]);
