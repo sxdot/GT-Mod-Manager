@@ -20,6 +20,7 @@
 #include "disc/disc.h"
 #include "formats/model/car_model.h"
 #include "formats/model/gltf_export.h"
+#include "formats/model/wheel_model.h"
 #include "formats/model/wheel_spec.h"
 #include "formats/text/charset.h"
 #include "game/data/car_database.h"
@@ -304,17 +305,20 @@ struct Port {
 // The car's [car] maker for GT4 Revisited: GT4's own maker where it has it, else a maker of the mod's own (its file is
 // written once all cars are). A tuner of GT4's (Nismo, Mugen) is no maker there: the donor's maker stays (empty). GT3's
 // cars that it files under no maker ("-": cars of the disc it never sells) are named by their labels.
+// A GT3 car's maker by name: its own, or for a car GT3 files under "-", the one its label names (empty when none does).
+std::string maker_name(const std::string& gt3_maker, const std::string& label) {
+    if (!maker_key(gt3_maker).empty()) return gt3_maker;
+    static const std::pair<const char*, const char*> by_label[] = {
+        {"mclaren", "McLaren"}, {"williams", "Williams"}, {"lotus", "Lotus"}, {"_996", "Porsche"}, {"996", "Porsche"},
+        {"diablo", "Lamborghini"}, {"ferrari", "Ferrari"}};
+    for (const auto& [prefix, maker] : by_label)
+        if (label.rfind(prefix, 0) == 0) return maker;
+    return {};
+}
+
 std::string gt4_maker(Port& p, const std::string& gt3_maker, const std::string& label) {
-    std::string name = gt3_maker;
-    if (maker_key(name).empty()) {
-        static const std::pair<const char*, const char*> by_label[] = {
-            {"mclaren", "McLaren"}, {"williams", "Williams"}, {"lotus", "Lotus"}, {"_996", "Porsche"}, {"996", "Porsche"},
-            {"diablo", "Lamborghini"}, {"ferrari", "Ferrari"}};
-        name.clear();
-        for (const auto& [prefix, maker] : by_label)
-            if (label.rfind(prefix, 0) == 0) name = maker;
-        if (name.empty()) return {};
-    }
+    const std::string name = maker_name(gt3_maker, label);
+    if (name.empty()) return {};
     std::string key = maker_key(name);
     if (key == "mercedesbenz") key = "mercedes"; // (GT4's name for it)
     if (const auto it = p.gt4_makers.find(key); it != p.gt4_makers.end()) return it->second;
@@ -332,6 +336,45 @@ u32 price_for(const data::CarDatabase& db, const data::Car& c) {
     for (const data::Car& o : db.cars())
         if (o.price && o.maker == c.maker && std::abs(int(o.year) - int(c.year)) < nearest) nearest = std::abs(int(o.year) - int(c.year)), best = o.price;
     return best ? best : 100;
+}
+
+// The GT3 car's own rim as a mod wheel of GT4 Revisited's (wheels/<label>.ini in the engine's format; GT4 Revisited's
+// WHEEL_PACKS.md): the disc's rims for the car, races' wheel/<model> and the menus' menu/wheel/<model>, as
+// `gt3tool model <iso> wheel/<model> <dir> --gltf` exports a rim (it loads as a mod wheel's rim as it is). GT4 Revisited
+// does not yet fit a mod car with its file's [model] wheel (it keeps the donor's), so the rim is also sold at the wheel
+// shop under the car's maker (`brand`), as its Car database's "Export wheels to shop" sells a disc car's. Empty when the
+// disc has none.
+std::string port_rim(const Port& p, const std::string& model, const std::string& label, const std::string& brand) {
+    const std::string wl = rim_label("g3_", label);
+    std::string files[2];
+    const char* dirs[2] = {"menu/wheel/", "wheel/"};
+    for (int k = 0; k < 2; ++k)
+        try {
+            const std::optional<Bytes> data = p.gt3->read(dirs[k] + model);
+            if (!data || !gt3r::WheelFile::is_wheel(*data)) continue;
+            gt3r::gtm1::Options o;
+            o.run.lod = 0;
+            o.reflection = true;
+            const gt3r::scene::Model rim = gt3r::load_wheel_model(*data, o, model);
+            bool any = false, shiny = false;
+            for (const gt3r::scene::Mesh& mesh : rim.meshes)
+                for (const gt3r::scene::Primitive& q : mesh.primitives)
+                    if (mesh.lod == 0) any |= q.index_count >= 3, shiny |= (q.flags & gt3r::scene::kEnvironmentMap) || q.env_kind != 0;
+            if (!any) continue;
+            const std::string f = "models/" + wl + (k == 0 ? "_menu" : "_race") + ".glb";
+            if (gt3r::write_host_file(p.out + "/" + f, rim_glb(rim, shiny))) files[k] = f;
+        } catch (const std::exception& e) {
+            std::printf("  %s: %s%s not converted (%s)\n", label.c_str(), dirs[k], model.c_str(), e.what());
+        }
+    if (files[0].empty() && files[1].empty()) return {};
+    gt3r::host_make_dir(p.out + "/wheels");
+    IniDocument w;
+    w.set("wheel", "label", wl);
+    if (!files[0].empty()) w.set("wheel", "menu", files[0]);
+    if (!files[1].empty()) w.set("wheel", "race", files[1]);
+    if (!brand.empty()) w.set("wheel", "brand", brand);
+    w.set("wheel", "for_sale", brand.empty() ? "no" : "yes");
+    return w.save(p.out + "/wheels/" + wl + ".ini") ? wl : std::string();
 }
 
 bool port_car(Port& p, const data::Car& c) {
@@ -392,7 +435,7 @@ bool port_car(Port& p, const data::Car& c) {
 
     // ---- the body ----
     IniDocument out;
-    std::string model_file, night_file, picture, thumb;
+    std::string model_file, night_file, rim, picture, thumb;
     const std::optional<Bytes> file = p.gt3->read("menu/cars/" + model);
     const std::vector<u32>* paint_ids = p.gt3->colors.ids(model);
     std::vector<std::pair<std::string, u32>> paints;
@@ -480,6 +523,7 @@ bool port_car(Port& p, const data::Car& c) {
             }
             if (!gt3r::write_host_file(p.out + "/" + model_file, gt3r::export_glb(body)))
                 return fail("could not write " + model_file);
+            rim = port_rim(p, model, label, maker_name(maker, c.label));
 
             // The dealer pictures: the car in its first colour on its stock rims.
             if (write_png(p.out + "/images/" + label + ".png", render_car(shown, 320, 200))) picture = "images/" + label + ".png";
@@ -546,6 +590,7 @@ bool port_car(Port& p, const data::Car& c) {
     if (!model_file.empty()) {
         out.set("model", "file", model_file);
         if (!night_file.empty()) out.set("model", "eve", night_file), out.set("model", "night", night_file);
+        if (!rim.empty()) out.set("model", "wheel", rim); // its own rim (wheels/<rim>.ini)
         // The paint surfaces are white: GT3's colours, in its order (without them the car keeps its first colour).
         bool tinted = paints.size() >= 2;
         for (const auto& [n, rgb] : paints) {

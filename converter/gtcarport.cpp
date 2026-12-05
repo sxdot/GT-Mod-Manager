@@ -594,18 +594,16 @@ Bytes with_gt4_lamps(ByteSpan gt3, ByteSpan gt4, const std::function<float(float
     return out;
 }
 
-// The body for races at dusk and at night: its brake lenses (materials brake_*) lit as tail lamps all the time, still
-// brighter when braking (GT3 Revisited reads a brake material's emissive colour as its own light and adds the brake's).
-// Empty when the body has no brake lenses or is not as expected.
-Bytes with_lit_tails(const Bytes& glb) {
+} // namespace
+
+// A binary glTF file with its JSON changed by `edit` (false: no change made). Empty when the file is not as expected or
+// nothing changed.
+Bytes with_glb_json(const Bytes& glb, const std::function<bool(std::string&)>& edit) {
     if (glb.size() < 20 || std::memcmp(glb.data() + 16, "JSON", 4) != 0) return {};
     const u32 length = rd32(glb, 12);
     if (20ull + length > glb.size()) return {};
     std::string json(glb.begin() + 20, glb.begin() + 20 + length);
-    const std::string from = "{\"name\":\"brake_", to = "{\"emissiveFactor\":[0.6,0.12,0.08],\"name\":\"brake_";
-    size_t n = 0;
-    for (size_t at = json.find(from); at != std::string::npos; at = json.find(from, at + to.size()), ++n) json.replace(at, from.size(), to);
-    if (!n) return {};
+    if (!edit(json)) return {};
     while (json.size() % 4) json += ' ';
     Bytes out(glb.begin(), glb.begin() + 12);
     for (int k = 0; k < 4; ++k) out.push_back(u8(u32(json.size()) >> (8 * k)));
@@ -615,6 +613,58 @@ Bytes with_lit_tails(const Bytes& glb) {
     for (int k = 0; k < 4; ++k) out[8 + size_t(k)] = u8(u32(out.size()) >> (8 * k));
     return out;
 }
+
+// The body for races at dusk and at night: its brake lenses (materials brake_*) lit as tail lamps all the time, still
+// brighter when braking (GT3 Revisited reads a brake material's emissive colour as its own light and adds the brake's).
+// Empty when the body has no brake lenses or is not as expected.
+Bytes with_lit_tails(const Bytes& glb) {
+    return with_glb_json(glb, [](std::string& json) {
+        const std::string from = "{\"name\":\"brake_", to = "{\"emissiveFactor\":[0.6,0.12,0.08],\"name\":\"brake_";
+        size_t n = 0;
+        for (size_t at = json.find(from); at != std::string::npos; at = json.find(from, at + to.size()), ++n) json.replace(at, from.size(), to);
+        return n > 0;
+    });
+}
+
+// A wheel's rim as a mod wheel's glTF rim (the shared engine's MODDING.md "The rim model"; as gt3tool's --gltf export of
+// a rim names its materials for the rim loader): its blended surfaces are see-through spokes ("mat_", not "glass_"), and
+// a rim that draws reflection passes (`shiny`) has its opaque surfaces "chrome_", which the loader gives a shine and
+// reflections of their own.
+Bytes rim_glb(const gt3r::scene::Model& rim, bool shiny) {
+    const Bytes glb = gt3r::export_glb(rim);
+    Bytes named = with_glb_json(glb, [&](std::string& json) {
+        bool changed = false;
+        for (size_t at = json.find("\"name\":\"glass_"); at != std::string::npos; at = json.find("\"name\":\"glass_", at))
+            json.replace(at, 14, "\"name\":\"mat_"), changed = true;
+        if (shiny)
+            for (size_t at = json.find("{\"name\":\"mat_"); at != std::string::npos; at = json.find("{\"name\":\"mat_", at + 1)) {
+                int depth = 0;
+                size_t end = at;
+                for (; end < json.size(); ++end) {
+                    depth += json[end] == '{' ? 1 : json[end] == '}' ? -1 : 0;
+                    if (depth == 0) break;
+                }
+                if (json.substr(at, end - at).find("alphaMode") != std::string::npos) continue;
+                json.replace(at + 9, 4, "chrome_"), changed = true;
+            }
+        return changed;
+    });
+    return named.empty() ? glb : named;
+}
+
+// A mod wheel's label for a car's own rim: up to 32 lower-case letters, digits and "_" (the engine's mod wheel labels),
+// `prefix` and the car's label, shortened with a check sum of the whole when too long.
+std::string rim_label(const std::string& prefix, const std::string& car) {
+    std::string l = prefix + car;
+    if (l.size() <= 32) return l;
+    u32 h = 2166136261u;
+    for (char c : car) h = (h ^ u8(c)) * 16777619u;
+    char tail[8];
+    std::snprintf(tail, sizeof tail, "_%06x", h & 0xFFFFFFu);
+    return l.substr(0, 32 - 7) + tail;
+}
+
+namespace {
 
 std::string tire_text(ByteSpan size) {
     const std::optional<db::TireSize> t = db::TireSize::read(size);
@@ -719,6 +769,50 @@ void add_open_wheel_parts(gt3r::scene::Model& body, ByteSpan carf, ByteSpan pat,
     for (u32 l = 0; l < n; ++l) place(-int(20 + l), link[l]);
 }
 
+// The GT4 car's own rim as a mod wheel of GT3 Revisited's (wheels/<label>.ini, models/<label>.glb; docs/MODDING.md
+// "Adding wheels"), for its car file's [model] wheel: the car file's wheel set, model 0 (the front left wheel; the game
+// mirrors it for the right), its nearest level with its still face (outside slot 2), as GT4 Revisited draws it. GT4's
+// wheel models are in the frame the engine's rims are (units of the rim's radius, the outer face at x = 0 towards -x), so
+// the glTF export is a rim the engine loads as it is. Not for sale: only the car wears it. Empty when there is none.
+std::string port_rim(const Port& p, ByteSpan carf, const std::string& label) {
+    try {
+        const car::CarFile c = car::CarFile::parse(carf);
+        if (!c.wheel || c.wheel >= carf.size()) return {};
+        const ByteSpan set = carf.subspan(c.wheel);
+        mdls::Scene ws;
+        ws.resolve_callbacks = true;
+        ws.outside_sets[mdls::kWheelFaceSlot] = mdls::kWheelFaceSet;
+        gt3r::gtm1::Options o;
+        o.program_alpha_test = true;
+        o.weighted_reflection = true;
+        o.gs_mip_levels = true;
+        o.node = 0;
+        o.run.lod = 0;
+        gt3r::scene::Model rim = mdls::build_model(set, o, ws, "wheel");
+        bool any = false, shiny = false;
+        for (gt3r::scene::Mesh& mesh : rim.meshes) {
+            if (mesh.lod != 0) mesh.indices.clear();
+            for (const gt3r::scene::Primitive& q : mesh.primitives) {
+                any |= mesh.lod == 0 && q.index_count >= 3;
+                shiny |= (q.flags & gt3r::scene::kEnvironmentMap) || q.env_kind != 0;
+            }
+        }
+        if (!any) return {};
+        const std::string wl = rim_label("g4_", label);
+        gt3r::host_make_dir(p.out + "/wheels");
+        if (!gt3r::write_host_file(p.out + "/models/" + wl + ".glb", rim_glb(rim, shiny))) return {};
+        IniDocument w;
+        w.set("wheel", "label", wl);
+        w.set("wheel", "model", "models/" + wl + ".glb");
+        w.set("wheel", "for_sale", "no");
+        if (!w.save(p.out + "/wheels/" + wl + ".ini")) return {};
+        return wl;
+    } catch (const std::exception& e) {
+        std::printf("  %s: its own wheels not converted (%s); the donor's are kept\n", label.c_str(), e.what());
+        return {};
+    }
+}
+
 bool port_car(Port& p, const std::string& file) {
     auto fail = [&](const std::string& m) {
         std::printf("  %s: %s\n", file.c_str(), m.c_str());
@@ -803,7 +897,7 @@ bool port_car(Port& p, const std::string& file) {
         if (!v.empty()) out.set(s, k, v);
     };
     float body_width = 0;
-    std::string model_file, night_file, lamp_model;
+    std::string model_file, night_file, lamp_model, rim;
     if (!model_name.empty()) {
         const std::optional<Bytes> carf = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name);
         const Bytes pat = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name + ".pat").value_or(Bytes());
@@ -952,6 +1046,7 @@ bool port_car(Port& p, const std::string& file) {
                     if (ok && any) lamp_model = own;
                     else std::printf("  %s: the donor's lamp glows are kept\n", label.c_str());
                 }
+                rim = port_rim(p, *carf, label);
             } catch (const std::exception& e) {
                 std::printf("  %s: body not converted (%s); the donor's body is used\n", label.c_str(), e.what());
             }
@@ -1056,6 +1151,7 @@ bool port_car(Port& p, const std::string& file) {
 
     if (!model_file.empty()) out.set("model", "file", model_file);
     if (!night_file.empty()) out.set("model", "eve", night_file), out.set("model", "night", night_file);
+    if (!rim.empty()) out.set("model", "wheel", rim); // its own rim (wheels/<rim>.ini)
     // The body's paint textures already carry the GT4 paint (paint 0 is baked in); GT3 Revisited multiplies its paint
     // materials by the chosen colour, so the car's only colour is white, else the donor's colours tint them (white
     // cars came out grey).

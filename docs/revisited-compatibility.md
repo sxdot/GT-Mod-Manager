@@ -122,6 +122,12 @@ with a body of its own:
   Mine's) stay with their donor's maker.
 - **Night.** GT4 Revisited lights a glTF body's brake lenses neither when braking nor at night. For races at dusk and
   at night (`[model] eve`, `night`) the car gets a second body, `<label>_night.glb`, with its brake lenses lit red.
+- **Wheels.** The car's own rims from the disc (races' `wheel/<model>`, the menus' `menu/wheel/<model>`) become a mod
+  wheel, `wheels/g3_<label>.ini` (the engine's format, GT4 Revisited's WHEEL_PACKS.md), exported as `gt3tool model
+  --gltf` exports a rim: shiny surfaces `chrome_`, see-through spokes `mat_`. The car's file names it (`[model] wheel`),
+  but GT4 Revisited does not fit a mod car with it yet (its checker says so and keeps the donor's wheels), so the rim is
+  also on sale at the wheel shop under the car's maker, for the player to fit, as GT4 Revisited's Car database's
+  "Export wheels to shop" sells a disc car's. It needs a GT4 Revisited with mod wheels (after 0bc44943).
 - **Pictures.** The dealer picture and thumbnail are drawn by a software renderer (`converter/render.cpp`) from the
   front three-quarters on the car's stock rims, with a soft ground shadow.
 
@@ -144,6 +150,9 @@ limits (the oldest cars' narrow tires on tall rims) become the nearest size with
   the Caterham's cycle wings) and each suspension link's (wishbones, springs; car info +0x48). For the cars with
   suspension links they are placed as the car stands, wheels straight, and become part of the body; they do not steer
   or move with the suspension in GT3 Revisited, which draws a glTF body as one piece.
+- **Wheels.** The car wears its own rim: the car file's wheel set, model 0 at its nearest level with its still face, as GT4
+  Revisited draws it, exported in the engine's rim frame as a mod wheel (`wheels/g4_<label>.ini`, not for sale) that the
+  car's `[model] wheel` names. GT3 Revisited puts its tyre round it, sized from the car's tyres.
 - **Wheel openings.** GT3 Revisited draws its own wheels, so flat shapes in the plane of the tires' outer faces inside
   the wheel go, whole shapes or single triangles below the hub (the Audi TT-R's strip). Cut-out arch panels in that plane
   whose lower edge reads past their clamped picture are held inside it, since GT3 Revisited's smaller mip levels would

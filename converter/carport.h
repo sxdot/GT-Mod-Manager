@@ -6,6 +6,7 @@
 #include "gt4r/base/types.h"
 #include "scene/model.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,6 +36,16 @@ void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake)
 // A car seen from the front three-quarters as the games' dealer pictures show it: w x h, a transparent background with a
 // soft ground shadow (render.cpp). `azimuth_deg`: how far round from straight ahead the camera stands.
 Picture render_car(const gt3r::scene::Model& car, u32 w, u32 h, float azimuth_deg = 35);
+
+// A binary glTF file with its JSON changed by `edit` (which says whether it changed it); empty when not.
+Bytes with_glb_json(const Bytes& glb, const std::function<bool(std::string&)>& edit);
+// A body for dusk and night whose brake lenses (brake_*) also glow as tail lamps; empty when it has none.
+Bytes with_lit_tails(const Bytes& glb);
+// A wheel's rim (the engine's rim frame) as a mod wheel's glTF rim, its materials named for the rim loader; `shiny`: it
+// draws reflection passes (its opaque surfaces become "chrome_").
+Bytes rim_glb(const gt3r::scene::Model& rim, bool shiny);
+// A mod wheel's label (at most 32 characters) for a car's own rim: `prefix` and the car's label.
+std::string rim_label(const std::string& prefix, const std::string& car);
 
 // The modes (gt3togt4.cpp).
 int list_gt3_cars(const std::string& gt3_disc);
