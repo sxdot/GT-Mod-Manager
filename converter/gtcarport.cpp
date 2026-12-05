@@ -233,18 +233,30 @@ void mark_reflective(gt3r::scene::Model& m) {
                 for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3) shone.insert(key(mesh, i));
     for (gt3r::scene::Mesh& mesh : m.meshes)
         for (gt3r::scene::Primitive& p : mesh.primitives) {
-            if ((p.flags & gt3r::scene::kEnvironmentMap) || p.env_kind != 0 || (p.flags & (gt3r::scene::kAlphaBlend | gt3r::scene::kAdditive))) continue;
+            if ((p.flags & gt3r::scene::kEnvironmentMap) || p.env_kind != 0) continue;
             u32 hit = 0, all = 0;
             for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3, ++all) hit += shone.count(key(mesh, i)) ? 1 : 0;
-            if (all && hit * 2 >= all) p.flags |= gt3r::scene::kTintable;
+            const bool reflected = all && hit * 2 >= all;
+            if (p.flags & (gt3r::scene::kAlphaBlend | gt3r::scene::kAdditive)) {
+                // Windows get a reflection pass; blended stickers, lamp lenses, wiper blades and glare streaks do not.
+                // Those export as plain see-through surfaces ("mat"), since GT3 Revisited's glass would lay its own
+                // reflection over them (a film over the windscreen's banner and wipers).
+                const auto& em = p.material.emission;
+                const auto& le = p.material.lamp_emission;
+                const bool lamp = std::max({em[0], em[1], em[2]}) > 0.5f || std::max({le[0], le[1], le[2]}) > 0;
+                if (!reflected && !lamp) p.material.valid = false;
+                continue;
+            }
+            if (reflected) p.flags |= gt3r::scene::kTintable;
         }
 }
 
 // GT4's paint is its texture plus an additive reflection pass weighted by the texel's alpha (its reflectivity,
 // docs/formats/car_model.md); the base textures alone are about half as bright as the car looks (a gold Altezza came out
-// olive, white cars grey). GT3 Revisited's own paint reflection is weaker, so the pass's average light is baked into
-// copies of the paint textures (copies: trim sharing a texture keeps it as it is).
-constexpr int kBakedReflection = 72; // the light the pass adds at full reflectivity, 0..255
+// olive, white cars grey). GT3 Revisited's own paint reflection is weaker, so the pass's light is baked into copies of
+// the paint textures (copies: trim sharing a texture keeps it as it is). It scales each colour rather than adding white,
+// so saturated paints keep their colour (an added grey washed the Supra's blue out to lavender).
+constexpr int kBakedReflection = 128; // the gain at full reflectivity, in 256ths over 1 (128: x1.5)
 void bake_reflection(gt3r::scene::Model& m) {
     std::map<int, int> copies;
     for (gt3r::scene::Mesh& mesh : m.meshes)
@@ -255,9 +267,9 @@ void bake_reflection(gt3r::scene::Model& m) {
                 gt3r::scene::Texture t = m.textures[size_t(p.texture)];
                 std::vector<u32> px(t.rgba.begin(), t.rgba.end());
                 for (u32& c : px) {
-                    const u32 a = c >> 24, add = kBakedReflection * a / 255;
+                    const u32 a = c >> 24, gain = 256 + kBakedReflection * a / 255;
                     u32 out = c & 0xFF000000u;
-                    for (int k = 0; k < 3; ++k) out |= std::min<u32>(255, ((c >> (8 * k)) & 0xFF) + add) << (8 * k);
+                    for (int k = 0; k < 3; ++k) out |= std::min<u32>(255, ((c >> (8 * k)) & 0xFF) * gain / 256) << (8 * k);
                     c = out;
                 }
                 t.rgba = std::move(px);

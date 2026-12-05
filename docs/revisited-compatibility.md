@@ -57,8 +57,11 @@ over to the next pack:
   pass over export as `paint_*` materials, which GT3 Revisited lights and reflects as paint. Blended surfaces export as
   `glass_*`. Without this, cars turn black in dark areas.
 - **Paint brightness.** GT4 draws paint as a dark base texture plus an additive reflection pass weighted by texel alpha.
-  The converter bakes that light into copies of the paint textures (`kBakedReflection`). Each car gets one paint,
-  `Original = #FFFFFF`, because GT3 Revisited multiplies paint materials by the chosen colour. Without both steps,
-  white cars came out grey and gold ones olive.
+  The converter bakes that light into copies of the paint textures by scaling each colour (`kBakedReflection`, up to
+  x1.5). Adding white instead washed saturated paints out. Each car gets one paint, `Original = #FFFFFF`, because
+  GT3 Revisited multiplies paint materials by the chosen colour.
+- **Glass and stickers.** Only blended surfaces that GT4 draws a reflection pass over (real windows) export as `glass_*`.
+  Other blended surfaces (window stickers, lamp lenses, wiper blades, glare streaks) export as plain see-through
+  `mat_*`. Otherwise GT3 Revisited lays its glass reflection over them, which looks like a film over the windscreen.
 - **Reinstalling.** If GT3 Revisited's own mod screen removed a converted pack, every folder of the installed version
   is gone. The installer then drops the stale record, so the app can install the pack again.
