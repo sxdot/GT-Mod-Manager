@@ -114,11 +114,14 @@ with a body of its own:
   paint; triangles that sample them become tintable `paint_*` materials over the computed white paint, and the
   `[paints]` list carries each colour's name (carcolor) and RGB. Triangles that only touch paint texels keep the first
   paint's picture with those texels dark, as window seals are. A car with one paint keeps its baked colour.
-- **Dealers.** Every chosen car is on sale, GT3's prize-only and hidden cars too. A car names GT4's own maker where GT4 has
+- **Dealers.** Every chosen car is on sale, GT3's prize-only and hidden cars too. A car GT3 gives no price costs what
+  the same maker's car nearest its year costs, else 100 Cr. A car names GT4's own maker where GT4 has
   it, matched by name. A maker GT4 lacks gets a maker file (`makers/<key>.ini`) with its country, so it has a dealer of
   its own on that country's page: McLaren and Williams (UK), Porsche (Germany), Lamborghini (Italy). GT3 files its
   hidden cars under the maker "-"; they get theirs by label. Cars of GT4's tuners (Nismo, Mugen, Spoon, TRD, Tom's,
   Mine's) stay with their donor's maker.
+- **Night.** GT4 Revisited lights a glTF body's brake lenses neither when braking nor at night. For races at dusk and
+  at night (`[model] eve`, `night`) the car gets a second body, `<label>_night.glb`, with its brake lenses lit red.
 - **Pictures.** The dealer picture and thumbnail are drawn by a software renderer (`converter/render.cpp`) from the
   front three-quarters on the car's stock rims, with a soft ground shadow.
 
@@ -128,6 +131,23 @@ GT4's makers come out under their own names (Alfa Romeo, Mercedes-Benz, MG) and 
 maker. A maker GT3 lacks gets a dealer on its country's page, or on the nearest one GT3's map has: Volvo goes to
 Germany, SEAT to France, Spyker to Belgium, Hyundai and Proto Motors to Japan. Tire sizes outside GT3 Revisited's
 limits (the oldest cars' narrow tires on tall rims) become the nearest size with the same diameter.
+
+- **Dealers.** Every chosen car is on sale, GT4's prize-only cars too. GT4's concept and prize cars have no price, so
+  each gets one in line with the cars like it that GT4 does sell (the Acura DN-X 90,000 Cr, the Nike One 1,000,000 Cr).
+  Any other car without a price costs what the same maker's car nearest its year costs, else 100 Cr. A GT4 Revisited
+  car pack keeps its own `for_sale`.
+- **Lamps.** A lens is found by building the body again with the brake lamps on and with the lamps on: triangles that
+  take another picture there, or that a glow shape covers, become `brake_*` or `lamp_*` materials. A lens that shares
+  its shape with the bodywork round it (the Amuse S2000's) is cut out into a shape of its own. For races at dusk and at
+  night the car gets a second body, `<label>_night.glb`, whose brake lenses also glow as tail lamps.
+- **Open-wheel cars.** GT4 draws a few cars' moving parts in frames of their own: each wheel's (uprights, brake discs,
+  the Caterham's cycle wings) and each suspension link's (wishbones, springs; car info +0x48). For the cars with
+  suspension links they are placed as the car stands, wheels straight, and become part of the body; they do not steer
+  or move with the suspension in GT3 Revisited, which draws a glTF body as one piece.
+- **Wheel openings.** GT3 Revisited draws its own wheels, so flat shapes in the plane of the tires' outer faces inside
+  the wheel go, whole shapes or single triangles below the hub (the Audi TT-R's strip). Cut-out arch panels in that plane
+  whose lower edge reads past their clamped picture are held inside it, since GT3 Revisited's smaller mip levels would
+  draw that edge as a line across the wheel.
 
 `gtcarport gt4-to-gt3` exports each chosen car as GT4 Revisited's Car database export does (`db::export_car`, with the
 GT4 program's maker names) into a scratch folder, then converts it as a downloaded GT4 Revisited car pack (above).

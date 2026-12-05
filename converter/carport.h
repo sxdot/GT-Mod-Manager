@@ -33,8 +33,8 @@ bool write_png(const std::string& path, const Picture& p);
 void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake);
 
 // A car seen from the front three-quarters as the games' dealer pictures show it: w x h, a transparent background with a
-// soft ground shadow (render.cpp).
-Picture render_car(const gt3r::scene::Model& car, u32 w, u32 h);
+// soft ground shadow (render.cpp). `azimuth_deg`: how far round from straight ahead the camera stands.
+Picture render_car(const gt3r::scene::Model& car, u32 w, u32 h, float azimuth_deg = 35);
 
 // The modes (gt3togt4.cpp).
 int list_gt3_cars(const std::string& gt3_disc);

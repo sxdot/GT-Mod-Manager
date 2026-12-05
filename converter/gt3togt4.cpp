@@ -323,6 +323,17 @@ std::string gt4_maker(Port& p, const std::string& gt3_maker, const std::string& 
     return name;
 }
 
+// A price for a car GT3 sells for none (prizes, hidden cars): the price of the car of the same maker nearest its year that
+// has one, else 100 Cr. Every car the player brings across is on sale.
+u32 price_for(const data::CarDatabase& db, const data::Car& c) {
+    if (c.price) return c.price;
+    u32 best = 0;
+    int nearest = 1 << 30;
+    for (const data::Car& o : db.cars())
+        if (o.price && o.maker == c.maker && std::abs(int(o.year) - int(c.year)) < nearest) nearest = std::abs(int(o.year) - int(c.year)), best = o.price;
+    return best ? best : 100;
+}
+
 bool port_car(Port& p, const data::Car& c) {
     const data::CarDatabase& db = p.gt3->db;
     auto fail = [&](const std::string& m) {
@@ -381,7 +392,7 @@ bool port_car(Port& p, const data::Car& c) {
 
     // ---- the body ----
     IniDocument out;
-    std::string model_file, picture, thumb;
+    std::string model_file, night_file, picture, thumb;
     const std::optional<Bytes> file = p.gt3->read("menu/cars/" + model);
     const std::vector<u32>* paint_ids = p.gt3->colors.ids(model);
     std::vector<std::pair<std::string, u32>> paints;
@@ -433,6 +444,40 @@ bool port_car(Port& p, const data::Car& c) {
                 for (gt3r::scene::Mesh& mesh : body.meshes)
                     for (gt3r::scene::Vertex& v : mesh.vertices) v.pos[1] += ride;
             model_file = "models/" + label + ".glb";
+            // At night and dusk the tail lamps are on: a second body whose brake-lamp lenses are lit all the time (GT4
+            // Revisited lights `lamp_` materials, and draws a body of a mod's own the same braking or not).
+            {
+                gt3r::scene::Model lit_tails = body;
+                bool any = false;
+                // A lit lens's picture with its pale reds made deep (the light it gives is white: GT3 Revisited's brake
+                // light is red), the ambers as they are; a copy per picture, added once.
+                std::map<int, int> red_copy;
+                auto reddened = [&](int t) {
+                    if (t < 0 || size_t(t) >= lit_tails.textures.size()) return t;
+                    auto [it, fresh] = red_copy.try_emplace(t, int(lit_tails.textures.size()));
+                    if (fresh) {
+                        gt3r::scene::Texture copy = lit_tails.textures[size_t(t)];
+                        copy.name += "_lit";
+                        for (size_t i = 0; i < copy.rgba.size(); ++i) {
+                            const u32 c = copy.rgba[i];
+                            const int r = int(c & 255), g = int(c >> 8 & 255), b = int(c >> 16 & 255);
+                            if (r > 40 && r * 10 > g * 12 && b * 10 >= g * 9) // (pink and red, not amber or white)
+                                copy.rgba[i] = (c & 0xFF0000FFu) | u32(g * 2 / 5) << 8 | u32(b * 2 / 5) << 16;
+                        }
+                        lit_tails.textures.push_back(std::move(copy));
+                    }
+                    return it->second;
+                };
+                for (gt3r::scene::Mesh& mesh : lit_tails.meshes)
+                    for (gt3r::scene::Primitive& prim : mesh.primitives)
+                        if (std::max({prim.material.lamp_emission[0], prim.material.lamp_emission[1], prim.material.lamp_emission[2]}) > 0) {
+                            for (int k = 0; k < 3; ++k) prim.material.emission[k] = 0.6f, prim.material.lamp_emission[k] = 0;
+                            prim.texture = reddened(prim.texture);
+                            any = true;
+                        }
+                if (any && gt3r::write_host_file(p.out + "/models/" + label + "_night.glb", gt3r::export_glb(lit_tails)))
+                    night_file = "models/" + label + "_night.glb";
+            }
             if (!gt3r::write_host_file(p.out + "/" + model_file, gt3r::export_glb(body)))
                 return fail("could not write " + model_file);
 
@@ -450,7 +495,7 @@ bool port_car(Port& p, const data::Car& c) {
     out.set("car", "name", name.empty() ? c.label : name);
     if (const std::string m = gt4_maker(p, maker, c.label); !m.empty()) out.set("car", "maker", m);
     if (c.year) out.set("car", "year", std::to_string(c.year));
-    if (c.price) out.set("car", "price", std::to_string(c.price));
+    out.set("car", "price", std::to_string(price_for(db, c)));
     const u8 category = c.bytes.size() > 0xF1 ? c.bytes[0xF1] : 0; // 0 production, 1 race, 2 rally
     out.set("car", "category", category ? "racing" : "normal");
     out.set("car", "donor", donor->label);
@@ -500,6 +545,7 @@ bool port_car(Port& p, const data::Car& c) {
     if (!thumb.empty()) out.set("dealer", "thumb", thumb);
     if (!model_file.empty()) {
         out.set("model", "file", model_file);
+        if (!night_file.empty()) out.set("model", "eve", night_file), out.set("model", "night", night_file);
         // The paint surfaces are white: GT3's colours, in its order (without them the car keeps its first colour).
         bool tinted = paints.size() >= 2;
         for (const auto& [n, rgb] : paints) {

@@ -35,14 +35,14 @@ struct Texel {
 
 } // namespace
 
-Picture render_car(const gt3r::scene::Model& car, u32 out_w, u32 out_h) {
+Picture render_car(const gt3r::scene::Model& car, u32 out_w, u32 out_h, float azimuth_deg) {
     using namespace gt3r::scene;
     constexpr u32 kSs = 3;
     const u32 W = out_w * kSs, H = out_h * kSs;
 
     // The camera: from the car's front left, 35 degrees round from straight ahead and 14 degrees above. The cars' front is
     // at -z in their own frame.
-    const float az = 35.0f * 3.14159265f / 180.0f, el = 14.0f * 3.14159265f / 180.0f;
+    const float az = azimuth_deg * 3.14159265f / 180.0f, el = 14.0f * 3.14159265f / 180.0f;
     const V3 back = norm({-std::sin(az) * std::cos(el), std::sin(el), -std::cos(az) * std::cos(el)}); // toward the camera
     const V3 right = norm(cross({0, 1, 0}, back)), up = cross(back, right);
 
