@@ -6,12 +6,13 @@ import (
 )
 
 type PublicMod struct {
-	Name        string          `json:"name"`
-	Game        string          `json:"game"`
-	Category    string          `json:"category"`
-	Username    string          `json:"username"`
-	Description string          `json:"description"`
-	Versions    []PublicVersion `json:"versions"`
+	Name          string          `json:"name"`
+	Game          string          `json:"game"`
+	Category      string          `json:"category"`
+	CategoryLabel string          `json:"category_label"`
+	Username      string          `json:"username"`
+	Description   string          `json:"description"`
+	Versions      []PublicVersion `json:"versions"`
 }
 
 type PublicVersion struct {
@@ -29,16 +30,17 @@ type PublicVersion struct {
 func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMod, error) {
 	var mod PublicMod
 	rows, err := db.QueryContext(ctx, `
-		SELECT m.name, m.game, m.category, u.username, m.description,
+		SELECT m.name, m.game, m.category, COALESCE(c.label,m.category), u.username, m.description,
 		       v.id, v.version, v.changelog, v.size_bytes, v.sha256,
 		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL,
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
 		FROM mods m
+ LEFT JOIN mod_categories c ON c.slug=m.category
 		JOIN users u ON u.id = m.user_id
 		JOIN mod_versions v ON v.mod_id = m.id
 		LEFT JOIN version_presentation p ON p.version_id = v.id
 		LEFT JOIN version_pcsx2 x ON x.version_id = v.id
-		WHERE m.game = ? AND m.slug = ? AND m.status = 'approved' AND v.status = 'approved'
+		WHERE m.game = ? AND m.slug = ? AND m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1) AND v.status = 'approved'
 		ORDER BY v.id DESC
 	`, game, slug)
 	if err != nil {
@@ -47,7 +49,7 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	defer rows.Close()
 	for rows.Next() {
 		var v PublicVersion
-		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.Username, &mod.Description,
+		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.CategoryLabel, &mod.Username, &mod.Description,
 			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot, &v.PCSX2, &v.IncludesDumps); err != nil {
 			return mod, err
 		}

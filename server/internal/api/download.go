@@ -45,7 +45,7 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	if pending {
 		query += " AND v.status = 'pending'"
 	} else {
-		query += " AND v.status = 'approved' AND m.status = 'approved'"
+		query += " AND v.status = 'approved' AND m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)"
 	}
 	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &filename, &size)
 	if errors.Is(err, sql.ErrNoRows) {

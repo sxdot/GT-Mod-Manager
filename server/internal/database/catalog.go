@@ -11,6 +11,7 @@ type CatalogVersion struct {
 	Name          string `json:"name"`
 	Game          string `json:"game"`
 	Category      string `json:"category"`
+	CategoryLabel string `json:"category_label"`
 	Description   string `json:"description"`
 	Size          int64  `json:"size_bytes"`
 	SHA256        string `json:"sha256"`
@@ -21,11 +22,12 @@ type CatalogVersion struct {
 
 func Catalog(ctx context.Context, db *sql.DB, game, category, search string, before int64) ([]CatalogVersion, int64, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT v.id, m.slug, m.name, m.game, m.category, m.description, v.version, v.size_bytes, v.sha256,
+		SELECT v.id, m.slug, m.name, m.game, m.category, COALESCE(c.label,m.category), m.description, v.version, v.size_bytes, v.sha256,
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
+ LEFT JOIN mod_categories c ON c.slug=m.category
 		LEFT JOIN version_pcsx2 x ON x.version_id = v.id
-		WHERE m.status = 'approved' AND v.status = 'approved'
+		WHERE m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1) AND v.status = 'approved'
 		  AND (? = 0 OR v.id < ?)
 		  AND NOT EXISTS (
 		      SELECT 1 FROM mod_versions newer
@@ -43,7 +45,7 @@ func Catalog(ctx context.Context, db *sql.DB, game, category, search string, bef
 	mods := make([]CatalogVersion, 0)
 	for rows.Next() {
 		var v CatalogVersion
-		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps); err != nil {
+		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps); err != nil {
 			return nil, 0, err
 		}
 		mods = append(mods, v)

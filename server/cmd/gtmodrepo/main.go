@@ -113,7 +113,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
@@ -155,6 +155,7 @@ func main() {
 	go recorder.Run(context.Background())
 	analyticsAPI := &api.AnalyticsAPI{Auth: authAPI}
 	analyticsAPI.RegisterRoutes(mux)
+	(&api.CMSAPI{Auth: authAPI}).RegisterRoutes(mux)
 	races := &api.RaceAPI{Auth: authAPI}
 	races.RegisterRoutes(mux)
 

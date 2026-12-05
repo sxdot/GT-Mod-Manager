@@ -19,6 +19,7 @@ import (
 var assets embed.FS
 
 type homePage struct {
+	Categories    []database.Category
 	Catalog       []database.CatalogVersion
 	CatalogError  bool
 	CatalogNext   int64
@@ -84,7 +85,12 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		if err != nil {
 			log.Printf("Load home catalog: %v", err)
 		}
-		page := homePage{Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
+		categories, err := database.Categories(r.Context(), db)
+		if err != nil {
+			http.Error(w, "Unable to load categories", http.StatusInternalServerError)
+			return
+		}
+		page := homePage{Categories: categories, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
 			StylesVersion: stylesVersion, ScriptVersion: scriptVersion}
 		if err := templates.ExecuteTemplate(w, "index.html", page); err != nil {
 			log.Printf("Render home page: %v", err)

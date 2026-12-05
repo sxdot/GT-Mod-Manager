@@ -70,7 +70,7 @@ CREATE TABLE mod_versions (
 	status TEXT NOT NULL DEFAULT 'pending',
 	UNIQUE(mod_id, version)
 );
-`
+` + database.CMSSchema
 
 func makeUploadZIP(t *testing.T, name string) []byte {
 	t.Helper()

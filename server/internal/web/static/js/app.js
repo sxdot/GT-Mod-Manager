@@ -19,6 +19,7 @@ async function refreshAccount() {
             uploadButton.hidden = true;
             moderationButton.hidden = true;
             document.getElementById("analytics-link").hidden = true;
+            document.getElementById("cms-link").hidden = true;
             submissionsButton.hidden = true;
             submissionsDialog.close();
             submissionsRequest?.abort();
@@ -37,6 +38,7 @@ async function refreshAccount() {
         logoutButton.hidden = false;
         moderationButton.hidden = user.role !== "admin";
         document.getElementById("analytics-link").hidden = user.role !== "admin";
+        document.getElementById("cms-link").hidden = user.role !== "admin";
         submissionsButton.hidden = false;
         await refreshUploadAvailability(user.role);
     } catch {
@@ -653,7 +655,7 @@ async function refreshCatalog(append = false) {
             const details = appendText(title, "a", version.name);
             details.href = "/mods/" + encodeURIComponent(version.game) + "/" + encodeURIComponent(version.slug);
             title.append(" " + version.version);
-            appendText(card, "p", gameName(version.game) + " · " + version.category + (version.pcsx2 ? " · PCSX2 texture pack" : ""));
+            appendText(card, "p", gameName(version.game) + " · " + (version.category_label || version.category) + (version.pcsx2 ? " · PCSX2 texture pack" : ""));
             if (version.description) appendText(card, "p", version.description);
             const download = appendText(card, "a", "Download ZIP");
             download.href = "/api/v1/versions/" + version.id + "/download";

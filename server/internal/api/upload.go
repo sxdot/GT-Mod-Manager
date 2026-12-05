@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"gtmodmanager/server/internal/database"
 	"io"
 	"log"
 	"net/http"
@@ -172,12 +173,16 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Unsupported game")
 			return
 		}
-		switch category {
-		case "textures", "liveries", "cars", "tracks", "audio", "gameplay", "utilities":
-		default:
+		valid, categoryErr := database.ValidCategory(r.Context(), a.Auth.DB, category)
+		if categoryErr != nil {
+			fail(w, 500, "Could not load categories")
+			return
+		}
+		if !valid {
 			fail(w, 400, "Invalid category")
 			return
 		}
+
 		var existing bool
 		err = a.Auth.DB.QueryRowContext(r.Context(),
 			"SELECT EXISTS(SELECT 1 FROM mods WHERE game = ? AND slug = ?)",

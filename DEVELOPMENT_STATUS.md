@@ -1,5 +1,22 @@
 # Development status
 
+## December 5, 2026: Admin catalog CMS
+
+Added `/admin/catalog` and an admin-only Catalog editor navigation link. Administrators can search
+all mods, edit titles/descriptions/categories, edit version labels/changelogs/licenses, hide or
+restore public listings/downloads, and manage category labels/order/availability. Stable mod
+slugs, game keys, upload files, checksums and moderation states are preserved. Category choices
+and display labels are database-driven in public pages, catalog JSON and new uploads.
+
+Edits are transactional, validated, protected by admin sessions and same-origin checks, and reject
+stale revisions. Before/after history records the administrator and UTC time. Unsaved mod and
+category draft protection is included. New additive tables are documented in docs/catalog-editor.md.
+
+Verified: fresh server tests, vet and build; real Chromium workflows against an isolated database
+for editing/saving, category creation/rename, hide/restore, public metadata and history; desktop
+and phone widths. Production SQLite backup integrity and a repeated migration on its copy were
+verified before deployment. No production mod metadata was edited during validation.
+
 ## December 5, 2026: GT3 Revisited Web analytics
 
 Game document visits now go through the existing Go analytics middleware. Caddy routes only

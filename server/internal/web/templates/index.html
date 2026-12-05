@@ -32,6 +32,7 @@
         </button>
         <button id="submissions-button" hidden>My submissions</button>
         <button id="moderation-button" hidden>Moderation</button>
+        <a id="cms-link" href="/admin/catalog" hidden>Catalog editor</a>
         <a id="analytics-link" href="/admin/analytics" hidden>Analytics</a>
         <button id="upload-button" hidden>Upload mod</button>
         <button id="logout-button" hidden>Sign out</button>
@@ -59,13 +60,9 @@
         <div class="section-label">CATEGORIES</div>
 
         <button class="category selected" data-category="">All modifications</button>
-        <button class="category" data-category="textures">Textures</button>
-        <button class="category" data-category="liveries">Liveries</button>
-        <button class="category" data-category="cars">Cars</button>
-        <button class="category" data-category="tracks">Tracks</button>
-        <button class="category" data-category="audio">Audio</button>
-        <button class="category" data-category="gameplay">Gameplay</button>
-        <button class="category" data-category="utilities">Utilities</button>
+        {{range .Categories}}{{if or .Active .ModCount}}
+        <button class="category" data-category="{{.Slug}}">{{.Label}}</button>
+        {{end}}{{end}}
     </aside>
 
     <main>
@@ -114,7 +111,7 @@
                 {{range .Catalog}}
                 <article class="submission-card">
                     <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
-                    <p>{{gameName .Game}} &middot; {{.Category}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
+                    <p>{{gameName .Game}} &middot; {{.CategoryLabel}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
                     {{if .Description}}<p>{{.Description}}</p>{{end}}
                     <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
                 </article>
@@ -239,15 +236,7 @@
                     </select>
                 </label>
                 <label>Category
-                    <select name="category" required>
-                        <option value="textures">Textures</option>
-                        <option value="liveries">Liveries</option>
-                        <option value="cars">Cars</option>
-                        <option value="tracks">Tracks</option>
-                        <option value="audio">Audio</option>
-                        <option value="gameplay">Gameplay</option>
-                        <option value="utilities">Utilities</option>
-                    </select>
+                    <select name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}">{{.Label}}</option>{{end}}{{end}}</select>
                 </label>
             </div>
             <label for="mod-description">Description</label>

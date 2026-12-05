@@ -66,7 +66,7 @@ func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending
 	if pending {
 		query += " AND v.status = 'pending'"
 	} else {
-		query += " AND v.status = 'approved' AND m.status = 'approved'"
+		query += " AND v.status = 'approved' AND m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)"
 	}
 	var key string
 	var size int64
