@@ -273,6 +273,34 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 			}
 		}
 	}
+	// A folder of the new release already in the mods directory that no mod of the app owns (the same pack put there by
+	// hand, or by another tool) is replaced: it leaves with this transaction.
+	var adopted []string
+	if opts.Command == "install" {
+		owned := make(map[string]bool)
+		for key, other := range db.Mods {
+			if key == opts.Key {
+				continue
+			}
+			for _, dir := range other.Current.Folders {
+				owned[strings.ToLower(dir.ID)] = true
+			}
+		}
+		for _, dir := range next.Folders {
+			id := strings.ToLower(dir.ID)
+			if managed[id] || owned[id] {
+				continue
+			}
+			name, err := m.existing(dir.ID)
+			if err != nil {
+				return nil, err
+			}
+			if name != "" {
+				adopted = append(adopted, name)
+				managed[id] = true
+			}
+		}
+	}
 	conflicts, err := m.conflicts(incoming, next.Folders, managed)
 	if err != nil {
 		return nil, err
@@ -290,6 +318,9 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	j := journal{ID: txn}
 	for _, dir := range current.Current.Folders {
 		j.Moves = append(j.Moves, relocation{From: filepath.Join(m.mods, dir.ID), To: filepath.Join(outgoing, dir.ID)})
+	}
+	for _, name := range adopted {
+		j.Moves = append(j.Moves, relocation{From: filepath.Join(m.mods, name), To: filepath.Join(outgoing, name)})
 	}
 	for _, dir := range next.Folders {
 		j.Moves = append(j.Moves, relocation{From: filepath.Join(incoming, dir.ID), To: filepath.Join(m.mods, dir.ID)})
@@ -337,6 +368,25 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 		keepWork = false
 	}
 	return conflicts, nil
+}
+
+// existing returns the name of the mods directory's entry that is id (letter case aside), or "" when there is none.
+func (m Manager) existing(id string) (string, error) {
+	dir, err := m.root.Open(m.mods)
+	if err != nil {
+		return "", err
+	}
+	entries, err := dir.ReadDir(-1)
+	dir.Close()
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if strings.EqualFold(entry.Name(), id) {
+			return entry.Name(), nil
+		}
+	}
+	return "", nil
 }
 
 // removedElsewhere reports a release none of whose folders is left in the mods directory.

@@ -140,9 +140,19 @@ func TestInstallLifecycle(t *testing.T) {
 
 	opts.Command, opts.Version = "install", "3"
 	opts.Archive, opts.SHA256 = testZIP(t, map[string]string{"manual/mod.ini": "collision"})
-	if _, err := Run(ctx, opts); err == nil || !strings.Contains(err.Error(), "already in use") {
-		t.Fatalf("case-insensitive unmanaged folder collision was not protected: %v", err)
+	// A folder of the pack already there, put in by hand (letter case aside), is replaced.
+	if result, err := Run(ctx, opts); err != nil || len(result.Installed) != 1 {
+		t.Fatalf("installing over an unmanaged copy failed: %+v, %v", result, err)
 	}
+	wantFile("manual/mod.ini", "collision")
+	wantMissing("manual/textures")
+	wantMissing("Manual")
+	opts.Command = "uninstall"
+	if _, err := Run(ctx, opts); err != nil {
+		t.Fatalf("uninstalling the replacement failed: %v", err)
+	}
+	wantMissing("manual")
+	opts.Command, opts.Version = "install", "4"
 	opts.Archive, opts.SHA256 = testZIP(t, map[string]string{"../mod.ini": "unsafe"})
 	if _, err := Run(ctx, opts); err == nil {
 		t.Fatal("unsafe archive was installed")
