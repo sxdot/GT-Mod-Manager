@@ -93,7 +93,7 @@ Select none. Cars installed before start ticked. **Install** runs the installer 
 folder with the new choice; ticking nothing and choosing **Remove all** uninstalls it. `car-conversion-log.txt` in the
 folder lists each car and its donor. The converted cars hold the player's disc data and are only for their own use.
 
-Converting all 234 GT3 cars takes about a minute.
+Converting all 234 GT3 cars takes about a minute; all 722 GT4 cars take about two and a half minutes and 1.9 GB.
 
 ### GT3 cars in GT4 Revisited (`converter/gt3togt4.cpp`)
 
