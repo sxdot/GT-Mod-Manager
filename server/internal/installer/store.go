@@ -51,10 +51,9 @@ type journal struct {
 }
 
 type Manager struct {
-	parent string
-	mods   string
-	state  string
-	root   *os.Root
+	fs    FileSystem
+	mods  string
+	state string
 }
 
 type Options struct {
@@ -62,6 +61,11 @@ type Options struct {
 	AllowOverlaps                                   bool
 	Converter, DiscImage, TextureDumps              string
 	CarPort                                         string
+	// FS, when set, is the folder that holds the mods folder and ModsDir is the mods folder's name in it (Android:
+	// the game's documents provider). Otherwise ModsDir is a real path.
+	FS FileSystem
+	// TempDir holds the downloaded ZIP's verified copy when FS has no real path ("": the system's).
+	TempDir string
 }
 
 type Result struct {
@@ -80,47 +84,59 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		(!versionPattern.MatchString(opts.Version) || !checksumPattern.MatchString(opts.SHA256) || opts.Archive == "") {
 		return result, fmt.Errorf("a version, ZIP path and SHA-256 are required")
 	}
-	absolute, err := filepath.Abs(opts.ModsDir)
-	if err != nil || opts.ModsDir == "" {
+	var m Manager
+	if opts.FS != nil {
+		if opts.ModsDir == "" || opts.ModsDir != filepath.Base(opts.ModsDir) || opts.ModsDir == "." || opts.ModsDir == ".." {
+			return result, fmt.Errorf("choose an existing mods directory")
+		}
+		m.fs, m.mods = opts.FS, opts.ModsDir
+	} else {
+		absolute, err := filepath.Abs(opts.ModsDir)
+		if err != nil || opts.ModsDir == "" {
+			return result, fmt.Errorf("choose an existing mods directory")
+		}
+		real, err := filepath.EvalSymlinks(absolute)
+		if err != nil {
+			return result, err
+		}
+		info, err := os.Stat(real)
+		if err != nil || !info.IsDir() || filepath.Dir(real) == real {
+			return result, fmt.Errorf("choose an existing mods directory")
+		}
+		local, err := openLocalFS(filepath.Dir(real))
+		if err != nil {
+			return result, err
+		}
+		defer local.Close()
+		m.fs, m.mods = local, filepath.Base(real)
+	}
+	if info, err := m.fs.Lstat(m.mods); err != nil || !info.IsDir() {
 		return result, fmt.Errorf("choose an existing mods directory")
 	}
-	real, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return result, err
-	}
-	info, err := os.Stat(real)
-	if err != nil || !info.IsDir() || filepath.Dir(real) == real {
-		return result, fmt.Errorf("choose an existing mods directory")
-	}
-	hash := sha256.Sum256([]byte(filepath.Base(real)))
-	m := Manager{parent: filepath.Dir(real), mods: filepath.Base(real), state: fmt.Sprintf(".gtmodmanager-%x", hash[:6])}
-	if strings.HasPrefix(m.mods, ".gtmodmanager-") {
+	hash := sha256.Sum256([]byte(m.mods))
+	m.state = fmt.Sprintf(statePrefix+"%x", hash[:6])
+	if strings.HasPrefix(m.mods, statePrefix) {
 		return result, fmt.Errorf("the mod manager state directory cannot hold game mods")
 	}
-	root, err := os.OpenRoot(m.parent)
-	if err != nil {
-		return result, err
-	}
-	m.root = root
-	defer root.Close()
+	root := m.fs
 
 	if opts.Command == "list" {
 		if _, err := root.Lstat(m.state); errors.Is(err, fs.ErrNotExist) {
 			return Result{Installed: []Installation{}}, nil
 		}
 	}
-	if err := root.Mkdir(m.state, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := root.Mkdir(m.state); err != nil && !errors.Is(err, fs.ErrExist) {
 		return result, err
 	}
 	if opts.Command != "list" {
-		if err := syncDirectory(m.parent); err != nil {
+		if err := root.SyncDir("."); err != nil {
 			return result, err
 		}
 	}
 	if info, err := root.Lstat(m.state); err != nil || !info.IsDir() {
 		return result, fmt.Errorf("invalid mod manager state directory")
 	}
-	lock, err := root.OpenFile(filepath.Join(m.state, "lock"), os.O_RDWR|os.O_CREATE, 0600)
+	lock, err := root.OpenFile(filepath.Join(m.state, "lock"), os.O_RDWR|os.O_CREATE)
 	if err != nil {
 		return result, err
 	}
@@ -202,7 +218,7 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 		// Every folder of the installed version was deleted outside the app (the game's own Mods screen, a file manager):
 		// the record goes, with its rollback copy, and an install proceeds as a new one.
 		if current.Previous != nil && current.Previous.Backup != "" && transactionPattern.MatchString(current.Previous.Backup) {
-			if err := m.root.RemoveAll(filepath.Join(m.state, current.Previous.Backup)); err != nil {
+			if err := m.fs.RemoveAll(filepath.Join(m.state, current.Previous.Backup)); err != nil {
 				return nil, err
 			}
 		}
@@ -235,20 +251,19 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 		}
 	}
 
-	work, err := os.MkdirTemp(filepath.Join(m.parent, m.state), "txn-")
+	workRel, err := mkdirTemp(m.fs, m.state, "txn-")
 	if err != nil {
 		return nil, err
 	}
 	keepWork := false
 	defer func() {
 		if !keepWork {
-			os.RemoveAll(work)
+			m.fs.RemoveAll(workRel)
 		}
 	}()
-	txn := filepath.Base(work)
-	workRel := filepath.Join(m.state, txn)
+	txn := filepath.Base(workRel)
 	outgoing := filepath.Join(workRel, "outgoing")
-	if err := m.root.Mkdir(outgoing, 0700); err != nil {
+	if err := m.fs.Mkdir(outgoing); err != nil {
 		return nil, err
 	}
 
@@ -256,11 +271,8 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	incoming := filepath.Join(workRel, "incoming")
 	switch opts.Command {
 	case "install":
-		next.Folders, err = stageArchive(ctx, opts, work)
+		next.Folders, err = stageArchive(ctx, opts, m.fs, workRel)
 		if err != nil {
-			return nil, err
-		}
-		if err := m.root.Remove(filepath.Join(workRel, "archive.zip")); err != nil {
 			return nil, err
 		}
 	case "rollback":
@@ -312,7 +324,7 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 		return nil, err
 	}
 
-	if err := syncDirectory(work); err != nil {
+	if err := m.fs.SyncDir(workRel); err != nil {
 		return nil, err
 	}
 	j := journal{ID: txn}
@@ -372,12 +384,7 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 
 // existing returns the name of the mods directory's entry that is id (letter case aside), or "" when there is none.
 func (m Manager) existing(id string) (string, error) {
-	dir, err := m.root.Open(m.mods)
-	if err != nil {
-		return "", err
-	}
-	entries, err := dir.ReadDir(-1)
-	dir.Close()
+	entries, err := m.fs.ReadDir(m.mods)
 	if err != nil {
 		return "", err
 	}
@@ -395,7 +402,7 @@ func (m Manager) removedElsewhere(r Release) bool {
 		return false
 	}
 	for _, dir := range r.Folders {
-		if _, err := m.root.Lstat(filepath.Join(m.mods, dir.ID)); !errors.Is(err, fs.ErrNotExist) {
+		if _, err := m.fs.Lstat(filepath.Join(m.mods, dir.ID)); !errors.Is(err, fs.ErrNotExist) {
 			return false
 		}
 	}
@@ -403,11 +410,11 @@ func (m Manager) removedElsewhere(r Release) bool {
 }
 
 func (m Manager) verifyFolder(name, hash string) error {
-	info, err := m.root.Lstat(name)
+	info, err := m.fs.Lstat(name)
 	if err != nil || !info.IsDir() {
 		return fmt.Errorf("managed folder %s is missing or no longer a directory", filepath.Base(name))
 	}
-	actual, err := fingerprint(filepath.Join(m.parent, name))
+	actual, err := fingerprint(m.fs, name)
 	if err != nil || actual != hash {
 		return fmt.Errorf("managed folder %s has changed outside the app", filepath.Base(name))
 	}
@@ -422,17 +429,12 @@ func (m Manager) conflicts(incoming string, folders []folder, managed map[string
 	content := make(map[string]bool)
 	for _, dir := range folders {
 		desired[strings.ToLower(dir.ID)] = true
-		err := scanContent(filepath.Join(m.parent, incoming, dir.ID), func(key string) { content[key] = true })
+		err := scanContent(m.fs, filepath.Join(incoming, dir.ID), func(key string) { content[key] = true })
 		if err != nil {
 			return nil, err
 		}
 	}
-	existing, err := m.root.Open(m.mods)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := existing.ReadDir(-1)
-	existing.Close()
+	entries, err := m.fs.ReadDir(m.mods)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +450,7 @@ func (m Manager) conflicts(incoming string, folders []folder, managed map[string
 		if !entry.IsDir() {
 			continue
 		}
-		err := scanContent(filepath.Join(m.parent, m.mods, id), func(key string) {
+		err := scanContent(m.fs, filepath.Join(m.mods, id), func(key string) {
 			if content[key] && len(matches) < 100 {
 				matches = append(matches, id+": "+key)
 			}
@@ -461,11 +463,8 @@ func (m Manager) conflicts(incoming string, folders []folder, managed map[string
 	return slices.Compact(matches), nil
 }
 
-func scanContent(root string, match func(string)) error {
-	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+func scanContent(fsys FileSystem, root string, match func(string)) error {
+	return walk(fsys, root, func(path string, entry fs.DirEntry) error {
 		if !entry.Type().IsRegular() {
 			return nil
 		}
@@ -510,17 +509,17 @@ func (m Manager) recover(committed string) error {
 			return fmt.Errorf("invalid path in mod operation journal")
 		}
 	}
-	work := filepath.Join(m.parent, m.state, j.ID)
+	work := filepath.Join(m.state, j.ID)
 	if committed == j.ID {
 		if j.Retire != "" {
 			// Retired backups are never used by the committed ledger. A
 			// cleanup failure can leave an old snapshot for manual recovery.
-			os.RemoveAll(filepath.Join(m.parent, m.state, j.Retire))
+			m.fs.RemoveAll(filepath.Join(m.state, j.Retire))
 		}
 	} else {
 		for j.Started > 0 {
 			move := j.Moves[j.Started-1]
-			_, sourceErr := m.root.Lstat(move.From)
+			_, sourceErr := m.fs.Lstat(move.From)
 			if errors.Is(sourceErr, fs.ErrNotExist) {
 				if err := m.move(move.To, move.From); err != nil {
 					return err
@@ -533,12 +532,14 @@ func (m Manager) recover(committed string) error {
 				return err
 			}
 		}
-		os.RemoveAll(work)
+		m.fs.RemoveAll(work)
 	}
-	if err := m.root.Remove(filepath.Join(m.state, "pending.json")); err != nil {
-		return err
+	for _, name := range []string{"pending.json", "pending.json.new"} {
+		if err := m.fs.Remove(filepath.Join(m.state, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
-	return syncDirectory(filepath.Join(m.parent, m.state))
+	return m.fs.SyncDir(m.state)
 }
 
 func (m Manager) validMovePath(name string) bool {
@@ -554,21 +555,28 @@ func (m Manager) validMovePath(name string) bool {
 }
 
 func (m Manager) move(from, to string) error {
-	info, err := m.root.Lstat(from)
+	info, err := m.fs.Lstat(from)
 	if err != nil || !info.IsDir() {
 		return fmt.Errorf("source folder %s is unavailable", filepath.Base(from))
 	}
-	if _, err := m.root.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := m.fs.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("destination folder %s is occupied or unavailable", filepath.Base(to))
 	}
-	if err := m.root.Rename(from, to); err != nil {
+	if err := m.fs.Move(from, to); err != nil {
 		return err
 	}
-	return errors.Join(syncDirectory(filepath.Join(m.parent, filepath.Dir(from))), syncDirectory(filepath.Join(m.parent, filepath.Dir(to))))
+	return errors.Join(m.fs.SyncDir(filepath.Dir(from)), m.fs.SyncDir(filepath.Dir(to)))
 }
 
+// A state file is replaced in three steps, as a documents provider never moves a file over another: the new content
+// is written to "<name>.new", the old file removed, and "<name>.new" moved to its name. Until the old file is gone it
+// is the valid one; after that, "<name>.new" (complete before the removal) is.
+
 func (m Manager) readJSON(name string, value any) error {
-	file, err := m.root.Open(filepath.Join(m.state, name))
+	file, err := m.fs.OpenFile(filepath.Join(m.state, name), os.O_RDONLY)
+	if errors.Is(err, fs.ErrNotExist) {
+		file, err = m.fs.OpenFile(filepath.Join(m.state, name+".new"), os.O_RDONLY)
+	}
 	if err != nil {
 		return err
 	}
@@ -577,21 +585,37 @@ func (m Manager) readJSON(name string, value any) error {
 }
 
 func (m Manager) writeJSON(name string, value any) error {
-	file, err := os.CreateTemp(filepath.Join(m.parent, m.state), ".state-")
+	target := filepath.Join(m.state, name)
+	pending := target + ".new"
+	if _, err := m.fs.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		// An earlier replacement stopped after removing the old file: finish it.
+		if err := m.fs.Move(pending, target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if err := m.fs.Remove(pending); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	file, err := m.fs.OpenFile(pending, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
 	err = json.NewEncoder(file).Encode(value)
 	if err == nil {
 		err = file.Sync()
 	}
-	err = errors.Join(err, file.Close())
-	if err != nil {
+	if err = errors.Join(err, file.Close()); err != nil {
+		m.fs.Remove(pending)
 		return err
 	}
-	if err := m.root.Rename(filepath.Join(m.state, filepath.Base(file.Name())), filepath.Join(m.state, name)); err != nil {
+	if err := m.fs.SyncDir(m.state); err != nil {
 		return err
 	}
-	return syncDirectory(filepath.Join(m.parent, m.state))
+	if err := m.fs.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := m.fs.Move(pending, target); err != nil {
+		return err
+	}
+	return m.fs.SyncDir(m.state)
 }

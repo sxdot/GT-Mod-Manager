@@ -42,7 +42,7 @@ func importPCSX2(ctx context.Context, reader *zip.ReadCloser, opts Options, work
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("game disc image is unavailable")
 	}
-	stage, err := os.OpenRoot(work)
+	stage, err := openLocalFS(work)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func importPCSX2(ctx context.Context, reader *zip.ReadCloser, opts Options, work
 		return nil, fmt.Errorf("%s did not produce a Revisited mod", program)
 	}
 	if summary := strings.TrimSpace(string(log.data)); summary != "" {
-		report, err := stage.OpenFile(filepath.Join("incoming", id, "pcsx2-import-log.txt"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		report, err := stage.OpenFile(filepath.Join("incoming", id, "pcsx2-import-log.txt"), os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err != nil {
 			return nil, err
 		}
@@ -107,11 +107,12 @@ func importPCSX2(ctx context.Context, reader *zip.ReadCloser, opts Options, work
 	if err := verifyConvertedTextures(output); err != nil {
 		return nil, err
 	}
-	hash, err := fingerprint(output)
+	rel := filepath.Join("incoming", id)
+	hash, err := fingerprint(stage, rel)
 	if err != nil {
 		return nil, err
 	}
-	if err := syncTree(output); err != nil {
+	if err := syncTree(stage, rel); err != nil {
 		return nil, err
 	}
 	if err := syncDirectory(filepath.Dir(output)); err != nil {
@@ -120,7 +121,7 @@ func importPCSX2(ctx context.Context, reader *zip.ReadCloser, opts Options, work
 	return []folder{{ID: id, Hash: hash}}, syncDirectory(work)
 }
 
-func copyTextureDumps(ctx context.Context, stage *os.Root, source string) error {
+func copyTextureDumps(ctx context.Context, stage *localFS, source string) error {
 	info, err := os.Stat(source)
 	if err != nil || !info.IsDir() {
 		return fmt.Errorf("choose the local PCSX2 dumps folder")
@@ -155,7 +156,7 @@ func copyTextureDumps(ctx context.Context, stage *os.Root, source string) error 
 		}
 		total += info.Size()
 		destination := filepath.Join("pcsx2-pack", "dumps", rel)
-		if err := stage.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+		if err := mkdirAll(stage, filepath.Dir(destination)); err != nil {
 			return err
 		}
 		original, err := os.Open(name)
@@ -163,7 +164,7 @@ func copyTextureDumps(ctx context.Context, stage *os.Root, source string) error 
 			return err
 		}
 		defer original.Close()
-		copy, err := stage.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		copy, err := stage.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err != nil {
 			return err
 		}

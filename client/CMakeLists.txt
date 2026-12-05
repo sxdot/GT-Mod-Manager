@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 project(GTModManager VERSION 0.3.0 LANGUAGES CXX)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
+get_filename_component(repository_root ".." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_library(gtmodmanager_ui STATIC mainwindow.cpp mainwindow.h theme.h installerclient.cpp installerclient.h gameprofiles.cpp gameprofiles.h updater.cpp updater.h)
 target_compile_features(gtmodmanager_ui PUBLIC cxx_std_17)
@@ -12,6 +13,58 @@ qt_add_executable(gtmodmanager WIN32 main.cpp)
 target_link_libraries(gtmodmanager PRIVATE gtmodmanager_ui)
 target_compile_definitions(gtmodmanager PRIVATE GTMODMANAGER_VERSION="${PROJECT_VERSION}")
 
+if(ANDROID)
+    # The mod installer runs in the app as a library (server/cmd/gtmodinstall-android), built by Go with the NDK's
+    # compiler for this ABI, and reaches the game's folder through its documents provider (android/src).
+    find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+    find_program(GO_EXECUTABLE go REQUIRED)
+    # HTTPS needs OpenSSL, which Android does not offer apps: KDAB's prebuilt libraries (github.com/KDAB/android_openssl).
+    set(GTMM_ANDROID_OPENSSL "$ENV{HOME}/Android/android_openssl" CACHE PATH "A checkout of KDAB/android_openssl")
+    if(NOT EXISTS "${GTMM_ANDROID_OPENSSL}/android_openssl.cmake")
+        message(FATAL_ERROR "Set GTMM_ANDROID_OPENSSL to a checkout of https://github.com/KDAB/android_openssl")
+    endif()
+    include("${GTMM_ANDROID_OPENSSL}/android_openssl.cmake")
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        set(go_arch arm64)
+        set(go_target aarch64-linux-android${ANDROID_PLATFORM_LEVEL})
+    elseif(ANDROID_ABI STREQUAL "x86_64")
+        set(go_arch amd64)
+        set(go_target x86_64-linux-android${ANDROID_PLATFORM_LEVEL})
+    else()
+        message(FATAL_ERROR "GT Mod Manager for Android builds for arm64-v8a and x86_64, not ${ANDROID_ABI}")
+    endif()
+    file(GLOB android_installer_sources CONFIGURE_DEPENDS
+        "${repository_root}/server/cmd/gtmodinstall-android/*"
+        "${repository_root}/server/internal/installer/*.go"
+        "${repository_root}/server/internal/archive/*.go"
+        "${repository_root}/server/internal/pcsx2/*.go")
+    set(android_installer "${CMAKE_CURRENT_BINARY_DIR}/libgtmodinstall_${ANDROID_ABI}.so")
+    add_custom_command(OUTPUT "${android_installer}"
+        COMMAND "${CMAKE_COMMAND}" -E env GOOS=android GOARCH=${go_arch} CGO_ENABLED=1
+            "CC=${CMAKE_C_COMPILER} --target=${go_target}" "${GO_EXECUTABLE}"
+            build -trimpath -buildmode=c-shared -ldflags=-s -o "${android_installer}" ./server/cmd/gtmodinstall-android
+        WORKING_DIRECTORY "${repository_root}"
+        DEPENDS ${android_installer_sources} "${repository_root}/go.mod" "${repository_root}/go.sum"
+        VERBATIM)
+    add_custom_target(android_installer DEPENDS "${android_installer}")
+    add_library(gtmodinstall SHARED IMPORTED)
+    set_target_properties(gtmodinstall PROPERTIES IMPORTED_LOCATION "${android_installer}" IMPORTED_NO_SONAME TRUE)
+    add_dependencies(gtmodinstall android_installer)
+    target_include_directories(gtmodmanager_ui PRIVATE "${repository_root}/server/cmd/gtmodinstall-android")
+    target_link_libraries(gtmodmanager_ui PUBLIC gtmodinstall Qt6::CorePrivate)
+    add_dependencies(gtmodmanager_ui android_installer)
+    set_target_properties(gtmodmanager PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+        QT_ANDROID_EXTRA_LIBS "${android_installer};${_OPENSSL_EXTRA_LIBS_PATHS}"
+        QT_ANDROID_PACKAGE_NAME org.gtmods.manager
+        QT_ANDROID_APP_NAME "GT Mod Manager"
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_VERSION_CODE 300
+        QT_ANDROID_MIN_SDK_VERSION 28
+        QT_ANDROID_TARGET_SDK_VERSION 36)
+    set(GTMM_BUILD_CARPORT OFF CACHE BOOL "" FORCE)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     qt_add_executable(desktop_smoke tests/smoke.cpp)
@@ -20,8 +73,7 @@ if(BUILD_TESTING)
     set_tests_properties(desktop_smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 endif()
 
-get_filename_component(repository_root ".." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-if(EXISTS "${repository_root}/server/cmd/gtmodinstall/main.go")
+if(NOT ANDROID AND EXISTS "${repository_root}/server/cmd/gtmodinstall/main.go")
     find_program(GO_EXECUTABLE go REQUIRED)
     file(GLOB installer_sources CONFIGURE_DEPENDS
         "${repository_root}/server/cmd/gtmodinstall/*.go"

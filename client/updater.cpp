@@ -451,6 +451,10 @@ private:
 
 void checkForUpdates(QWidget *window)
 {
+#ifdef Q_OS_ANDROID
+    Q_UNUSED(window);
+    return; // An APK is updated by installing the new one.
+#endif
     // Leftovers of an update are still in use until the previous copy has exited.
     QTimer::singleShot(5000, window, removeLeftovers);
     if (qEnvironmentVariableIntValue("GTMODMANAGER_NO_UPDATE_CHECK"))

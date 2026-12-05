@@ -14,6 +14,31 @@ Run gtmodmanager from the build output. The default repository is https://gtmods
 
 Keep gtmodinstall (gtmodinstall.exe on Windows) next to the app when moving a development build.
 
+## Android
+
+The same client builds as an Android app (arm64-v8a for phones, x86_64 for the emulator). GT3 and GT4 Revisited keep
+their user data folder, mods included, in their private storage and show it to other apps through their documents
+provider. The first time a game's folder is needed, the app opens Android's folder picker at that folder. The player
+taps **Use this folder** and **Allow**, and the app keeps the permission. The installer runs inside the app as a
+library (`server/cmd/gtmodinstall-android`). It does the same verified install, rollback and uninstall through the
+provider (`client/android/src/org/gtmods/manager/GameFolders.java`). Phones get a single-column layout. The GT3
+Revisited car conversion and PCSX2 pack conversion need desktop programs and are not available on Android.
+
+Requirements: Qt 6.12 for Android (`aqt install-qt all_os android 6.12.1 android_arm64_v8a`, plus `android_x86_64`
+for the emulator, and the matching `linux desktop` Qt as the host), the Android SDK (platform 36 or later, build-tools)
+with NDK r30, JDK 21, Go, and a checkout of https://github.com/KDAB/android_openssl in `~/Android/android_openssl`
+(or pass `-DGTMM_ANDROID_OPENSSL=<path>`).
+
+    export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+    ~/Qt/6.12.1/android_arm64_v8a/bin/qt-cmake -S client -B build/android-arm64 -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DQT_HOST_PATH=$HOME/Qt/6.12.1/gcc_64 \
+        -DANDROID_SDK_ROOT=$HOME/Android/Sdk -DANDROID_NDK_ROOT=$HOME/Android/Sdk/ndk/30.0.16248370
+    cmake --build build/android-arm64 --target apk
+    (cd build/android-arm64/android-build && ./gradlew assembleDebug)
+
+If Gradle cannot find the Android Gradle plugin on a network where Google's download servers fail over IPv4, set
+`JAVA_TOOL_OPTIONS=-Djava.net.preferIPv6Addresses=true`. A release APK must be signed before it can be installed.
+
 ## Packages
 
 Build the Linux AppImage on Ubuntu 24.04 after compiling the client.

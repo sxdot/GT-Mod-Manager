@@ -6,6 +6,7 @@
 #include <QComboBox>
 #include <QCloseEvent>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QSignalBlocker>
 #include <QPixmap>
 #include <QPlainTextEdit>
@@ -45,6 +46,12 @@
 #include <QVBoxLayout>
 
 #include <memory>
+
+#ifdef Q_OS_ANDROID
+#include <QEventLoop>
+#include <QJniObject>
+#include <QtCore/private/qandroidextras_p.h>
+#endif
 
 namespace {
 constexpr qint64 archiveLimit = 8LL * 1024 * 1024 * 1024;
@@ -92,6 +99,13 @@ bool validVersion(const QString &version)
     static const QRegularExpression pattern(QStringLiteral("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$"));
     return pattern.match(version).hasMatch();
 }
+
+// Phones get one column: filters as drop-down lists, and the mod list and a mod's details as pages of their own.
+#ifdef Q_OS_ANDROID
+constexpr bool phone = true;
+#else
+constexpr bool phone = false;
+#endif
 
 QLabel *label(const QString &text, const char *style, QWidget *parent)
 {
@@ -164,33 +178,49 @@ public:
         header->addWidget(label(QStringLiteral("GT"), "brandMark", topbar));
         header->addWidget(label(QStringLiteral("MOD MANAGER"), "brandName", topbar));
         header->addStretch();
+        auto *refresh = new QPushButton(phone ? QStringLiteral("Refresh") : QStringLiteral("Refresh catalog"), topbar);
+        // Phones: the page tabs get a row of their own below the brand.
+        auto *tabs = phone ? new QHBoxLayout() : header;
         discoverTab_ = new QPushButton(QStringLiteral("Discover"), topbar);
         installedTab_ = new QPushButton(QStringLiteral("Installed mods"), topbar);
         for (auto *tab : {discoverTab_, installedTab_}) {
             tab->setObjectName(QStringLiteral("pageTab"));
             tab->setCheckable(true);
-            header->addWidget(tab);
+            tabs->addWidget(tab, phone ? 1 : 0);
         }
         discoverTab_->setChecked(true);
         connect(discoverTab_, &QPushButton::clicked, this, [this] { changeView(false); });
         connect(installedTab_, &QPushButton::clicked, this, [this] { changeView(true); });
-        auto *refresh = new QPushButton(QStringLiteral("Refresh catalog"), topbar);
         header->addWidget(refresh);
         layout->addWidget(topbar);
+        if (phone) {
+            header->setContentsMargins(14, 8, 14, 8);
+            auto *tabRow = new QWidget(body);
+            tabRow->setObjectName(QStringLiteral("topbar"));
+            tabRow->setLayout(tabs);
+            tabs->setContentsMargins(10, 0, 10, 8);
+            layout->addWidget(tabRow);
+        }
 
         auto *workspace = new QHBoxLayout();
         workspace->setSpacing(0);
-        workspace->addWidget(buildSidebar(body));
+        auto *sidebar = buildSidebar(body);
+        workspace->addWidget(sidebar);
         auto *main = new QWidget(body);
         auto *content = new QVBoxLayout(main);
-        content->setContentsMargins(20, 20, 20, 14);
-        content->setSpacing(12);
+        content->setContentsMargins(phone ? 10 : 20, phone ? 10 : 20, phone ? 10 : 20, phone ? 8 : 14);
+        content->setSpacing(phone ? 8 : 12);
+        if (phone) {
+            sidebar->hide();
+            content->addLayout(buildPhoneFilters(main));
+        }
         auto *hero = new QFrame(main);
         hero->setObjectName(QStringLiteral("hero"));
         auto *intro = new QVBoxLayout(hero);
         intro->setContentsMargins(16, 13, 16, 13);
         viewTitle_ = label(QStringLiteral("Discover mods"), "pageTitle", hero);
         intro->addWidget(viewTitle_);
+        viewTitle_->setVisible(!phone);
         search_ = new QLineEdit(hero);
         search_->setPlaceholderText(QStringLiteral("Search mods"));
         search_->setAccessibleName(QStringLiteral("Search mods"));
@@ -200,7 +230,9 @@ public:
 
         auto *columns = new QSplitter(Qt::Horizontal, main);
         columns->setChildrenCollapsible(false);
-        auto *catalog = new QFrame(columns);
+        auto *pages = new QStackedWidget(main);
+        QWidget *columnsParent = phone ? static_cast<QWidget *>(pages) : columns;
+        auto *catalog = new QFrame(columnsParent);
         catalog->setObjectName(QStringLiteral("panel"));
         auto *catalogLayout = new QVBoxLayout(catalog);
         listTitle_ = label(QStringLiteral("Latest modifications"), "sectionTitle", catalog);
@@ -212,12 +244,23 @@ public:
         catalogLayout->addWidget(list_, 1);
         more_ = new QPushButton(QStringLiteral("Load more"), catalog);
         catalogLayout->addWidget(more_);
-        columns->addWidget(catalog);
-        columns->addWidget(buildDetails(columns));
-        columns->setStretchFactor(0, 1);
-        columns->setStretchFactor(1, 2);
-        columns->setSizes({300, 530});
-        content->addWidget(columns, 1);
+        if (phone) {
+            // A tapped mod opens its details; Back returns to the list.
+            columns->hide();
+            pages_ = pages;
+            pages->addWidget(catalog);
+            pages->addWidget(buildDetails(pages));
+            content->addWidget(pages, 1);
+            connect(list_, &QListWidget::itemClicked, this, [pages] { pages->setCurrentIndex(1); });
+        } else {
+            pages->hide();
+            columns->addWidget(catalog);
+            columns->addWidget(buildDetails(columns));
+            columns->setStretchFactor(0, 1);
+            columns->setStretchFactor(1, 2);
+            columns->setSizes({300, 530});
+            content->addWidget(columns, 1);
+        }
         workspace->addWidget(main, 1);
         layout->addLayout(workspace, 1);
         setCentralWidget(body);
@@ -304,12 +347,48 @@ private:
         return sidebar;
     }
 
+    // Phones: the sidebar's game and category lists as drop-down lists (the lists stay, hidden, as the filters' state),
+    // and its game folder buttons in a row.
+    QLayout *buildPhoneFilters(QWidget *parent)
+    {
+        auto *rows = new QVBoxLayout();
+        rows->setSpacing(6);
+        auto *filters = new QHBoxLayout();
+        for (QListWidget *list : {game_, category_}) {
+            auto *choice = new QComboBox(parent);
+            choice->setAccessibleName(list->accessibleName());
+            for (int i = 0; i < list->count(); ++i)
+                choice->addItem(list->item(i)->text());
+            choice->setCurrentIndex(list->currentRow());
+            connect(choice, &QComboBox::currentIndexChanged, list, [list](int row) { list->setCurrentRow(row); });
+            connect(list, &QListWidget::currentRowChanged, choice, &QComboBox::setCurrentIndex);
+            filters->addWidget(choice, 1);
+            if (list == category_)
+                phoneCategory_ = choice;
+        }
+        rows->addLayout(filters);
+        auto *folders = new QHBoxLayout();
+        folders->addWidget(label(QStringLiteral("Game folders"), "muted", parent));
+        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+            auto *button = new QPushButton(gameProfile(key).label, parent);
+            connect(button, &QPushButton::clicked, this, [this, key] { openGameFolder(key); });
+            folders->addWidget(button, 1);
+        }
+        rows->addLayout(folders);
+        return rows;
+    }
+
     QWidget *buildDetails(QWidget *parent)
     {
         auto *panel = new QFrame(parent);
         panel->setObjectName(QStringLiteral("panel"));
         auto *layout = new QVBoxLayout(panel);
         layout->setContentsMargins(14, 14, 14, 12);
+        if (phone) {
+            auto *back = new QPushButton(QStringLiteral("‹ Back to mods"), panel);
+            connect(back, &QPushButton::clicked, this, [this] { pages_->setCurrentIndex(0); });
+            layout->addWidget(back, 0, Qt::AlignLeft);
+        }
         title_ = label(QStringLiteral("Select a mod"), "modTitle", panel);
         title_->setWordWrap(true);
         meta_ = label({}, "muted", panel);
@@ -332,10 +411,13 @@ private:
         actions->addWidget(versions_, 1);
         fetch_ = new QPushButton(QStringLiteral("Download ZIP"), panel);
         fetch_->setObjectName(QStringLiteral("download"));
-        actions->addWidget(fetch_);
         cancel_ = new QPushButton(QStringLiteral("Cancel download"), panel);
-        actions->addWidget(cancel_);
         layout->addLayout(actions);
+        auto *transfers = phone ? new QHBoxLayout() : actions;
+        transfers->addWidget(fetch_);
+        transfers->addWidget(cancel_);
+        if (phone)
+            layout->addLayout(transfers);
 
         installedStatus_ = label({}, "muted", panel);
         installedStatus_->setWordWrap(true);
@@ -349,12 +431,17 @@ private:
         uninstallGt3_->setToolTip(QStringLiteral("Removes the GT3 Revisited conversion of these cars."));
         uninstallGt3_->setVisible(false);
         installGt3_->setToolTip(QStringLiteral("Converts these GT4 Revisited cars into a GT3 Revisited car mod with your Gran Turismo 3 disc."));
-        manage->addWidget(install_);
-        manage->addWidget(rollback_);
-        manage->addWidget(uninstall_);
-        manage->addWidget(installGt3_);
-        manage->addWidget(uninstallGt3_);
-        manage->addStretch();
+        manage->addWidget(install_, phone ? 1 : 0);
+        manage->addWidget(rollback_, phone ? 1 : 0);
+        manage->addWidget(uninstall_, phone ? 1 : 0);
+        if (phone) {
+            // GT3 Revisited car conversion needs the desktop converter.
+            installGt3_->hide();
+        } else {
+            manage->addWidget(installGt3_);
+            manage->addWidget(uninstallGt3_);
+            manage->addStretch();
+        }
         layout->addLayout(manage);
         progress_ = new QProgressBar(panel);
         progress_->setRange(0, 100);
@@ -409,6 +496,10 @@ private:
         installedOnly_ = installed;
         search_->setVisible(!installed);
         category_->setEnabled(!installed);
+        if (phoneCategory_)
+            phoneCategory_->setEnabled(!installed);
+        if (pages_)
+            pages_->setCurrentIndex(0);
         viewTitle_->setText(installed ? QStringLiteral("Installed mods") : QStringLiteral("Discover mods"));
         listTitle_->setText(installed ? QStringLiteral("Managed installations") : QStringLiteral("Latest modifications"));
         list_->setAccessibleName(installed ? QStringLiteral("Installed mods") : QStringLiteral("Approved mods"));
@@ -696,14 +787,14 @@ private:
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
         const bool gt4Cars = release && release->game == QStringLiteral("gt4r") && release->category == QStringLiteral("cars");
-        installGt3_->setVisible(gt4Cars && !installedOnly_);
+        installGt3_->setVisible(!phone && gt4Cars && !installedOnly_);
         installGt3_->setEnabled(gt4Cars && release->canDownload() && installer_.available() &&
             !installer_.carPortProgram().isEmpty() && !busy);
         if (gt4Cars && !gt3InstalledVersion_.isEmpty())
             installGt3_->setText(QStringLiteral("Reinstall for GT3 Revisited"));
         else
             installGt3_->setText(QStringLiteral("Install for GT3 Revisited"));
-        uninstallGt3_->setVisible(gt4Cars && !gt3InstalledVersion_.isEmpty());
+        uninstallGt3_->setVisible(!phone && gt4Cars && !gt3InstalledVersion_.isEmpty());
         uninstallGt3_->setEnabled(installer_.available() && !busy);
         installGt3_->setToolTip(gt4Cars && installer_.carPortProgram().isEmpty() ?
             QStringLiteral("The gtcarport converter is missing from this GT Mod Manager installation.") :
@@ -773,7 +864,7 @@ private:
         if (entry.game != QStringLiteral("gt4r") || entry.category != QStringLiteral("cars"))
             return;
         const QString folder = gameFolder(QStringLiteral("gt3r"), false);
-        if (folder.isEmpty() || !QFileInfo(folder).isDir())
+        if (folder.isEmpty())
             return;
         const QString key = QStringLiteral("gt3r-") + entry.slug;
         installer_.run(folder, {}, [this, request, key](int code, const QJsonObject &result, const QString &) {
@@ -891,7 +982,8 @@ private:
             return;
         if (!confirmModChange(QStringLiteral("Install version"),
             QStringLiteral("Install %1 %2?\n\nMods folder: %3\n\nClose the game before changing mods.")
-                .arg(release.name, release.version, QDir::toNativeSeparators(folder))))
+                .arg(release.name, release.version, phone ? gameProfile(release.game).label + QStringLiteral(" › mods") :
+                    QDir::toNativeSeparators(folder))))
             return;
         auto archive = std::make_shared<QTemporaryDir>();
         if (!archive->isValid()) {
@@ -1138,6 +1230,78 @@ private:
         });
     }
 
+#ifdef Q_OS_ANDROID
+    // On Android a game's folder is its user data folder (the mods folder's parent), granted once through the system's
+    // folder picker: its tree URI in the game's documents provider.
+    static QJniObject androidContext() { return QJniObject(QNativeInterface::QAndroidApplication::context()); }
+
+    QString gameFolder(const QString &key, bool choose)
+    {
+        const auto &game = gameProfile(key);
+        QSettings settings;
+        const QString setting = QStringLiteral("gameFolders/") + key;
+        const QString kept = settings.value(setting).toString();
+        if (!kept.isEmpty() && QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "usable",
+                "(Landroid/content/Context;Ljava/lang/String;)Z", androidContext().object(),
+                QJniObject::fromString(kept).object<jstring>()))
+            return kept;
+        if (!choose)
+            return {};
+        QString package;
+        for (const QString &candidate : game.androidPackages) {
+            if (QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "installed",
+                    "(Landroid/content/Context;Ljava/lang/String;)Z", androidContext().object(),
+                    QJniObject::fromString(candidate).object<jstring>())) {
+                package = candidate;
+                break;
+            }
+        }
+        if (package.isEmpty()) {
+            QMessageBox::information(this, game.label, QStringLiteral("%1 is not installed on this device.").arg(game.label));
+            return {};
+        }
+        QMessageBox::information(this, QStringLiteral("Allow access to %1").arg(game.label),
+            QStringLiteral("Android asks you to choose the folder GT Mod Manager may change.\n\nOn the next screen, "
+                           "open \"%1\" and tap \"Use this folder\", then \"Allow\".").arg(QString(game.label).replace(u'-', u' ')));
+        const QJniObject intent = QJniObject::callStaticMethod<jobject>("org/gtmods/manager/GameFolders", "pickIntent",
+            "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            QJniObject::fromString(package).object<jstring>(), QJniObject::fromString(game.androidRoot).object<jstring>());
+        QEventLoop wait;
+        QString picked;
+        QtAndroidPrivate::startActivity(intent, 1, [&](int, int resultCode, const QJniObject &data) {
+            if (resultCode == -1 /* RESULT_OK */) {
+                picked = QJniObject::callStaticMethod<jstring>("org/gtmods/manager/GameFolders", "keep",
+                    "(Landroid/content/Context;Landroid/content/Intent;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                    androidContext().object(), data.object(), QJniObject::fromString(package).object<jstring>(),
+                    QJniObject::fromString(game.androidRoot).object<jstring>()).toString();
+                if (picked.isEmpty())
+                    QMetaObject::invokeMethod(this, [this, game] {
+                        QMessageBox::warning(this, game.label, QStringLiteral("That is not the %1 folder. Choose \"%1\" "
+                            "itself, not a folder inside it.").arg(QString(game.label).replace(u'-', u' ')));
+                    }, Qt::QueuedConnection);
+            }
+            QMetaObject::invokeMethod(&wait, &QEventLoop::quit, Qt::QueuedConnection);
+        });
+        wait.exec();
+        if (!picked.isEmpty())
+            settings.setValue(setting, picked);
+        return picked;
+    }
+
+    void openGameFolder(const QString &key)
+    {
+        const QString tree = gameFolder(key, true);
+        if (!tree.isEmpty() && !QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "view",
+                "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Z",
+                QNativeInterface::QAndroidApplication::context().object(), QJniObject::fromString(tree).object<jstring>(),
+                QJniObject::fromString(QStringLiteral("mods")).object<jstring>()))
+            statusBar()->showMessage(QStringLiteral("No app can show the %1 folder.").arg(gameProfile(key).label));
+        if (installedOnly_)
+            loadCatalog();
+        else
+            refreshInstalled();
+    }
+#else
     QString gameFolder(const QString &key, bool choose)
     {
         const auto &game = gameProfile(key);
@@ -1164,6 +1328,7 @@ private:
         else
             refreshInstalled();
     }
+#endif
 
     QUrl origin_;
     QNetworkAccessManager network_;
@@ -1184,6 +1349,8 @@ private:
     QList<CatalogEntry> releases_;
     QString description_;
     QListWidget *game_;
+    QStackedWidget *pages_ = nullptr;
+    QComboBox *phoneCategory_ = nullptr;
     QListWidget *category_;
     QLineEdit *search_;
     QListWidget *list_;

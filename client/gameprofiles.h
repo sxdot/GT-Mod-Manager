@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 struct GameProfile {
     QString key;
@@ -8,6 +9,9 @@ struct GameProfile {
     QString application;
     QString environment;
     QString executable;
+    // Android: the game's package names (release first), and its folder's document id in its documents provider.
+    QStringList androidPackages;
+    QString androidRoot;
 
     QString modsDirectory() const;
     // Whether the game is running now (it reads its mods folder only when it starts).

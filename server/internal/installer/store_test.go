@@ -38,13 +38,31 @@ func testZIP(t *testing.T, files map[string]string) (string, string) {
 	return path, hex.EncodeToString(hash.Sum(nil))
 }
 
-func TestInstallLifecycle(t *testing.T) {
+// documentsFS is a real folder used as Android's documents provider is: no real paths and no folder syncs.
+type documentsFS struct{ *localFS }
+
+func (documentsFS) Local(string) string       { return "" }
+func (documentsFS) SyncDir(name string) error { return nil }
+
+func TestInstallLifecycle(t *testing.T)          { installLifecycle(t, false) }
+func TestInstallLifecycleDocuments(t *testing.T) { installLifecycle(t, true) }
+
+func installLifecycle(t *testing.T, documents bool) {
 	ctx := context.Background()
-	mods := filepath.Join(t.TempDir(), "mods")
+	parent := t.TempDir()
+	mods := filepath.Join(parent, "mods")
 	if err := os.Mkdir(mods, 0700); err != nil {
 		t.Fatal(err)
 	}
 	opts := Options{Command: "list", ModsDir: mods, Key: "gt4r-test-mod"}
+	if documents {
+		local, err := openLocalFS(parent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer local.Close()
+		opts.FS, opts.ModsDir, opts.TempDir = documentsFS{local}, "mods", t.TempDir()
+	}
 	if result, err := Run(ctx, opts); err != nil || len(result.Installed) != 0 {
 		t.Fatalf("unexpected initial state: %+v, %v", result, err)
 	}
@@ -181,19 +199,19 @@ func TestRecoverInterruptedReplacement(t *testing.T) {
 	if err != nil || len(stateFolders) != 1 {
 		t.Fatalf("state folder: %v %v", stateFolders, err)
 	}
-	root, err := os.OpenRoot(parent)
+	root, err := openLocalFS(parent)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	m := Manager{parent: parent, mods: "mods", state: filepath.Base(stateFolders[0]), root: root}
+	m := Manager{fs: root, mods: "mods", state: filepath.Base(stateFolders[0])}
 	work := filepath.Join(m.state, "txn-42")
 	outgoing := filepath.Join(work, "outgoing", "crash-test")
 	incoming := filepath.Join(work, "incoming", "crash-test")
-	if err := root.MkdirAll(filepath.Dir(outgoing), 0700); err != nil {
+	if err := mkdirAll(root, filepath.Dir(outgoing)); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.MkdirAll(incoming, 0700); err != nil {
+	if err := mkdirAll(root, incoming); err != nil {
 		t.Fatal(err)
 	}
 	active := filepath.Join("mods", "crash-test")
@@ -217,5 +235,38 @@ func TestRecoverInterruptedReplacement(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(parent, active, "files", "car"))
 	if err != nil || string(data) != "known original" {
 		t.Fatalf("original files were not restored: %q %v", data, err)
+	}
+}
+
+// A state file replacement that stopped after the old file was removed leaves "<name>.new", which is then the valid one.
+func TestStateReplacementInterrupted(t *testing.T) {
+	parent := t.TempDir()
+	if err := os.Mkdir(filepath.Join(parent, "state"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := openLocalFS(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	m := Manager{fs: documentsFS{root}, mods: "mods", state: "state"}
+	if err := m.writeJSON("state.json", ledger{Last: "txn-1", Mods: map[string]Installation{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(parent, "state", "state.json"), filepath.Join(parent, "state", "state.json.new")); err != nil {
+		t.Fatal(err)
+	}
+	var db ledger
+	if err := m.readJSON("state.json", &db); err != nil || db.Last != "txn-1" {
+		t.Fatalf("interrupted replacement not read: %+v %v", db, err)
+	}
+	if err := m.writeJSON("state.json", ledger{Last: "txn-2", Mods: map[string]Installation{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.readJSON("state.json", &db); err != nil || db.Last != "txn-2" {
+		t.Fatalf("replacement after recovery: %+v %v", db, err)
+	}
+	if _, err := os.Lstat(filepath.Join(parent, "state", "state.json.new")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("pending replacement left behind: %v", err)
 	}
 }

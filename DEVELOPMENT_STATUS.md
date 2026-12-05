@@ -1,5 +1,33 @@
 # Development status
 
+## December 5, 2026: Android app
+
+The client builds for Android (Qt 6.12.1, NDK r30). GT3 and GT4 Revisited keep their mods folder in private storage
+and show it through their documents provider (`GT3DocumentsProvider`). The app gets the game's folder once through the
+system folder picker and keeps the permission. The Go installer now works through a `FileSystem` interface
+(`server/internal/installer/fs.go`). Desktops use real folders, and Android uses the provider through callbacks into
+the app (`server/cmd/gtmodinstall-android`, a c-shared library; `client/android/src/.../GameFolders.java`). The
+provider never moves a file over an existing name, so state files are now replaced in three steps: write
+`<name>.new`, remove the old file, then move. Readers fall back to `<name>.new`. Phones get a single-column layout:
+filters in drop-down lists, and the mod list and details as separate pages. Car and PCSX2 conversions are desktop
+only.
+
+Verified in the Android 16 emulator (x86_64) with the GT3R 0.9.3 and GT4R 0.1.4 release APKs:
+- the catalog over HTTPS (KDAB OpenSSL);
+- the folder picker opens at "GT4 Revisited", and the app keeps access and creates `mods`;
+- GT PSP Supercars 1.2 installs into GT4 Revisited's mods folder (the files checked in the Files app), then
+  uninstalls.
+
+The Go tests pass, including the full lifecycle run through a provider-like filesystem and an interrupted state-file
+replacement. The desktop build and smoke test pass with Qt 6.12.1.
+
+Not yet verified:
+- a real phone (arm64);
+- the game loading the installed mod (that needs a disc image);
+- rollback on Android;
+- large packs (each file is a few provider calls, so installs are slower than on desktop);
+- signed release APKs.
+
 ## December 5, 2026
 
 Added **Install for GT3 Revisited** for GT4 Revisited releases in the Cars category. The bundled `gtcarport` (converter/) turns each exported GT4 car into a GT3 Revisited car file with the player's Gran Turismo 3 disc: figures from the car's database rows, its body as a glTF from its race model, PNG dealer pictures, maker files for makers GT3 lacks, and a GT3 donor car for the rest. The installer helper runs it (`-car-port`, `-disc`) on the verified ZIP and installs the result under `gt3r-<slug>`. gtcarport builds from GT4 Revisited's unchanged source at a pinned commit; neither game's repository changes. See docs/revisited-compatibility.md.

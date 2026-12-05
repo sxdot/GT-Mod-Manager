@@ -27,7 +27,25 @@ type folder struct {
 	Hash string `json:"sha256"`
 }
 
-func stageArchive(ctx context.Context, opts Options, work string) ([]folder, error) {
+// stageArchive verifies the downloaded ZIP and unpacks its mod folders into <workRel>/incoming.
+func stageArchive(ctx context.Context, opts Options, fsys FileSystem, workRel string) ([]folder, error) {
+	work := fsys.Local(workRel)
+	if work == "" && (opts.Converter != "" || opts.CarPort != "") {
+		return nil, fmt.Errorf("conversions are not available on this device")
+	}
+	// The verified copy of the ZIP: in the transaction folder when it is a real one, else a temporary folder.
+	copyDir := work
+	if copyDir == "" {
+		dir, err := os.MkdirTemp(opts.TempDir, "gtmm-archive-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(dir)
+		copyDir = dir
+	}
+	archivePath := filepath.Join(copyDir, "archive.zip")
+	defer os.Remove(archivePath)
+
 	input, err := os.Open(opts.Archive)
 	if err != nil {
 		return nil, err
@@ -37,7 +55,7 @@ func stageArchive(ctx context.Context, opts Options, work string) ([]folder, err
 	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > MaxArchiveBytes {
 		return nil, fmt.Errorf("invalid ZIP file or size")
 	}
-	out, err := os.Create(filepath.Join(work, "archive.zip"))
+	out, err := os.OpenFile(archivePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +65,6 @@ func stageArchive(ctx context.Context, opts Options, work string) ([]folder, err
 	if copyErr != nil || closeErr != nil || n != info.Size() || opts.SHA256 != hex.EncodeToString(hash.Sum(nil)) {
 		return nil, fmt.Errorf("ZIP failed size or SHA-256 verification")
 	}
-	archivePath := out.Name()
 	if _, err := archive.VerifyZIP(ctx, archivePath); err != nil {
 		return nil, err
 	}
@@ -146,11 +163,6 @@ func stageArchive(ctx context.Context, opts Options, work string) ([]folder, err
 		result = append(result, folder{ID: id})
 	}
 
-	stage, err := os.OpenRoot(work)
-	if err != nil {
-		return nil, err
-	}
-	defer stage.Close()
 	for _, entry := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -167,7 +179,7 @@ func stageArchive(ctx context.Context, opts Options, work string) ([]folder, err
 			rel = "mod.ini"
 		}
 		name := filepath.Join("incoming", rootIDs[prefix], filepath.FromSlash(rel))
-		if err := extractEntry(stage, name, entry); err != nil {
+		if err := extractEntry(fsys, filepath.Join(workRel, name), entry); err != nil {
 			return nil, err
 		}
 	}
@@ -176,20 +188,21 @@ func stageArchive(ctx context.Context, opts Options, work string) ([]folder, err
 			return nil, err
 		}
 	}
+	incoming := filepath.Join(workRel, "incoming")
 	for i := range result {
-		digest, err := fingerprint(filepath.Join(work, "incoming", result[i].ID))
+		digest, err := fingerprint(fsys, filepath.Join(incoming, result[i].ID))
 		if err != nil {
 			return nil, err
 		}
 		result[i].Hash = digest
-		if err := syncTree(filepath.Join(work, "incoming", result[i].ID)); err != nil {
+		if err := syncTree(fsys, filepath.Join(incoming, result[i].ID)); err != nil {
 			return nil, err
 		}
 	}
-	if err := syncDirectory(filepath.Join(work, "incoming")); err != nil {
+	if err := fsys.SyncDir(incoming); err != nil {
 		return nil, err
 	}
-	return result, syncDirectory(work)
+	return result, fsys.SyncDir(workRel)
 }
 
 func containingRoot[T any](name string, entries map[string]T) (string, bool) {
@@ -264,11 +277,11 @@ func folderID(name string) string {
 	return id
 }
 
-func extractEntry(root *os.Root, name string, entry *zip.File) error {
-	if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
+func extractEntry(fsys FileSystem, name string, entry *zip.File) error {
+	if err := mkdirAll(fsys, filepath.Dir(name)); err != nil {
 		return err
 	}
-	dst, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	dst, err := fsys.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return err
 	}
@@ -287,12 +300,9 @@ func extractEntry(root *os.Root, name string, entry *zip.File) error {
 	return nil
 }
 
-func fingerprint(root string) (string, error) {
+func fingerprint(fsys FileSystem, root string) (string, error) {
 	h := sha256.New()
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	err := walk(fsys, root, func(p string, d fs.DirEntry) error {
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
 			return err
@@ -304,7 +314,7 @@ func fingerprint(root string) (string, error) {
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("unexpected file type in %s", p)
 		}
-		file, err := os.Open(p)
+		file, err := fsys.OpenFile(p, os.O_RDONLY)
 		if err != nil {
 			return err
 		}
@@ -341,19 +351,19 @@ func overlapKey(rel string) string {
 	return rel
 }
 
-func syncTree(root string) error {
+func syncTree(fsys FileSystem, root string) error {
 	var directories []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
+	err := walk(fsys, root, func(p string, d fs.DirEntry) error {
+		if d.IsDir() {
 			directories = append(directories, p)
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return err
 	}
 	for i := len(directories) - 1; i >= 0; i-- {
-		if err := syncDirectory(directories[i]); err != nil {
+		if err := fsys.SyncDir(directories[i]); err != nil {
 			return err
 		}
 	}

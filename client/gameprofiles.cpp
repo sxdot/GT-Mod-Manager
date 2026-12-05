@@ -9,11 +9,13 @@
 namespace {
 const GameProfile gt3{
     QStringLiteral("gt3r"), QStringLiteral("GT3-Revisited"), QStringLiteral("GT3Revisited"),
-    QStringLiteral("GT3R_DATA_DIR"), QStringLiteral("gt3r")
+    QStringLiteral("GT3R_DATA_DIR"), QStringLiteral("gt3r"),
+    {QStringLiteral("org.gt3revisited.gt3r"), QStringLiteral("org.gt3revisited.gt3r.debug")}, QStringLiteral("gt3r")
 };
 const GameProfile gt4{
     QStringLiteral("gt4r"), QStringLiteral("GT4-Revisited"), QStringLiteral("GT4Revisited"),
-    QStringLiteral("GT4R_DATA_DIR"), QStringLiteral("gt4r")
+    QStringLiteral("GT4R_DATA_DIR"), QStringLiteral("gt4r"),
+    {QStringLiteral("org.gt4revisited.gt4r"), QStringLiteral("org.gt4revisited.gt4r.debug")}, QStringLiteral("gt3r")
 };
 }
 
@@ -56,7 +58,9 @@ QString GameProfile::modsDirectory() const
 
 bool GameProfile::running() const
 {
-#if defined(Q_OS_LINUX)
+#if defined(Q_OS_ANDROID)
+    return false; // Android lets no app see another's processes.
+#elif defined(Q_OS_LINUX)
     // The process name (comm) of every process: the game's executable, or its AppImage's name.
     const QDir proc(QStringLiteral("/proc"));
     for (const QString &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {

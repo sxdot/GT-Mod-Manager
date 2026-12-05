@@ -58,7 +58,7 @@ func ExtractUpdate(ctx context.Context, archivePath, checksum, dest string) erro
 	if err := os.Mkdir(dest, 0755); err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(dest)
+	root, err := openLocalFS(dest)
 	if err != nil {
 		return err
 	}
