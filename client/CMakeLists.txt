@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(GTModManager VERSION 0.2.2 LANGUAGES CXX)
+project(GTModManager VERSION 0.3.0 LANGUAGES CXX)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 
@@ -58,11 +58,23 @@ if(GTMM_BUILD_CARPORT)
         set(carport_source GIT_REPOSITORY https://github.com/matt-pulsipher/GT4-revisited.git
             GIT_TAG ${GTMM_GT4R_COMMIT} GIT_SUBMODULES engine/gt3r GIT_SHALLOW FALSE)
     endif()
+    # A cross build for Windows (MinGW) builds the converter with the same compilers, SDL built from source and the
+    # runtime linked in, so gtcarport.exe runs on its own.
+    set(carport_cross)
+    if(CMAKE_CROSSCOMPILING AND WIN32 AND NOT MSVC)
+        string(REGEX REPLACE "g\\+\\+" "gcc" carport_c_compiler "${CMAKE_CXX_COMPILER}")
+        set(carport_cross -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64
+            -DCMAKE_C_COMPILER=${carport_c_compiler} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+            -DCMAKE_RC_COMPILER=${CMAKE_RC_COMPILER} -DCMAKE_FIND_ROOT_PATH=/usr/x86_64-w64-mingw32
+            -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY
+            -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY -DGT3R_FETCH_SDL=ON
+            "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++")
+    endif()
     ExternalProject_Add(gtcarport_build
         ${carport_source}
         BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/gtcarport-build"
         CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DGT4R_BUILD_TOOLS=OFF -DGT4R_BUILD_TESTS=OFF
-                   -DCMAKE_PROJECT_GT4Revisited_INCLUDE=${carport_dir}/gtcarport.cmake
+                   -DCMAKE_PROJECT_GT4Revisited_INCLUDE=${carport_dir}/gtcarport.cmake ${carport_cross}
         BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target gtcarport
         INSTALL_COMMAND ${CMAKE_COMMAND} -E copy <BINARY_DIR>/gtcarport${CMAKE_EXECUTABLE_SUFFIX} "${carport_binary}"
         UPDATE_COMMAND ""

@@ -61,7 +61,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item build/desktop/Release/gtmodmanager.exe, build/desktop/gtmodinstall.exe dist/
+          Copy-Item build/desktop/Release/gtmodmanager.exe, build/desktop/gtmodinstall.exe, build/desktop/gtcarport.exe dist/
           windeployqt --release --no-translations dist/gtmodmanager.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path dist/Qt6Widgets.dll) -or !(Test-Path dist/platforms/qwindows.dll)) {
