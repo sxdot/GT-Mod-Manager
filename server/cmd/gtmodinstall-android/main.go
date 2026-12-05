@@ -16,6 +16,10 @@ static int call_open(GtmmDocuments *d, const char *path, int flags) { return d->
 static int call_mkdir(GtmmDocuments *d, const char *path) { return d->mkdir(d->context, path); }
 static int call_move(GtmmDocuments *d, const char *from, const char *to) { return d->move(d->context, from, to); }
 static int call_remove(GtmmDocuments *d, const char *path) { return d->remove(d->context, path); }
+static int has_carport(GtmmDocuments *d) { return d->carport != NULL; }
+static int call_carport(GtmmDocuments *d, const char *arguments, char **output) {
+	return d->carport(d->context, arguments, output);
+}
 */
 import "C"
 
@@ -23,6 +27,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -46,6 +52,12 @@ type request struct {
 	SHA256        string `json:"sha256"`
 	AllowOverlaps bool   `json:"allowOverlaps"`
 	TempDir       string `json:"tempDir"`
+	// Car conversions, as the gtmodinstall program's flags: the converter runs in the app (the carport callback).
+	CarPort   string `json:"car-port"`
+	Disc      string `json:"disc"`
+	DiscCars  bool   `json:"disc-cars"`
+	OtherDisc string `json:"other-disc"`
+	Cars      string `json:"cars"`
 }
 
 type response struct {
@@ -68,6 +80,13 @@ func GtmmRun(requestJSON *C.char, docs *C.GtmmDocuments) *C.char {
 		opts := installer.Options{
 			Command: req.Operation, ModsDir: req.Mods, Key: req.Key, Version: req.Version, Archive: req.Archive,
 			SHA256: req.SHA256, AllowOverlaps: req.AllowOverlaps, TempDir: req.TempDir, FS: documents{docs},
+			DiscImage: req.Disc, DiscCars: req.DiscCars, OtherDisc: req.OtherDisc,
+		}
+		if req.Cars != "" {
+			opts.Cars = strings.Split(req.Cars, ",")
+		}
+		if req.CarPort != "" && C.has_carport(docs) != 0 {
+			opts.CarPort, opts.RunCarPort = installer.CarPortProgram, documents{docs}.runCarPort
 		}
 		result, err := installer.Run(context.Background(), opts)
 		if err == nil || errors.Is(err, installer.ErrOverlap) {
@@ -200,6 +219,27 @@ func (d documents) RemoveAll(name string) error {
 		}
 	}
 	return nil
+}
+
+// runCarPort runs the converter through the app. It cannot be stopped once started.
+func (d documents) runCarPort(ctx context.Context, args []string, out io.Writer) error {
+	for _, arg := range args {
+		if strings.ContainsAny(arg, "\n\x00") {
+			return fmt.Errorf("invalid converter argument")
+		}
+	}
+	p := C.CString(strings.Join(args, "\n"))
+	defer C.free(unsafe.Pointer(p))
+	var output *C.char
+	code := C.call_carport(d.d, p, &output)
+	if output != nil {
+		io.WriteString(out, C.GoString(output))
+		C.free(unsafe.Pointer(output))
+	}
+	if code != 0 {
+		return fmt.Errorf("exit status %d", int(code))
+	}
+	return ctx.Err()
 }
 
 func (documents) SyncDir(string) error { return nil }

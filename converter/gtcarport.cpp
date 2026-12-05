@@ -8,6 +8,13 @@
 // sound, the rims) is the GT3 car of the same label when the GT3 disc has one, else the GT3 car of the same drive closest in
 // power and weight. A maker GT3 lacks gets a makers/<key>.ini with its region.
 
+#ifdef GTCARPORT_LIBRARY
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
 #include "carport.h"
 
 #include "gt4r/formats/db/car_export.h"
@@ -51,9 +58,23 @@ namespace gt4r::tool {
 
 // ---- shared with gt3togt4.cpp (carport.h) ----
 
+// A file of a mod folder, or nothing when it is not there. (Asked for a missing file, SDL on Android looks for it
+// in the app's assets, through Java the converter has not set up: the converter asks only for files that are there.)
+std::optional<Bytes> read_file(const std::string& path) {
+    if (std::error_code ec; !std::filesystem::is_regular_file(path, ec)) return std::nullopt;
+    return gt3r::read_host_file(path);
+}
+std::optional<gt3r::IniDocument> load_ini(const std::string& path) {
+    if (std::error_code ec; !std::filesystem::is_regular_file(path, ec)) return std::nullopt;
+    return gt3r::IniDocument::load(path);
+}
+
 // A folder's file names (no folders), sorted.
 std::vector<std::string> files_in(const std::string& dir) {
     std::vector<std::string> out;
+    // A missing folder has none. (Asked to list one, SDL on Android looks for it in the app's assets, through Java the
+    // converter has not set up.)
+    if (std::error_code ec; !std::filesystem::is_directory(dir, ec)) return out;
     for (const gt3r::HostDirEntry& e : gt3r::host_dir_entries(dir))
         if (!e.dir) out.push_back(e.name);
     return out;
@@ -74,7 +95,7 @@ std::string fmt(double v, int decimals) {
 // ---- pictures ----
 
 std::optional<Picture> read_tex1(const std::string& path) {
-    const std::optional<Bytes> f = gt3r::read_host_file(path);
+    const std::optional<Bytes> f = read_file(path);
     if (!f || !gt3r::Tex1::is_tex1(*f)) return std::nullopt;
     try {
         const gt3r::Tex1 set = gt3r::Tex1::parse(*f);
@@ -93,7 +114,7 @@ std::optional<Picture> read_tex1(const std::string& path) {
     }
 }
 std::optional<Picture> read_png(const std::string& path) {
-    const std::optional<Bytes> f = gt3r::read_host_file(path);
+    const std::optional<Bytes> f = read_file(path);
     if (!f) return std::nullopt;
     try {
         gt3r::PngImage p = gt3r::decode_png(*f);
@@ -819,13 +840,13 @@ bool port_car(Port& p, const std::string& file) {
         ++p.failed;
         return false;
     };
-    const std::optional<IniDocument> ini = IniDocument::load(p.src + "/cars/" + file);
+    const std::optional<IniDocument> ini = load_ini(p.src + "/cars/" + file);
     if (!ini) return fail("not read");
     auto get = [&](const char* s, const char* k) { return ini->get(s, k).value_or(""); };
     const std::string label = get("car", "label"), records = get("car", "records"), model_name = get("car", "model_name");
     if (label.empty()) return fail("no [car] label");
     if (records.empty()) return fail("no records file: only exported cars (with `records`) carry their figures");
-    const std::optional<Bytes> rb = gt3r::read_host_file(p.src + "/cars/" + records);
+    const std::optional<Bytes> rb = read_file(p.src + "/cars/" + records);
     if (!rb) return fail("records file " + records + " not read");
     std::string error;
     const std::optional<db::CarRecords> rec = db::CarRecords::parse(*rb, &error);
@@ -899,8 +920,8 @@ bool port_car(Port& p, const std::string& file) {
     float body_width = 0;
     std::string model_file, night_file, lamp_model, rim;
     if (!model_name.empty()) {
-        const std::optional<Bytes> carf = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name);
-        const Bytes pat = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name + ".pat").value_or(Bytes());
+        const std::optional<Bytes> carf = read_file(p.src + "/files/car/lod/" + model_name);
+        const Bytes pat = read_file(p.src + "/files/car/lod/" + model_name + ".pat").value_or(Bytes());
         if (carf) {
             try {
                 gt3r::scene::Model m = build_body(*carf, pat, model_name);
@@ -1185,7 +1206,7 @@ bool port_car(Port& p, const std::string& file) {
 int run(const std::string& gt3_disc, std::string src, std::string out, bool disc_cars = false) {
     while (src.size() > 1 && (src.back() == '/' || src.back() == '\\')) src.pop_back();
     while (out.size() > 1 && (out.back() == '/' || out.back() == '\\')) out.pop_back();
-    const std::optional<IniDocument> mod = IniDocument::load(src + "/mod.ini");
+    const std::optional<IniDocument> mod = load_ini(src + "/mod.ini");
     if (!mod) {
         std::fprintf(stderr, "error: %s/mod.ini not read (give a mod's folder: the one with mod.ini and cars/)\n", src.c_str());
         return 1;
@@ -1212,7 +1233,7 @@ int run(const std::string& gt3_disc, std::string src, std::string out, bool disc
             p.gt3_makers.try_emplace(upper(m), m);
     for (const std::string& f : files_in(src + "/makers"))
         if (f.size() > 4 && f.compare(f.size() - 4, 4, ".ini") == 0)
-            if (std::optional<IniDocument> m = IniDocument::load(src + "/makers/" + f)) {
+            if (std::optional<IniDocument> m = load_ini(src + "/makers/" + f)) {
                 const std::string key = f.substr(0, f.size() - 4);
                 p.maker_files[upper(m->get("maker", "name").value_or(key))] = *m;
                 p.maker_files[upper(key)] = *m;
@@ -1231,7 +1252,7 @@ int run(const std::string& gt3_disc, std::string src, std::string out, bool disc
         if (f.size() > 4 && f.compare(f.size() - 4, 4, ".ini") == 0) files.push_back(f);
     std::sort(files.begin(), files.end());
     for (const std::string& f : files)
-        if (const std::optional<IniDocument> c = IniDocument::load(src + "/cars/" + f))
+        if (const std::optional<IniDocument> c = load_ini(src + "/cars/" + f))
             if (const int price = std::atoi(c->get("car", "price").value_or("").c_str()); price > 0)
                 p.priced.push_back({c->get("car", "maker").value_or(""), std::atoi(c->get("car", "year").value_or("").c_str()), price});
     std::printf("%s: %zu car files\n", mod->get("mod", "name").value_or("the mod").c_str(), files.size());
@@ -1355,7 +1376,7 @@ int gt3port_main(int argc, char** argv) {
         if (mode == "gt4-to-gt3" && rest.size() >= 4)
             return gt4_to_gt3(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
         if (mode == "render" && rest.size() >= 2) { // (a glTF body as GT3 Revisited loads it, drawn: for checking a conversion)
-            const std::optional<Bytes> glb = gt3r::read_host_file(rest[0]);
+            const std::optional<Bytes> glb = read_file(rest[0]);
             if (!glb) throw std::runtime_error(rest[0] + " not read");
             const gt3r::scene::Model m = gt3r::load_glb(*glb, {}, "body");
             return write_png(rest[1], render_car(m, 960, 600, rest.size() > 2 ? std::stof(rest[2]) : 35.0f)) ? 0 : 1;
@@ -1379,7 +1400,49 @@ int gt3port_main(int argc, char** argv) {
 
 } // namespace gt4r::tool
 
+#ifdef GTCARPORT_LIBRARY
+// Android: the player's disc images are documents the app may read (content URIs), not files this process may open
+// by path. The app names one "/gtmm-content/<percent-encoded URI>" and opens it for the converter: SDL, linked in,
+// opens files with fopen64, which this library defines for itself (hidden, so only the converter's own calls reach it).
+extern "C" {
+static int (*gtcarport_opener)(const char*) = nullptr;
+
+__attribute__((visibility("default"))) void gtcarport_set_opener(int (*opener)(const char* uri)) {
+    gtcarport_opener = opener;
+}
+
+__attribute__((visibility("hidden"))) FILE* fopen64(const char* path, const char* mode) {
+    static const char prefix[] = "/gtmm-content/";
+    if (gtcarport_opener && path && std::strncmp(path, prefix, sizeof prefix - 1) == 0) {
+        if (mode[0] != 'r' || std::strchr(mode, '+')) {
+            errno = EACCES;
+            return nullptr;
+        }
+        const int fd = gtcarport_opener(path + sizeof prefix - 1);
+        if (fd < 0) {
+            errno = ENOENT;
+            return nullptr;
+        }
+        FILE* file = fdopen(fd, mode);
+        if (!file) close(fd);
+        return file;
+    }
+    using Open = FILE* (*)(const char*, const char*);
+    static const Open real = reinterpret_cast<Open>(dlsym(RTLD_NEXT, "fopen64"));
+    return real(path, mode);
+}
+
+__attribute__((visibility("hidden"))) FILE* fopen(const char* path, const char* mode) { return fopen64(path, mode); }
+}
+
+// Android: the program as a library call. Its report goes to standard output and error, as the program's does.
+extern "C" __attribute__((visibility("default"))) int gtcarport_run(int argc, char** argv) {
+    gt3r::log_set_level(gt3r::LogLevel::Warn);
+    return gt4r::tool::gt3port_main(argc, argv);
+}
+#else
 int main(int argc, char** argv) {
     gt3r::log_set_level(gt3r::LogLevel::Warn);
     return gt4r::tool::gt3port_main(argc, argv);
 }
+#endif

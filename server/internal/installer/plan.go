@@ -30,8 +30,14 @@ type folder struct {
 // stageArchive verifies the downloaded ZIP and unpacks its mod folders into <workRel>/incoming.
 func stageArchive(ctx context.Context, opts Options, fsys FileSystem, workRel string) ([]folder, error) {
 	work := fsys.Local(workRel)
-	if work == "" && (opts.Converter != "" || opts.CarPort != "") {
+	if work == "" && opts.Converter != "" {
 		return nil, fmt.Errorf("conversions are not available on this device")
+	}
+	if work == "" && opts.CarPort != "" {
+		// The converter writes real files: the cars are converted in a local folder, then copied in.
+		return stageLocally(opts, fsys, workRel, func(local *localFS) ([]folder, error) {
+			return stageArchive(ctx, opts, local, ".")
+		})
 	}
 	// The verified copy of the ZIP: in the transaction folder when it is a real one, else a temporary folder.
 	copyDir := work

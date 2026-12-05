@@ -83,8 +83,25 @@ system folder picker and keeps the permission. The Go installer now works throug
 the app (`server/cmd/gtmodinstall-android`, a c-shared library; `client/android/src/.../GameFolders.java`). The
 provider never moves a file over an existing name, so state files are now replaced in three steps: write
 `<name>.new`, remove the old file, then move. Readers fall back to `<name>.new`. Phones get a single-column layout:
-filters in drop-down lists, and the mod list and details as separate pages. Car and PCSX2 conversions are desktop
-only.
+filters in drop-down lists, and the mod list and details as separate pages. PCSX2 conversions are desktop only.
+
+Car conversions on Android (added the same day): gtcarport builds as `libgtcarport.so` for Android
+(`converter/gtcarport.cmake`, entry `gtcarport_run`; only it and `gtcarport_set_opener` are exported, so SDL's
+`JNI_OnLoad` stays hidden). The installer gains `Options.RunCarPort` (an in-process converter) and `stageLocally`,
+which converts in a local temporary folder and copies the result into a folder that has no real path. The Android
+library passes a `carport` callback. The app picks disc images with the system file picker and keeps read permission.
+The converter gets `/gtmm-content/<percent-encoded URI>` and opens it through the app: the library defines its own
+hidden `fopen64`. SDL on Android looks for any file it cannot open in the app's assets, through Java the converter has
+not set up, which crashes. So the converter now reads only files that exist and lists only folders that exist
+(`read_file`, `load_ini`, `files_in`). The phone layout has a Disc cars row and shows Install for GT3 Revisited. On
+phones the car picker fills the screen and a tap on a row chooses the car. The GT3 → GT4R picker now says the cars keep
+their own wheels.
+
+Verified in the emulator with real GT3 (v1.10) and GT4 (v1.01) discs:
+- GT3 → GT4R: the GT3 disc's 234 cars listed; two converted and installed with their own GT3 wheels;
+- GT4 → GT3R: the GT4 disc's 722 cars listed; two converted and installed with their own GT4 wheels;
+- GT PSP Supercars 1.2 converted and installed into GT3 Revisited;
+- cars installed before start ticked when the picker is opened again.
 
 Verified in the Android 16 emulator (x86_64) with the GT3R 0.9.3 and GT4R 0.1.4 release APKs:
 - the catalog over HTTPS (KDAB OpenSSL);

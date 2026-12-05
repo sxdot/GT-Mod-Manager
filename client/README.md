@@ -21,8 +21,14 @@ their user data folder, mods included, in their private storage and show it to o
 provider. The first time a game's folder is needed, the app opens Android's folder picker at that folder. The player
 taps **Use this folder** and **Allow**, and the app keeps the permission. The installer runs inside the app as a
 library (`server/cmd/gtmodinstall-android`). It does the same verified install, rollback and uninstall through the
-provider (`client/android/src/org/gtmods/manager/GameFolders.java`). Phones get a single-column layout. The GT3
-Revisited car conversion and PCSX2 pack conversion need desktop programs and are not available on Android.
+provider (`client/android/src/org/gtmods/manager/GameFolders.java`). Phones get a single-column layout.
+
+Car conversions work on Android too: **Install for GT3 Revisited** and the **Disc cars** buttons (GT3 → GT4R,
+GT4 → GT3R). The converter is built from GT4 Revisited's source as `libgtcarport.so` and runs inside the app. The
+player picks each disc image once with the system file picker, and the app keeps read access. The converter cannot
+open those documents by path, so the app passes `/gtmm-content/<percent-encoded URI>` and opens them itself; the library
+defines its own hidden `fopen64` for that (`converter/gtcarport.cpp`). Conversions run in the app's cache folder and are
+then copied into the game's mods folder. PCSX2 pack conversion is still desktop only.
 
 Requirements: Qt 6.12 for Android (`aqt install-qt all_os android 6.12.1 android_arm64_v8a`, plus `android_x86_64`
 for the emulator, and the matching `linux desktop` Qt as the host), the Android SDK (platform 36 or later, build-tools)

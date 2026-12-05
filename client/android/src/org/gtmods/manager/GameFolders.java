@@ -109,6 +109,65 @@ public final class GameFolders {
         }
     }
 
+    // --- the player's disc images ---
+
+    /** The file picker for a disc image (any file: providers rarely know a type for .iso or .chd). */
+    public static Intent discIntent() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        return i;
+    }
+
+    /** The picked disc image (the picker's result intent), kept readable: its URI, or "" when it cannot be kept. */
+    public static String keepDisc(Context c, Intent result) {
+        Uri uri = result != null ? result.getData() : null;
+        if (uri == null)
+            return "";
+        try {
+            c.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException e) {
+            Log.i(TAG, "Cannot keep " + uri + ": " + e);
+            return "";
+        }
+        return uri.toString();
+    }
+
+    /** Whether a kept disc image is still there and readable. */
+    public static boolean discUsable(Context c, String uri) {
+        int fd = openDisc(c, uri);
+        if (fd < 0)
+            return false;
+        try {
+            ParcelFileDescriptor.adoptFd(fd).close();
+        } catch (Exception e) {
+        }
+        return true;
+    }
+
+    /** A disc image's name, for the player. */
+    public static String discName(Context c, String uri) {
+        try (Cursor cursor = c.getContentResolver().query(Uri.parse(uri), new String[] {Document.COLUMN_DISPLAY_NAME},
+                                                          null, null, null)) {
+            if (cursor != null && cursor.moveToFirst())
+                return cursor.getString(0);
+        } catch (Exception e) {
+        }
+        return Uri.parse(uri).getLastPathSegment();
+    }
+
+    /** A read-only file descriptor of a disc image, which the caller owns; or -1. */
+    public static int openDisc(Context c, String uri) {
+        try {
+            ParcelFileDescriptor fd = c.getContentResolver().openFileDescriptor(Uri.parse(uri), "r");
+            return fd == null ? -1 : fd.detachFd();
+        } catch (Exception e) {
+            Log.i(TAG, "Cannot open " + uri + ": " + e);
+            return -1;
+        }
+    }
+
     // --- the installer's file operations ---
 
     private static Uri document(String tree, String path) {

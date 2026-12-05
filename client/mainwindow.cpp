@@ -403,6 +403,15 @@ private:
             folders->addWidget(button, 1);
         }
         rows->addLayout(folders);
+        auto *cars = new QHBoxLayout();
+        cars->addWidget(label(QStringLiteral("Disc cars"), "muted", parent));
+        for (const QString &key : {QStringLiteral("gt4r"), QStringLiteral("gt3r")}) {
+            auto *button = new QPushButton(key == QStringLiteral("gt4r") ? QStringLiteral("GT3 → GT4R") : QStringLiteral("GT4 → GT3R"), parent);
+            button->setAccessibleName(key == QStringLiteral("gt4r") ? QStringLiteral("GT3 cars for GT4R") : QStringLiteral("GT4 cars for GT3R"));
+            connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
+            cars->addWidget(button, 1);
+        }
+        rows->addLayout(cars);
         return rows;
     }
 
@@ -463,8 +472,11 @@ private:
         manage->addWidget(rollback_, phone ? 1 : 0);
         manage->addWidget(uninstall_, phone ? 1 : 0);
         if (phone) {
-            // GT3 Revisited car conversion needs the desktop converter.
-            installGt3_->hide();
+            // Rows of their own: the buttons are wide.
+            layout->addLayout(manage);
+            layout->addWidget(installGt3_);
+            manage = new QHBoxLayout();
+            manage->addWidget(uninstallGt3_, 1);
         } else {
             manage->addWidget(installGt3_);
             manage->addWidget(uninstallGt3_);
@@ -815,14 +827,14 @@ private:
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
         const bool gt4Cars = release && release->game == QStringLiteral("gt4r") && release->category == QStringLiteral("cars");
-        installGt3_->setVisible(!phone && gt4Cars && !installedOnly_);
+        installGt3_->setVisible(gt4Cars && !installedOnly_);
         installGt3_->setEnabled(gt4Cars && release->canDownload() && installer_.available() &&
             !installer_.carPortProgram().isEmpty() && !busy);
         if (gt4Cars && !gt3InstalledVersion_.isEmpty())
             installGt3_->setText(QStringLiteral("Reinstall for GT3 Revisited"));
         else
             installGt3_->setText(QStringLiteral("Install for GT3 Revisited"));
-        uninstallGt3_->setVisible(!phone && gt4Cars && !gt3InstalledVersion_.isEmpty());
+        uninstallGt3_->setVisible(gt4Cars && !gt3InstalledVersion_.isEmpty());
         uninstallGt3_->setEnabled(installer_.available() && !busy);
         installGt3_->setToolTip(gt4Cars && installer_.carPortProgram().isEmpty() ?
             QStringLiteral("The gtcarport converter is missing from this GT Mod Manager installation.") :
@@ -936,11 +948,47 @@ private:
         return prompt.exec() == QMessageBox::Yes;
     }
 
+    // A disc image as the player knows it: its file name on Android (a content URI), else its path.
+    QString discName(const QString &disc) const
+    {
+#ifdef Q_OS_ANDROID
+        if (disc.startsWith(QStringLiteral("content://")))
+            return QJniObject::callStaticMethod<jstring>("org/gtmods/manager/GameFolders", "discName",
+                "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;", androidContext().object(),
+                QJniObject::fromString(disc).object<jstring>()).toString();
+#endif
+        return QDir::toNativeSeparators(disc);
+    }
+
     // A game's disc image: the one chosen before while it is still there, else the one the game itself last opened (its
     // config.ini beside the mods folder, [game] disc), else the player chooses one. The choice is kept under `setting`.
     QString discImage(const QString &game, const QString &setting, const QString &title)
     {
         QSettings settings;
+#ifdef Q_OS_ANDROID
+        // A content URI the player picked once, readable for good (GameFolders.keepDisc).
+        Q_UNUSED(game);
+        const QString kept = settings.value(setting).toString();
+        if (!kept.isEmpty() && QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "discUsable",
+                "(Landroid/content/Context;Ljava/lang/String;)Z", androidContext().object(),
+                QJniObject::fromString(kept).object<jstring>()))
+            return kept;
+        QMessageBox::information(this, QStringLiteral("Disc image"), title + QStringLiteral(" (.iso or .chd)."));
+        QEventLoop wait;
+        QString picked;
+        QtAndroidPrivate::startActivity(QJniObject::callStaticMethod<jobject>("org/gtmods/manager/GameFolders",
+            "discIntent", "()Landroid/content/Intent;"), 2, [&](int, int resultCode, const QJniObject &data) {
+            if (resultCode == -1 /* RESULT_OK */)
+                picked = QJniObject::callStaticMethod<jstring>("org/gtmods/manager/GameFolders", "keepDisc",
+                    "(Landroid/content/Context;Landroid/content/Intent;)Ljava/lang/String;", androidContext().object(),
+                    data.object()).toString();
+            QMetaObject::invokeMethod(&wait, &QEventLoop::quit, Qt::QueuedConnection);
+        });
+        wait.exec();
+        if (!picked.isEmpty())
+            settings.setValue(setting, picked);
+        return picked;
+#endif
         const QString saved = settings.value(setting).toString();
         if (!saved.isEmpty() && QFileInfo(saved).isFile())
             return saved;
@@ -1048,7 +1096,7 @@ private:
             QStringLiteral("Convert %1 %2 into GT3 Revisited cars and install them?\n\n"
                            "Each car keeps its own body, figures and pictures; a similar Gran Turismo 3 car lends its "
                            "suspension, brakes, tires and engine sound.\n\nMods folder: %3\nGran Turismo 3 disc: %4\n\nClose the game before changing mods.")
-                .arg(release.name, release.version, QDir::toNativeSeparators(folder), QDir::toNativeSeparators(disc))))
+                .arg(release.name, release.version, phone ? gameProfile(QStringLiteral("gt3r")).label + QStringLiteral(" › mods") : QDir::toNativeSeparators(folder), discName(disc))))
             return;
         auto archive = std::make_shared<QTemporaryDir>();
         if (!archive->isValid()) {
@@ -1093,24 +1141,13 @@ private:
         // The other disc's cars: label, name, maker, year per line.
         installerBusy_ = true;
         updateDownloadActions();
-        statusBar()->showMessage(QStringLiteral("Reading the cars of %1…").arg(QDir::toNativeSeparators(otherDisc)));
-        auto *process = new QProcess(this);
-        process->setWorkingDirectory(QFileInfo(converter).absolutePath());
-        connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-            if (error != QProcess::FailedToStart)
-                return;
-            process->deleteLater();
-            installerBusy_ = false;
-            updateDownloadActions();
-            statusBar()->showMessage(QStringLiteral("Could not start gtcarport: %1").arg(process->errorString()));
-        });
-        connect(process, &QProcess::finished, this,
-            [this, process, game, toGt4, folder, converter, ownDisc, otherDisc](int code, QProcess::ExitStatus status) {
-                process->deleteLater();
+        statusBar()->showMessage(QStringLiteral("Reading the cars of %1…").arg(discName(otherDisc)));
+        installer_.runCarPort({QStringLiteral("list"), toGt4 ? QStringLiteral("gt3") : QStringLiteral("gt4"), otherDisc},
+            [this, game, toGt4, folder, converter, ownDisc, otherDisc](int code, const QString &output, const QString &errors) {
                 installerBusy_ = false;
                 updateDownloadActions();
                 QList<QStringList> cars;
-                for (const QString &line : QString::fromUtf8(process->readAllStandardOutput()).split(u'\n', Qt::SkipEmptyParts)) {
+                for (const QString &line : output.split(u'\n', Qt::SkipEmptyParts)) {
                     QStringList fields = line.trimmed().isEmpty() ? QStringList() : line.split(u'\t');
                     if (fields.size() >= 2 && !fields[0].trimmed().isEmpty()) {
                         while (fields.size() < 4)
@@ -1119,10 +1156,10 @@ private:
                         cars.append(fields);
                     }
                 }
-                if (status != QProcess::NormalExit || code != 0 || cars.isEmpty()) {
+                if (code != 0 || cars.isEmpty()) {
                     QMessageBox warning(QMessageBox::Warning, QStringLiteral("Disc cars"),
-                        QStringLiteral("Could not read the cars of %1.\n\n%2").arg(QDir::toNativeSeparators(otherDisc),
-                            QString::fromUtf8(process->readAllStandardError()).trimmed()), QMessageBox::Ok, this);
+                        QStringLiteral("Could not read the cars of %1.\n\n%2").arg(discName(otherDisc), errors.trimmed()),
+                        QMessageBox::Ok, this);
                     warning.setTextFormat(Qt::PlainText);
                     warning.exec();
                     statusBar()->clearMessage();
@@ -1131,7 +1168,6 @@ private:
                 statusBar()->clearMessage();
                 pickDiscCars(game, toGt4, folder, converter, ownDisc, otherDisc, cars);
             });
-        process->start(converter, {QStringLiteral("list"), toGt4 ? QStringLiteral("gt3") : QStringLiteral("gt4"), otherDisc});
     }
 
     void pickDiscCars(const QString &game, bool toGt4, const QString &folder, const QString &converter, const QString &ownDisc,
@@ -1140,8 +1176,19 @@ private:
         // The cars installed before (cars/<label>_gt3.ini, or <label>_<disc serial>.ini from a GT4 disc) start chosen.
         const QString installedDir = QDir(folder).filePath(toGt4 ? QStringLiteral("gt3_disc_cars/cars") : QStringLiteral("gt4_disc_cars/cars"));
         QSet<QString> stems;
+#ifdef Q_OS_ANDROID
+        // The game's folder (a tree URI) holds the mods folder: listed through the game's documents provider.
+        const QString listed = QJniObject::callStaticMethod<jstring>("org/gtmods/manager/GameFolders", "list",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", androidContext().object(),
+            QJniObject::fromString(folder).object<jstring>(),
+            QJniObject::fromString(QStringLiteral("mods/") + (toGt4 ? QStringLiteral("gt3_disc_cars/cars") : QStringLiteral("gt4_disc_cars/cars"))).object<jstring>()).toString();
+        for (const QString &line : listed.split(u'\n', Qt::SkipEmptyParts))
+            if (line.startsWith(QStringLiteral("f ")) && line.endsWith(QStringLiteral(".ini")))
+                stems.insert(line.mid(2).chopped(4));
+#else
         for (const QString &file : QDir(installedDir).entryList({QStringLiteral("*.ini")}, QDir::Files))
             stems.insert(file.chopped(4));
+#endif
         const bool installed = !stems.isEmpty();
         auto wasInstalled = [&](const QString &label) {
             if (toGt4)
@@ -1156,10 +1203,12 @@ private:
         QDialog dialog(this);
         dialog.setWindowTitle(toGt4 ? QStringLiteral("Gran Turismo 3 cars for GT4 Revisited") : QStringLiteral("Gran Turismo 4 cars for GT3 Revisited"));
         dialog.resize(560, 640);
+        if (phone)
+            dialog.setWindowState(Qt::WindowMaximized); // a phone screen: the list fills it
         auto *layout = new QVBoxLayout(&dialog);
         auto *intro = new QLabel(toGt4 ?
             QStringLiteral("Choose the cars of your Gran Turismo 3 disc to drive in GT4 Revisited. Each keeps its own body, "
-                           "colors, power, gearing and tires; the most similar Gran Turismo 4 car lends its wheels, lamps and driver.") :
+                           "colors, wheels, power, gearing and tires; the most similar Gran Turismo 4 car lends its lamps and driver.") :
             QStringLiteral("Choose the cars of your Gran Turismo 4 disc to drive in GT3 Revisited. Each keeps its own body, "
                            "figures and pictures; a similar Gran Turismo 3 car lends its suspension, brakes, tires and engine sound."), &dialog);
         intro->setWordWrap(true);
@@ -1195,8 +1244,16 @@ private:
             auto *row = new QListWidgetItem(text, list);
             row->setData(Qt::UserRole, car[0]);
             row->setToolTip(car[0]);
-            row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
+            if (!phone)
+                row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
             row->setCheckState(wasInstalled(car[0]) ? Qt::Checked : Qt::Unchecked);
+        }
+        if (phone) {
+            // A finger chooses a car by its row: the check box alone is too small a target.
+            list->setStyleSheet(QStringLiteral("QListWidget::indicator { width: 26px; height: 26px; }"));
+            connect(list, &QListWidget::itemClicked, list, [](QListWidgetItem *row) {
+                row->setCheckState(row->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+            });
         }
         layout->addWidget(list, 1);
         auto *tools = new QHBoxLayout();
@@ -1268,10 +1325,10 @@ private:
             QStringLiteral("Convert %1 %2 and install %3 in %4?\n\nThey replace the disc cars installed before. Converting can "
                            "take a few minutes for many cars.\n\nMods folder: %5\n%6: %7\n%8: %9\n\nClose the game before changing mods.")
                 .arg(n).arg(n == 1 ? QStringLiteral("car") : QStringLiteral("cars"), n == 1 ? QStringLiteral("it") : QStringLiteral("them"),
-                     profile.label, QDir::toNativeSeparators(folder),
-                     toGt4 ? QStringLiteral("Gran Turismo 3 disc") : QStringLiteral("Gran Turismo 4 disc"), QDir::toNativeSeparators(otherDisc),
+                     profile.label, phone ? profile.label + QStringLiteral(" › mods") : QDir::toNativeSeparators(folder),
+                     toGt4 ? QStringLiteral("Gran Turismo 3 disc") : QStringLiteral("Gran Turismo 4 disc"), discName(otherDisc),
                      toGt4 ? QStringLiteral("Gran Turismo 4 disc") : QStringLiteral("Gran Turismo 3 disc"))
-                .arg(QDir::toNativeSeparators(ownDisc))))
+                .arg(discName(ownDisc))))
             return;
         InstallRequest request{folder, QStringLiteral("install"), entry, {}};
         request.carPort = converter;

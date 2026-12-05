@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,112 @@ import (
 // CarPortProgram is the converter bundled with GT Mod Manager that turns a GT4 Revisited car mod into a
 // GT3 Revisited car mod, reading the player's own Gran Turismo 3 disc for the donor cars.
 const CarPortProgram = "gtcarport"
+
+// runCarPort runs the converter with args and returns its report.
+func runCarPort(ctx context.Context, opts Options, args []string, timeout time.Duration) (string, error) {
+	conversion, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	log := &conversionLog{}
+	var err error
+	if opts.RunCarPort != nil {
+		err = opts.RunCarPort(conversion, args, log)
+	} else {
+		var converter string
+		if converter, err = carPortTool(opts); err == nil {
+			cmd := exec.CommandContext(conversion, converter, args...)
+			cmd.Dir = filepath.Dir(converter)
+			cmd.WaitDelay = 5 * time.Second
+			cmd.Stdout, cmd.Stderr = log, log
+			err = cmd.Run()
+		}
+	}
+	return strings.TrimSpace(string(log.data)), err
+}
+
+// checkCarPort reports a missing converter before any work.
+func checkCarPort(opts Options) error {
+	if opts.RunCarPort != nil {
+		return nil
+	}
+	_, err := carPortTool(opts)
+	return err
+}
+
+// stageLocally stages into a local temporary folder (in opts.TempDir) with stage, for a folder with no real path,
+// then copies the staged mod folders into <workRel>/incoming of fsys.
+func stageLocally(opts Options, fsys FileSystem, workRel string, stage func(*localFS) ([]folder, error)) ([]folder, error) {
+	dir, err := os.MkdirTemp(opts.TempDir, "gtmm-convert-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	local, err := openLocalFS(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer local.Close()
+	folders, err := stage(local)
+	if err != nil {
+		return nil, err
+	}
+	incoming := filepath.Join(workRel, "incoming")
+	if err := mkdirAll(fsys, incoming); err != nil {
+		return nil, err
+	}
+	for i := range folders {
+		from := filepath.Join(dir, "incoming", folders[i].ID)
+		to := filepath.Join(incoming, folders[i].ID)
+		if err := copyIn(from, fsys, to); err != nil {
+			return nil, err
+		}
+		digest, err := fingerprint(fsys, to)
+		if err != nil {
+			return nil, err
+		}
+		if digest != folders[i].Hash {
+			return nil, fmt.Errorf("the converted %s changed while it was copied", folders[i].ID)
+		}
+	}
+	return folders, nil
+}
+
+// copyIn copies the local folder from into fsys as to.
+func copyIn(from string, fsys FileSystem, to string) error {
+	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(to, rel)
+		switch {
+		case entry.IsDir():
+			return fsys.Mkdir(target)
+		case !entry.Type().IsRegular():
+			return fmt.Errorf("%s is not a regular file", rel)
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := fsys.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(out, in)
+		syncErr := out.Sync()
+		if closeErr := out.Close(); copyErr == nil {
+			copyErr = closeErr
+		}
+		if copyErr == nil {
+			copyErr = syncErr
+		}
+		return copyErr
+	})
+}
 
 // carPortTool is the bundled converter, by its absolute path.
 func carPortTool(opts Options) (string, error) {
@@ -28,8 +135,15 @@ func carPortTool(opts Options) (string, error) {
 	return converter, nil
 }
 
+// AppDiscPrefix names a disc image the app opens for the converter: the rest is its percent-encoded document URI.
+const AppDiscPrefix = "/gtmm-content/"
+
 // discFile is a disc image the player chose, by its absolute path; game names it in the errors.
 func discFile(image, game string) (string, error) {
+	// On Android a disc image is a document the app opens for the converter (see converter/gtcarport.cpp).
+	if strings.HasPrefix(image, AppDiscPrefix) && len(image) > len(AppDiscPrefix) && !strings.ContainsAny(image, "\n\x00") {
+		return image, nil
+	}
 	disc, err := filepath.Abs(image)
 	if err != nil || image == "" {
 		return "", fmt.Errorf("choose your %s disc image", game)
@@ -54,8 +168,7 @@ func DiscCarsFolder(key string) string {
 // stageDiscCars converts the chosen cars of the other game's disc into work/incoming/<DiscCarsFolder>: Gran Turismo 3's
 // for GT4 Revisited, Gran Turismo 4's for GT3 Revisited, with this game's disc for the cars they borrow from.
 func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, error) {
-	converter, err := carPortTool(opts)
-	if err != nil {
+	if err := checkCarPort(opts); err != nil {
 		return nil, err
 	}
 	mode, from, to := "gt4-to-gt3", "Gran Turismo 4", "Gran Turismo 3"
@@ -94,15 +207,7 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 	}
 	output := filepath.Join(work, "incoming", id)
 	args[3] = output
-	conversion, cancel := context.WithTimeout(ctx, 3*time.Hour)
-	defer cancel()
-	cmd := exec.CommandContext(conversion, converter, args...)
-	cmd.Dir = filepath.Dir(converter)
-	cmd.WaitDelay = 5 * time.Second
-	log := &conversionLog{}
-	cmd.Stdout, cmd.Stderr = log, log
-	runErr := cmd.Run()
-	summary := strings.TrimSpace(string(log.data))
+	summary, runErr := runCarPort(ctx, opts, args, 3*time.Hour)
 	if info, err := os.Lstat(filepath.Join(output, "mod.ini")); err != nil || !info.Mode().IsRegular() {
 		if runErr != nil {
 			return nil, fmt.Errorf("%s failed: %w. %s", CarPortProgram, runErr, summary)
@@ -136,8 +241,7 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 
 // portCars replaces each staged GT4 Revisited mod folder in work/incoming with its GT3 Revisited conversion.
 func portCars(ctx context.Context, opts Options, work string, folders []folder) error {
-	converter, err := carPortTool(opts)
-	if err != nil {
+	if err := checkCarPort(opts); err != nil {
 		return err
 	}
 	if !strings.HasPrefix(opts.Key, "gt3r-") {
@@ -153,15 +257,7 @@ func portCars(ctx context.Context, opts Options, work string, folders []folder) 
 			return fmt.Errorf("%s is not a car mod with a mod.ini", folders[i].ID)
 		}
 		output := filepath.Join(work, "carport-"+folders[i].ID)
-		conversion, cancel := context.WithTimeout(ctx, 30*time.Minute)
-		cmd := exec.CommandContext(conversion, converter, disc, source, output)
-		cmd.Dir = filepath.Dir(converter)
-		cmd.WaitDelay = 5 * time.Second
-		log := &conversionLog{}
-		cmd.Stdout, cmd.Stderr = log, log
-		err := cmd.Run()
-		cancel()
-		summary := strings.TrimSpace(string(log.data))
+		summary, err := runCarPort(ctx, opts, []string{disc, source, output}, 30*time.Minute)
 		if err != nil {
 			return fmt.Errorf("%s failed: %w. %s", CarPortProgram, err, summary)
 		}

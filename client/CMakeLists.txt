@@ -62,7 +62,6 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE 300
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_TARGET_SDK_VERSION 36)
-    set(GTMM_BUILD_CARPORT OFF CACHE BOOL "" FORCE)
 endif()
 
 include(CTest)
@@ -104,6 +103,12 @@ if(GTMM_BUILD_CARPORT)
     include(ExternalProject)
     set(carport_dir "${repository_root}/converter")
     set(carport_binary "${CMAKE_CURRENT_BINARY_DIR}/gtcarport${CMAKE_EXECUTABLE_SUFFIX}")
+    set(carport_built "<BINARY_DIR>/gtcarport${CMAKE_EXECUTABLE_SUFFIX}")
+    if(ANDROID)
+        # Android: libgtcarport.so, packed into the APK and called by the app (installerclient.cpp).
+        set(carport_binary "${CMAKE_CURRENT_BINARY_DIR}/gtcarport-${ANDROID_ABI}/libgtcarport.so")
+        set(carport_built "<BINARY_DIR>/libgtcarport.so")
+    endif()
     if(GTMM_GT4R_SOURCE)
         set(carport_source SOURCE_DIR "${GTMM_GT4R_SOURCE}")
     else()
@@ -122,8 +127,13 @@ if(GTMM_BUILD_CARPORT)
             -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY -DGT3R_FETCH_SDL=ON
             "-DCMAKE_EXE_LINKER_FLAGS=-static -static-libgcc -static-libstdc++")
     endif()
+    if(ANDROID)
+        set(carport_cross "-DCMAKE_TOOLCHAIN_FILE=${ANDROID_NDK}/build/cmake/android.toolchain.cmake"
+            -DANDROID_ABI=${ANDROID_ABI} -DANDROID_PLATFORM=android-${ANDROID_PLATFORM_LEVEL} -DANDROID_STL=c++_shared
+            -DGT3R_FETCH_SDL=ON)
+    endif()
     # The converter opens no window: SDL, when built from source on Linux, needs no X11 or Wayland libraries.
-    if(UNIX AND NOT APPLE)
+    if(UNIX AND NOT APPLE AND NOT ANDROID)
         list(APPEND carport_cross -DSDL_UNIX_CONSOLE_BUILD=ON)
     endif()
     ExternalProject_Add(gtcarport_build
@@ -132,9 +142,14 @@ if(GTMM_BUILD_CARPORT)
         CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DGT4R_BUILD_TOOLS=OFF -DGT4R_BUILD_TESTS=OFF
                    -DCMAKE_PROJECT_GT4Revisited_INCLUDE=${carport_dir}/gtcarport.cmake ${carport_cross}
         BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target gtcarport
-        INSTALL_COMMAND ${CMAKE_COMMAND} -E copy <BINARY_DIR>/gtcarport${CMAKE_EXECUTABLE_SUFFIX} "${carport_binary}"
+        INSTALL_COMMAND ${CMAKE_COMMAND} -E copy "${carport_built}" "${carport_binary}"
         UPDATE_COMMAND ""
         BUILD_ALWAYS TRUE
         BUILD_BYPRODUCTS "${carport_binary}")
     add_dependencies(gtmodmanager gtcarport_build)
+    if(ANDROID)
+        get_target_property(android_extra_libs gtmodmanager QT_ANDROID_EXTRA_LIBS)
+        set_target_properties(gtmodmanager PROPERTIES QT_ANDROID_EXTRA_LIBS "${android_extra_libs};${carport_binary}")
+        target_compile_definitions(gtmodmanager_ui PRIVATE GTMM_ANDROID_CARPORT)
+    endif()
 endif()

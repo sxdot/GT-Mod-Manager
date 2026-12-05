@@ -61,6 +61,9 @@ type Options struct {
 	AllowOverlaps                                   bool
 	Converter, DiscImage, TextureDumps              string
 	CarPort                                         string
+	// RunCarPort runs the converter in this process instead of the CarPort program (Android, where an app runs no
+	// programs of its own): args are the program's arguments, and its report goes to out.
+	RunCarPort func(ctx context.Context, args []string, out io.Writer) error
 	// FS, when set, is the folder that holds the mods folder and ModsDir is the mods folder's name in it (Android:
 	// the game's documents provider). Otherwise ModsDir is a real path.
 	FS FileSystem
@@ -281,11 +284,13 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	switch opts.Command {
 	case "install":
 		if opts.DiscCars {
-			work := m.fs.Local(workRel)
-			if work == "" {
-				return nil, fmt.Errorf("disc cars can only be converted on a computer")
+			if work := m.fs.Local(workRel); work != "" {
+				next.Folders, err = stageDiscCars(ctx, opts, work)
+			} else {
+				next.Folders, err = stageLocally(opts, m.fs, workRel, func(local *localFS) ([]folder, error) {
+					return stageDiscCars(ctx, opts, local.path)
+				})
 			}
-			next.Folders, err = stageDiscCars(ctx, opts, work)
 			if err != nil {
 				return nil, err
 			}

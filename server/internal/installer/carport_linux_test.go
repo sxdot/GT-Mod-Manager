@@ -2,6 +2,8 @@ package installer
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,5 +163,54 @@ printf "%d cars converted, 0 not\n" $#
 	}
 	if _, err := Run(context.Background(), Options{Command: "install", ModsDir: mods, Key: "gt4r-gt3-disc-cars", Version: "1", DiscCars: true}); err == nil {
 		t.Fatal("disc cars without a converter or cars were accepted")
+	}
+}
+
+// TestDiscCarsDocuments converts with an in-process converter into a folder with no real path (Android).
+func TestDiscCarsDocuments(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "mods"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	gt3, gt4 := filepath.Join(root, "gt3.iso"), filepath.Join(root, "gt4.iso")
+	for _, disc := range []string{gt3, gt4} {
+		if err := os.WriteFile(disc, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local, err := openLocalFS(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	run := func(ctx context.Context, args []string, out io.Writer) error {
+		if args[0] != "gt3-to-gt4" || args[1] != gt3 || args[2] != gt4 {
+			return fmt.Errorf("unexpected arguments %q", args)
+		}
+		if err := os.MkdirAll(filepath.Join(args[3], "cars"), 0700); err != nil {
+			return err
+		}
+		os.WriteFile(filepath.Join(args[3], "mod.ini"), []byte("[mod]\n"), 0600)
+		for _, label := range args[4:] {
+			os.WriteFile(filepath.Join(args[3], "cars", label+"_gt3.ini"), []byte(label), 0600)
+		}
+		fmt.Fprintf(out, "%d cars converted\n", len(args)-4)
+		return nil
+	}
+	opts := Options{Command: "install", ModsDir: "mods", FS: documentsFS{local}, TempDir: t.TempDir(),
+		Key: "gt4r-gt3-disc-cars", Version: "1", CarPort: CarPortProgram, RunCarPort: run,
+		DiscImage: gt4, OtherDisc: gt3, DiscCars: true, Cars: []string{"r34_gtr_v_99"}}
+	if result, err := Run(context.Background(), opts); err != nil || len(result.Installed) != 1 {
+		t.Fatalf("disc cars install failed: %+v %v", result, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "mods", "gt3_disc_cars", "cars", "r34_gtr_v_99_gt3.ini")); err != nil || string(data) != "r34_gtr_v_99" {
+		t.Fatalf("converted car: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "mods", "gt3_disc_cars", "car-conversion-log.txt")); err != nil {
+		t.Fatal(err)
+	}
+	opts.Command = "uninstall"
+	if _, err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
 	}
 }

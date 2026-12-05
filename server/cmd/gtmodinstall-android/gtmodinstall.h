@@ -17,6 +17,9 @@ typedef struct GtmmDocuments {
     int (*move)(void *context, const char *from, const char *to);
     /* Removes a file, or a folder with everything in it. */
     int (*remove)(void *context, const char *path);
+    /* Runs the gtcarport converter with its arguments, one a line; its exit status, with its report (standard output
+       and error) as malloc'd text in *output. NULL when the app has no converter. */
+    int (*carport)(void *context, const char *arguments, char **output);
 } GtmmDocuments;
 
 #ifdef __cplusplus
