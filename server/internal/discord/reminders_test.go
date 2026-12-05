@@ -25,13 +25,19 @@ func TestAnnounce(t *testing.T) {
 	defer server.Close()
 	apiBase = server.URL
 
-	r := &Reminder{Token: "tok", PublicURL: "https://example.test", AnnounceChannelID: "42", Client: server.Client()}
+	r := &Reminder{Token: "tok", PublicURL: "https://example.test", AnnounceChannelID: "42", AnnounceRoleID: "99", Client: server.Client()}
 	r.Announce(database.RaceEvent{ID: 7, Title: "Aussie Cup", Game: "gt4r", Organizer: "sx",
 		Description: "Line one\nLine two", StartsAt: 1800000000, Capacity: 12})
 
 	select {
 	case body := <-got:
 		content := body["content"].(string)
+		if !strings.HasPrefix(content, "<@&99> ") {
+			t.Errorf("announcement does not ping the role:\n%s", content)
+		}
+		if roles := body["allowed_mentions"].(map[string]any)["roles"].([]any); len(roles) != 1 || roles[0] != "99" {
+			t.Errorf("allowed role mentions = %v, want [99]", roles)
+		}
 		for _, want := range []string{"New race scheduled: Aussie Cup", "GT4-Revisited", "<t:1800000000:F>",
 			"Organized by sx", "12 drivers max", "> Line one\n> Line two", "https://example.test/races#race-7"} {
 			if !strings.Contains(content, want) {

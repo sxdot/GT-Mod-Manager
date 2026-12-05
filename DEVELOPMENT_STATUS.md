@@ -61,3 +61,5 @@ Race sign-ups take a Discord username (validated to current username rules, lowe
 Race reminders support several lead times: `RACE_REMINDER_LEAD` is a comma list (production: `24h,12h,30m`). Sent reminders are recorded in `race_reminders(event_id, lead_seconds)`; when several leads are reached at once (late-scheduled race or restart), only one DM goes out and the longer leads are marked sent. Covered by `TestDueRaceReminders`. First production reminders and a test DM succeeded on December 4, 2026. Backup `repository.db.bak-202612042310-reminders`.
 
 New races are announced in #online-play (`DISCORD_ANNOUNCE_CHANNEL_ID`) with a Discord timestamp, organizer, details, and RSVP link; mentions are disabled. Covered by `TestAnnounce` against a stub Discord API. Race 2 predated the feature and was announced manually on December 4, 2026. The schedule form can sign the organizer up as a driver (Discord username + server nickname) in the same transaction as the race; on by default.
+
+Race announcements ping the @online racers role (`DISCORD_ANNOUNCE_ROLE_ID`); the role is mentionable, and allowed_mentions permits only that role. Covered by `TestAnnounce`.

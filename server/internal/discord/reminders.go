@@ -29,6 +29,7 @@ type Reminder struct {
 	Client    *http.Client
 
 	AnnounceChannelID string // optional channel told about newly scheduled races
+	AnnounceRoleID    string // optional role pinged by announcements
 }
 
 // Run checks for due reminders every minute until ctx ends.
@@ -117,6 +118,11 @@ func (r *Reminder) Announce(event database.RaceEvent) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		var b strings.Builder
+		var roles []string
+		if r.AnnounceRoleID != "" {
+			fmt.Fprintf(&b, "<@&%s> ", r.AnnounceRoleID)
+			roles = []string{r.AnnounceRoleID}
+		}
 		fmt.Fprintf(&b, "🏁 **New race scheduled: %s** (%s)\n", event.Title, gameName(event.Game))
 		fmt.Fprintf(&b, "🕒 <t:%d:F> (<t:%d:R>) · shown in your own time zone\n", event.StartsAt, event.StartsAt)
 		fmt.Fprintf(&b, "Organized by %s", event.Organizer)
@@ -130,7 +136,7 @@ func (r *Reminder) Announce(event database.RaceEvent) {
 			fmt.Fprintf(&b, "\n> %s", strings.ReplaceAll(string(desc), "\n", "\n> "))
 		}
 		fmt.Fprintf(&b, "\n\nRSVP here: %s/races#race-%d", r.PublicURL, event.ID)
-		if err := r.send(ctx, r.AnnounceChannelID, b.String(), nil); err != nil {
+		if err := r.sendMentions(ctx, r.AnnounceChannelID, b.String(), nil, roles); err != nil {
 			log.Printf("Race %d: announcement: %v", event.ID, err)
 			return
 		}
@@ -190,15 +196,23 @@ func (r *Reminder) dm(ctx context.Context, userID, content string) error {
 }
 
 func (r *Reminder) send(ctx context.Context, channelID, content string, users []string) error {
+	return r.sendMentions(ctx, channelID, content, users, nil)
+}
+
+// sendMentions posts a message that may ping only the listed users and roles.
+func (r *Reminder) sendMentions(ctx context.Context, channelID, content string, users, roles []string) error {
 	if users == nil {
 		users = []string{}
+	}
+	if roles == nil {
+		roles = []string{}
 	}
 	if len(content) > 1900 {
 		content = content[:1900] + "…"
 	}
 	body := map[string]any{
 		"content":          content,
-		"allowed_mentions": map[string]any{"parse": []string{}, "users": users},
+		"allowed_mentions": map[string]any{"parse": []string{}, "users": users, "roles": roles},
 	}
 	return r.call(ctx, http.MethodPost, "/channels/"+channelID+"/messages", body, nil)
 }

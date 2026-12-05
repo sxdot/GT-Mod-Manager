@@ -167,6 +167,7 @@ func main() {
 			ChannelID: os.Getenv("DISCORD_REMINDER_CHANNEL_ID"), Leads: leads,
 			PublicURL: authAPI.PublicURL}
 		reminder.AnnounceChannelID = os.Getenv("DISCORD_ANNOUNCE_CHANNEL_ID")
+		reminder.AnnounceRoleID = os.Getenv("DISCORD_ANNOUNCE_ROLE_ID")
 		races.OnCreate = reminder.Announce
 		go reminder.Run(context.Background())
 		log.Printf("Discord race reminders enabled (%v before start)", leads)
