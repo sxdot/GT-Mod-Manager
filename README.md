@@ -48,6 +48,10 @@ If you find GT Mod Manager useful, you can support the project through Buy Me a 
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_the_project-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://www.buymeacoffee.com/sxdot)
 
+## License
+
+GT Mod Manager is free software under the GNU Lesser General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE); the LGPL builds on the GNU General Public License, version 3, in [COPYING](COPYING).
+
 ## Disclaimer
 
 This is an unofficial community project and is not affiliated
