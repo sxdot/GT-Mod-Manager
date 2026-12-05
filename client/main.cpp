@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "updater.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -28,5 +29,6 @@ int main(int argc, char **argv)
     }
     auto window = createMainWindow(origin);
     window->show();
+    checkForUpdates(window.get());
     return app.exec();
 }

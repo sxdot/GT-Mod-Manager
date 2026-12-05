@@ -22,6 +22,25 @@ Build the Linux AppImage on Ubuntu 24.04 after compiling the client.
 
 The package bundles the app, installer, and required Qt plugins. The Windows bundle uses Qt's windeployqt with both the app and installer executables. Build and test packages locally. Repository GitHub Actions is disabled.
 
+## Updates
+
+On launch the app asks GitHub for the latest release of sxdot/GT-Mod-Manager. When it is newer, the app offers
+Update now, Skip this version or Later, with the release notes under Show Details.
+
+- **AppImage:** downloads the new AppImage next to the running one, checks its size and its SHA-256 from the
+  release's SHA256SUMS, replaces the old file and restarts.
+- **Windows ZIP:** downloads the new ZIP into the app folder, and gtmodinstall verifies and unpacks it
+  (`-operation extract-update`). The app then moves each new file over its own, keeping replaced files as
+  `*.old` (removed on the next start), and restarts. If a file cannot be replaced, every change is undone.
+- **pacman or AUR package (`/opt/gt-mod-manager`), other `/usr` installs:** never updated by the app. It only says
+  that an update is out and to use the package manager.
+- **Other builds:** the app offers to open the release page.
+
+Packages are only downloaded from `https://github.com/sxdot/GT-Mod-Manager/releases/download/`. Set
+`GTMODMANAGER_NO_UPDATE_CHECK=1` to turn the check off. `GTMODMANAGER_UPDATE_API` points the check at a local test
+server; packages must then come from that server's origin. Each release must publish `SHA256SUMS` beside its
+packages, and its asset names must end in `-linux-x86_64.AppImage` and `-windows-x64.zip`.
+
 ## Release 0.3.0
 
 The `v0.3.0` GitHub release provides a Linux x86-64 AppImage, a Windows x64 standalone ZIP, and `SHA256SUMS`. Make the AppImage executable before running it. On Windows, extract the entire ZIP and keep the helpers (`gtmodinstall.exe`, `gtcarport.exe`), DLLs, and plugin directories alongside `gtmodmanager.exe`. Run `gtmodmanager --version` to check the desktop version.

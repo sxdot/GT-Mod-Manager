@@ -3,7 +3,7 @@ project(GTModManager VERSION 0.3.0 LANGUAGES CXX)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 
-add_library(gtmodmanager_ui STATIC mainwindow.cpp mainwindow.h theme.h installerclient.cpp installerclient.h gameprofiles.cpp gameprofiles.h)
+add_library(gtmodmanager_ui STATIC mainwindow.cpp mainwindow.h theme.h installerclient.cpp installerclient.h gameprofiles.cpp gameprofiles.h updater.cpp updater.h)
 target_compile_features(gtmodmanager_ui PUBLIC cxx_std_17)
 target_link_libraries(gtmodmanager_ui PUBLIC Qt6::Widgets Qt6::Network)
 target_include_directories(gtmodmanager_ui PUBLIC .)
