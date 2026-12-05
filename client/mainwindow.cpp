@@ -362,6 +362,16 @@ private:
             connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
             filters->addWidget(button);
         }
+
+        // The developer's support page, opened in the player's browser.
+        filters->addSpacing(8);
+        auto *support = new QPushButton(QStringLiteral("Support This App"), sidebar);
+        support->setToolTip(QStringLiteral("Buy the developer a coffee (opens buymeacoffee.com in your browser)"));
+        connect(support, &QPushButton::clicked, this, [this] {
+            if (!QDesktopServices::openUrl(QUrl(QStringLiteral("https://buymeacoffee.com/sxdot"))))
+                statusBar()->showMessage(QStringLiteral("Could not open https://buymeacoffee.com/sxdot"));
+        });
+        filters->addWidget(support);
         return sidebar;
     }
 
