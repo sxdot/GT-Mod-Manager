@@ -1,5 +1,14 @@
 # Development status
 
+## December 5, 2026: GT3 Revisited Web navigation
+
+Added a **GT3 Revisited Web** link beside Download app in the home, race calendar, and mod detail
+page headers. It uses the existing navigation button styling and opens `/gt3`; Caddy redirects
+that path to the separately hosted browser game at `/gt3/`. Visitors choose their own local ISO.
+
+Verified: fresh server tests (`GOMAXPROCS=2 go test -p 1 -count=1 ./server/...`),
+`go vet`, and the memory-limited Go server build. No database or runtime configuration changes.
+
 ## December 5, 2026: Android app
 
 The client builds for Android (Qt 6.12.1, NDK r30). GT3 and GT4 Revisited keep their mods folder in private storage
