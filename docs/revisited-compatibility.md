@@ -68,6 +68,12 @@ over to the next pack:
   with the brake on, and with the night lamps on. A shape whose picture changes, or which lies under a glow that only the
   lit build draws, becomes `brake` or `lamp`. GT3 Revisited multiplies the lens picture by its light, so lit lenses get
   about twice as bright, not haloed like GT4's glows.
+- **Lamp glows.** GT3 Revisited draws a mod car's night glows (head, tail and brake flares) from its car file's GTCI
+  block, which is the donor's, so they sat inside or beside the GT4 body. The converter copies the donor's
+  `cars/{day,eve,night}` and `menu/cars` files from the player's disc into the mod's `files/` as a model of the car's
+  own (`<label>_lamps`, named by `[car] model`). In the race files it replaces the lamp lists with the GT4 car's records
+  (car info +0x18 / +0x20 / +0x28, 0x70 bytes each): axes normalised, size, test point, colour, exponent and the brake
+  fade flag carried over. Heights get the same ride-height ramp as the body. That adds about 2 MB per car.
 - **Scripted bodies.** Bodies are decoded with GT4 Revisited's car settings: reflection passes kept apart (the export drops
   them) and the script's still registers set for brake and time of day.
 - **Known issue.** The Tuscani CCS's black glass roof shows body-colour bars in GT3 Revisited. They come from the roof glass

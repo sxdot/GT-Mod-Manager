@@ -30,6 +30,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -137,7 +138,7 @@ bool write_png(const std::string& path, const Picture& p) {
 // ---- GT3's cars ----
 
 struct Gt3Car {
-    std::string label, maker;
+    std::string label, maker, model;
     int drive = -1;
     float ps = 0, kg = 0;
 };
@@ -146,7 +147,7 @@ std::vector<Gt3Car> gt3_cars(const gt3r::data::CarDatabase& db) {
     using gt3r::data::TableId;
     std::vector<Gt3Car> out;
     for (const gt3r::data::Car& c : db.cars()) {
-        Gt3Car g{c.label, c.maker};
+        Gt3Car g{c.label, c.maker, db.model_of(c)};
         for (size_t i = 0; i < c.parts.size(); ++i) {
             const int t = gt3r::data::kCarPartTables[i];
             if (t == int(TableId::Engine))
@@ -392,11 +393,74 @@ struct Rows {
 struct Port {
     std::string src, out;                      // the mod's folder, the new mod's
     const std::vector<Gt3Car>* gt3 = nullptr;
+    const gt3r::Volume* vol = nullptr;            // the GT3 disc's files
     std::map<std::string, std::string> gt3_makers; // upper-case -> GT3's spelling
     std::map<std::string, IniDocument> maker_files; // the source mod's makers, by upper-case name
     std::map<std::string, std::string> makers_needed; // upper-case -> its name, for makers/<key>.ini
     int ported = 0, failed = 0;
 };
+
+// The donor's GT3 car file with the GT4 car's own lamps (docs/formats/model.md "Car info"): GT3 Revisited draws a car's
+// lamp glows from its car file's GTCI lists (+0x40 head, +0x48 tail, +0x50 brake; 0x80-byte records), which for a mod car
+// are the donor's, where its lamps are: inside or off a different body. GT4's lamp records (0x70 bytes: a 4x4 matrix scaled
+// by the lamp's size, a / b, the test point, colour, exponent, flags) are in the same frame as the body, which the glTF
+// body's lift by the ride heights moves up by `ramp(z)` against GT3's car frame. The new records go after the GTCI block,
+// the sections behind it moved along. Empty when the GT4 car has no lamps or the file is not as expected.
+Bytes with_gt4_lamps(ByteSpan gt3, ByteSpan gt4, const std::function<float(float)>& ramp) {
+    auto f32 = [](ByteSpan b, size_t o) { float v; std::memcpy(&v, b.data() + o, 4); return v; };
+    auto put = [](Bytes& b, size_t o, u32 v) { for (int k = 0; k < 4; ++k) b[o + size_t(k)] = u8(v >> (8 * k)); };
+    auto putf = [&](Bytes& b, size_t o, float v) { u32 u; std::memcpy(&u, &v, 4); put(b, o, u); };
+    if (gt3.size() < 0x18 || gt4.size() < 0x20) return {};
+    u32 off[6];
+    for (int i = 0; i < 6; ++i) off[i] = rd32(gt3, size_t(4 * i));
+    if (off[5] == 0 || off[5] > gt3.size()) off[5] = u32(gt3.size());
+    for (int i = 1; i < 5; ++i)
+        if (off[i + 1] < off[i]) return {};
+    if (off[2] - off[1] < 0x58 || std::memcmp(gt3.data() + off[1], "GTCI", 4) != 0) return {};
+    const u32 info = rd32(gt4, 0x10);
+    if (info == 0 || u64(info) + 0x30 > gt4.size()) return {};
+    struct List { u32 n, at; };
+    List lists[3];
+    u32 total = 0;
+    for (int l = 0; l < 3; ++l) {
+        lists[l] = {rd32(gt4, info + 0x18 + 8 * size_t(l)), rd32(gt4, info + 0x1C + 8 * size_t(l))};
+        if (lists[l].n > 32 || u64(lists[l].at) + 0x70ull * lists[l].n > gt4.size()) return {};
+        total += lists[l].n;
+    }
+    if (total == 0 || lists[0].n == 0) return {};
+    const u32 section = off[2] - off[1], grow = 0x80 * total;
+    Bytes g(gt3.begin() + off[1], gt3.begin() + off[2]);
+    g.resize(section + grow, 0);
+    u32 at = section;
+    for (int l = 0; l < 3; ++l) {
+        put(g, 0x40 + 8 * size_t(l), lists[l].n);
+        put(g, 0x44 + 8 * size_t(l), lists[l].n ? at : 0);
+        for (u32 i = 0; i < lists[l].n; ++i, at += 0x80) {
+            const size_t r = lists[l].at + 0x70ull * i;
+            for (int row = 0; row < 3; ++row) { // the axes, without the size GT4 scales them by
+                float v[3], len = 0;
+                for (int k = 0; k < 3; ++k) v[k] = f32(gt4, r + 16 * size_t(row) + 4 * size_t(k)), len += v[k] * v[k];
+                len = std::sqrt(len);
+                for (int k = 0; k < 3; ++k) putf(g, at + 16 * size_t(row) + 4 * size_t(k), len > 1e-6f ? v[k] / len : (k == row ? 1.0f : 0.0f));
+            }
+            const float px = f32(gt4, r + 0x30), py = f32(gt4, r + 0x34), pz = f32(gt4, r + 0x38);
+            putf(g, at + 0x30, px), putf(g, at + 0x34, py + ramp(pz)), putf(g, at + 0x38, pz), putf(g, at + 0x3C, 1.0f);
+            putf(g, at + 0x40, f32(gt4, r + 0x40)), putf(g, at + 0x44, f32(gt4, r + 0x44)), putf(g, at + 0x48, 1.0f);
+            const float tz = f32(gt4, r + 0x50);
+            putf(g, at + 0x4C, f32(gt4, r + 0x48)), putf(g, at + 0x50, f32(gt4, r + 0x4C) + ramp(tz)), putf(g, at + 0x54, tz);
+            for (int k = 0; k < 3; ++k) putf(g, at + 0x58 + 4 * size_t(k), f32(gt4, r + 0x54 + 4 * size_t(k)));
+            put(g, at + 0x64, std::min<u32>(32, rd32(gt4, r + 0x60)));
+            put(g, at + 0x68, rd32(gt4, r + 0x64) & 1); // a brake lamp that fades with the brake's ramp
+        }
+    }
+    put(g, 0x0C, rd32(g, 0x0C) + grow);
+    Bytes out(gt3.begin(), gt3.begin() + off[1]);
+    out.insert(out.end(), g.begin(), g.end());
+    out.insert(out.end(), gt3.begin() + off[2], gt3.end());
+    for (int i = 2; i < 6; ++i)
+        if (rd32(gt3, size_t(4 * i)) != 0) put(out, size_t(4 * i), rd32(gt3, size_t(4 * i)) + grow);
+    return out;
+}
 
 std::string tire_text(ByteSpan size) {
     const std::optional<db::TireSize> t = db::TireSize::read(size);
@@ -490,7 +554,7 @@ bool port_car(Port& p, const std::string& file) {
         if (!v.empty()) out.set(s, k, v);
     };
     float body_width = 0;
-    std::string model_file;
+    std::string model_file, lamp_model;
     if (!model_name.empty()) {
         const std::optional<Bytes> carf = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name);
         const Bytes pat = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name + ".pat").value_or(Bytes());
@@ -551,6 +615,33 @@ bool port_car(Port& p, const std::string& file) {
                 const Bytes glb = gt3r::export_glb(m);
                 model_file = "models/" + label + ".glb";
                 if (!gt3r::write_host_file(p.out + "/" + model_file, glb)) return fail("could not write " + model_file);
+                // The lamp glows where this body's lamps are: the donor's car files, renamed to a model of the car's own,
+                // with the GT4 car's lamp records.
+                if (p.vol && !donor->model.empty()) {
+                    const std::string own = label + "_lamps";
+                    auto ramp = [&](float z) {
+                        const float t = half_wb > 0 ? (z + half_wb) / (2 * half_wb) : 0.5f;
+                        return (ride_rear - ride_front) * t;
+                    };
+                    bool ok = true, any = false;
+                    for (const char* dir : {"cars/day/", "cars/eve/", "cars/night/", "menu/cars/"}) {
+                        const gt3r::Volume::Entry* e = p.vol->find(dir + donor->model);
+                        if (!e) {
+                            ok = std::string(dir) != "cars/day/" && ok;
+                            continue;
+                        }
+                        const Bytes donor_file = p.vol->read(*e);
+                        Bytes file = std::string(dir) == "menu/cars/" ? donor_file : with_gt4_lamps(donor_file, *carf, ramp);
+                        if (file.empty()) { ok = false; break; }
+                        any = any || std::string(dir) != "menu/cars/";
+                        const std::string folder = std::string(dir).substr(0, std::string(dir).find('/'));
+                        for (const std::string& d : {std::string("/files"), "/files/" + folder, "/files/" + std::string(dir, std::strlen(dir) - 1)})
+                            gt3r::host_make_dir(p.out + d);
+                        if (!gt3r::write_host_file(p.out + "/files/" + dir + own, file)) { ok = false; break; }
+                    }
+                    if (ok && any) lamp_model = own;
+                    else std::printf("  %s: the donor's lamp glows are kept\n", label.c_str());
+                }
             } catch (const std::exception& e) {
                 std::printf("  %s: body not converted (%s); the donor's body is used\n", label.c_str(), e.what());
             }
@@ -566,6 +657,7 @@ bool port_car(Port& p, const std::string& file) {
     out.set("car", "category", get("car", "category") == "racing" ? "race" : "production");
     out.set("car", "donor", donor->label);
     if (!model_file.empty()) out.set("car", "fit_body", "no");
+    if (!lamp_model.empty()) out.set("car", "model", lamp_model);
 
     out.set("body", "weight_kg", std::to_string(ch->weight_kg));
     if (ch->front_weight_pct) out.set("body", "front_weight_pct", std::to_string(ch->front_weight_pct));
@@ -668,7 +760,7 @@ int run(const std::string& gt3_disc, std::string src, std::string out) {
     }
     const std::vector<Gt3Car> cars = gt3_cars(db);
     Port p;
-    p.src = src, p.out = out, p.gt3 = &cars;
+    p.src = src, p.out = out, p.gt3 = &cars, p.vol = &disc->volume();
     for (const Gt3Car& c : cars) p.gt3_makers[upper(c.maker)] = c.maker;
     for (const std::string& f : files_in(src + "/makers"))
         if (f.size() > 4 && f.compare(f.size() - 4, 4, ".ini") == 0)
