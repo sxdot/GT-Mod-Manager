@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Analytics · GT Mod Manager</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .analytics { max-width: 1200px; margin: 0 auto; padding: 24px; display: grid; gap: 20px; }
+        .analytics .hero { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; padding: 28px; }
+        .analytics h1 { margin: 4px 0 0; }
+        .range { display: flex; gap: 6px; flex-wrap: wrap; }
+        .range button { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+        .range button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+        .stat, .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+        .stat .label { color: var(--muted); font-size: 13px; }
+        .stat .value { font-size: 28px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+        .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+        .panel h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+        .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+        .bars li { position: relative; display: flex; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 6px; overflow: hidden; font-size: 14px; }
+        .bars li::before { content: ""; position: absolute; inset: 0; width: var(--w); background: rgba(66,133,255,.18); z-index: 0; }
+        .bars li span { position: relative; z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bars li span:last-child { font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+        .chart svg { width: 100%; height: 220px; display: block; }
+        .chart .legend { display: flex; gap: 16px; color: var(--muted); font-size: 13px; margin-top: 6px; }
+        .chart .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+        th { color: var(--muted); font-weight: 600; }
+        td.num { text-align: right; font-variant-numeric: tabular-nums; }
+        code { font-size: 13px; }
+        .empty, .note { color: var(--muted); font-size: 14px; }
+        #error { color: #ff7b7b; }
+    </style>
+</head>
+<body>
+<header class="topbar">
+    <a href="/" class="brand"><span class="logo">GT</span><span>MOD MANAGER</span></a>
+    <nav>
+        <a href="/">Discover</a>
+        <a href="/races">Races</a>
+        <a href="/admin/analytics" aria-current="page">Analytics</a>
+    </nav>
+</header>
+<main class="analytics">
+    <section class="hero">
+        <div>
+            <div class="eyebrow">ADMINISTRATOR</div>
+            <h1>Site analytics</h1>
+            <p class="note">Human page views only; bots and scripts are counted separately. Visitors are unique IP addresses. Days are in UTC.</p>
+        </div>
+        <div class="range" role="group" aria-label="Time range">
+            <button data-days="1">24h</button>
+            <button data-days="7">7 days</button>
+            <button data-days="30" aria-pressed="true">30 days</button>
+            <button data-days="90">90 days</button>
+            <button data-days="365">1 year</button>
+        </div>
+    </section>
+    <p id="error" hidden></p>
+
+    <section class="stats">
+        <div class="stat"><div class="label">Page views</div><div class="value" id="s-views">–</div></div>
+        <div class="stat"><div class="label">Unique visitors</div><div class="value" id="s-visitors">–</div></div>
+        <div class="stat"><div class="label">Views today</div><div class="value" id="s-views-today">–</div></div>
+        <div class="stat"><div class="label">Visitors today</div><div class="value" id="s-visitors-today">–</div></div>
+        <div class="stat"><div class="label">Bot requests</div><div class="value" id="s-bots">–</div></div>
+        <div class="stat"><div class="label">All-time views</div><div class="value" id="s-all">–</div></div>
+    </section>
+
+    <section class="panel chart">
+        <h2>Traffic over time</h2>
+        <div id="chart"></div>
+        <div class="legend"><span><i style="background:#4285ff"></i>Page views</span><span><i style="background:#3ccf91"></i>Unique visitors</span></div>
+    </section>
+
+    <section class="panels">
+        <div class="panel"><h2>Countries</h2><ul class="bars" id="countries"></ul></div>
+        <div class="panel"><h2>Cities</h2><ul class="bars" id="cities"></ul></div>
+        <div class="panel"><h2>Browsers</h2><ul class="bars" id="browsers"></ul></div>
+        <div class="panel"><h2>Operating systems</h2><ul class="bars" id="os"></ul></div>
+        <div class="panel"><h2>Devices</h2><ul class="bars" id="devices"></ul></div>
+        <div class="panel"><h2>Top pages</h2><ul class="bars" id="pages"></ul></div>
+        <div class="panel"><h2>Referrers</h2><ul class="bars" id="referrers"></ul></div>
+    </section>
+
+    <section class="panel">
+        <h2>Top visitors</h2>
+        <div class="table-wrap"><table>
+            <thead><tr><th>IP address</th><th>Location</th><th>Browser</th><th>OS</th><th class="num">Views</th><th>Last seen</th></tr></thead>
+            <tbody id="visitors"></tbody>
+        </table></div>
+    </section>
+
+    <section class="panel">
+        <h2>Recent page views</h2>
+        <div class="table-wrap"><table>
+            <thead><tr><th>Time</th><th>Page</th><th>IP address</th><th>Location</th><th>Browser</th><th>OS</th><th>Device</th></tr></thead>
+            <tbody id="recent"></tbody>
+        </table></div>
+    </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const fmt = new Intl.NumberFormat();
+let current = null;
+
+function parseTime(value) {
+    if (!value) return null;
+    const iso = value.includes("T") ? value : value.replace(" ", "T") + "Z";
+    const d = new Date(iso);
+    return isNaN(d) ? null : d;
+}
+function when(value) {
+    const d = parseTime(value);
+    return d ? d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : value;
+}
+function el(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+}
+function bars(id, items) {
+    const list = $(id);
+    list.replaceChildren();
+    if (!items || !items.length) { list.append(el("li", "No data yet", "empty")); return; }
+    const max = Math.max(...items.map((i) => i.views));
+    for (const item of items) {
+        const li = el("li");
+        li.style.setProperty("--w", (item.views / max * 100).toFixed(1) + "%");
+        const label = el("span", item.label);
+        label.title = item.label;
+        li.append(label, el("span", fmt.format(item.views)));
+        list.append(li);
+    }
+}
+function rows(id, items, cells) {
+    const body = $(id);
+    body.replaceChildren();
+    if (!items.length) {
+        const tr = el("tr"); const td = el("td", "No data yet", "empty"); td.colSpan = 7; tr.append(td); body.append(tr); return;
+    }
+    for (const item of items) {
+        const tr = el("tr");
+        for (const [value, cls] of cells(item)) {
+            const td = el("td", undefined, cls);
+            if (cls === "code") { td.className = ""; td.append(el("code", value)); } else td.textContent = value;
+            tr.append(td);
+        }
+        body.append(tr);
+    }
+}
+function chart(daily, days) {
+    const byDate = new Map(daily.map((d) => [d.date, d]));
+    const points = [];
+    const today = new Date();
+    const span = Math.max(days, 1);
+    for (let i = span - 1; i >= 0; i--) {
+        const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
+        const key = d.toISOString().slice(0, 10);
+        const row = byDate.get(key) || { views: 0, visitors: 0 };
+        points.push({ key, views: row.views, visitors: row.visitors });
+    }
+    const W = 1000, H = 220, pad = 30;
+    const max = Math.max(1, ...points.map((p) => p.views));
+    const x = (i) => pad + (points.length === 1 ? (W - 2 * pad) / 2 : i * (W - 2 * pad) / (points.length - 1));
+    const y = (v) => H - pad - v / max * (H - 2 * pad);
+    const line = (key) => points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[key]).toFixed(1)}`).join(" ");
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+    for (const frac of [0, 0.5, 1]) {
+        const g = document.createElementNS(ns, "line");
+        g.setAttribute("x1", pad); g.setAttribute("x2", W - pad);
+        g.setAttribute("y1", y(max * frac)); g.setAttribute("y2", y(max * frac));
+        g.setAttribute("stroke", "#2b3140"); g.setAttribute("stroke-width", "1");
+        svg.append(g);
+        const t = document.createElementNS(ns, "text");
+        t.setAttribute("x", 2); t.setAttribute("y", y(max * frac) + 4);
+        t.setAttribute("fill", "#939daf"); t.setAttribute("font-size", "12");
+        t.textContent = fmt.format(Math.round(max * frac));
+        svg.append(t);
+    }
+    for (const [key, color] of [["views", "#4285ff"], ["visitors", "#3ccf91"]]) {
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("d", line(key));
+        path.setAttribute("fill", "none"); path.setAttribute("stroke", color);
+        path.setAttribute("stroke-width", "2.5"); path.setAttribute("vector-effect", "non-scaling-stroke");
+        svg.append(path);
+    }
+    points.forEach((p, i) => {
+        const hit = document.createElementNS(ns, "rect");
+        const w = (W - 2 * pad) / points.length;
+        hit.setAttribute("x", x(i) - w / 2); hit.setAttribute("width", w);
+        hit.setAttribute("y", 0); hit.setAttribute("height", H); hit.setAttribute("fill", "transparent");
+        const title = document.createElementNS(ns, "title");
+        title.textContent = `${p.key}: ${fmt.format(p.views)} views, ${fmt.format(p.visitors)} visitors`;
+        hit.append(title);
+        svg.append(hit);
+    });
+    $("chart").replaceChildren(svg);
+}
+
+async function load(days) {
+    current?.abort();
+    current = new AbortController();
+    document.querySelectorAll(".range button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.days === String(days))));
+    try {
+        const response = await fetch(`/api/v1/admin/analytics?days=${days}`, { credentials: "same-origin", signal: current.signal });
+        if (response.status === 401 || response.status === 403) { location.href = "/"; return; }
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const s = await response.json();
+        $("error").hidden = true;
+        $("s-views").textContent = fmt.format(s.views);
+        $("s-visitors").textContent = fmt.format(s.visitors);
+        $("s-views-today").textContent = fmt.format(s.viewsToday);
+        $("s-visitors-today").textContent = fmt.format(s.visitorsToday);
+        $("s-bots").textContent = fmt.format(s.botViews);
+        $("s-all").textContent = fmt.format(s.allTimeViews);
+        chart(s.daily || [], days);
+        for (const key of ["countries", "cities", "browsers", "os", "devices", "pages", "referrers"]) bars(key, s[key]);
+        rows("visitors", s.topVisitors, (v) => [[v.ip, "code"], [v.location], [v.browser], [v.os], [fmt.format(v.views), "num"], [when(v.lastSeen)]]);
+        rows("recent", s.recent, (v) => [[when(v.time)], [v.path, "code"], [v.ip, "code"], [v.location], [v.browser], [v.os], [v.device]]);
+    } catch (err) {
+        if (err.name === "AbortError") return;
+        $("error").textContent = err.message;
+        $("error").hidden = false;
+    }
+}
+
+document.querySelectorAll(".range button").forEach((b) => b.addEventListener("click", () => load(Number(b.dataset.days))));
+load(30);
+setInterval(() => {
+    if (document.visibilityState === "visible") {
+        const active = document.querySelector('.range button[aria-pressed="true"]');
+        load(Number(active?.dataset.days || 30));
+    }
+}, 60000);
+</script>
+</body>
+</html>

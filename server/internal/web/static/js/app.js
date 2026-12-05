@@ -18,6 +18,7 @@ async function refreshAccount() {
             logoutButton.hidden = true;
             uploadButton.hidden = true;
             moderationButton.hidden = true;
+            document.getElementById("analytics-link").hidden = true;
             submissionsButton.hidden = true;
             submissionsDialog.close();
             submissionsRequest?.abort();
@@ -35,6 +36,7 @@ async function refreshAccount() {
         document.getElementById("register-button").hidden = true;
         logoutButton.hidden = false;
         moderationButton.hidden = user.role !== "admin";
+        document.getElementById("analytics-link").hidden = user.role !== "admin";
         submissionsButton.hidden = false;
         await refreshUploadAvailability(user.role);
     } catch {

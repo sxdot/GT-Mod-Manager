@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"gtmodmanager/server/internal/analytics"
 	"gtmodmanager/server/internal/api"
 	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/discord"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -111,7 +113,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
@@ -144,6 +146,11 @@ func main() {
 	downloads.RegisterRoutes(mux)
 	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}
 	moderation.RegisterRoutes(mux)
+	retention, _ := strconv.Atoi(env("ANALYTICS_RETENTION_DAYS", "365"))
+	recorder := analytics.NewRecorder(db, env("ANALYTICS_GEOIP", "ip-api") == "ip-api", retention)
+	go recorder.Run(context.Background())
+	analyticsAPI := &api.AnalyticsAPI{Auth: authAPI}
+	analyticsAPI.RegisterRoutes(mux)
 	races := &api.RaceAPI{Auth: authAPI}
 	races.RegisterRoutes(mux)
 
@@ -204,7 +211,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           recorder.Middleware(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
