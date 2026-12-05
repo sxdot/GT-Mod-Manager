@@ -57,6 +57,18 @@ printf "1 cars converted\n"
 	if _, err := os.Stat(filepath.Join(mods, "fixture-cars", "car-conversion-log.txt")); err != nil {
 		t.Fatalf("conversion report missing: %v", err)
 	}
+	// Reinstalling the same version replaces the conversion, with no rollback copy of it.
+	result, err = Run(context.Background(), opts)
+	if err != nil || len(result.Installed) != 1 || result.Installed[0].Current.Version != "1" || result.Installed[0].Previous != nil {
+		t.Fatalf("reinstalling the conversion failed: %+v %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(mods, "fixture-cars", "cars", "fixture_car.ini")); err != nil {
+		t.Fatalf("reinstalled conversion missing: %v", err)
+	}
+	opts.CarPort = ""
+	if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "already installed") {
+		t.Fatalf("a plain install of the installed version was accepted: %v", err)
+	}
 }
 
 func TestRemovedElsewhere(t *testing.T) {

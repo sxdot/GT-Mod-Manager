@@ -218,7 +218,10 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	if !installed && opts.Command != "install" {
 		return nil, fmt.Errorf("this mod is not managed by the app")
 	}
-	if opts.Command == "install" && installed && current.Current.Version == opts.Version {
+	// A car conversion reinstalls over the same version (a newer converter, or the player's own disc): the converted
+	// folders are replaced and the rollback copy stays the one from before.
+	refresh := opts.Command == "install" && installed && current.Current.Version == opts.Version
+	if refresh && opts.CarPort == "" {
 		return nil, fmt.Errorf("this version is already installed")
 	}
 	if opts.Command == "rollback" && current.Previous == nil {
@@ -291,14 +294,16 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	for _, dir := range next.Folders {
 		j.Moves = append(j.Moves, relocation{From: filepath.Join(incoming, dir.ID), To: filepath.Join(m.mods, dir.ID)})
 	}
-	if current.Previous != nil {
+	if current.Previous != nil && !refresh {
 		j.Retire = current.Previous.Backup
 	}
 	if opts.Command == "uninstall" {
 		delete(db.Mods, opts.Key)
 	} else {
 		entry := Installation{Key: opts.Key, Current: next}
-		if installed {
+		if refresh {
+			entry.Previous = current.Previous
+		} else if installed {
 			previous := current.Current
 			previous.Backup = txn
 			entry.Previous = &previous
@@ -328,7 +333,7 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	if applyErr != nil {
 		return nil, applyErr
 	}
-	if opts.Command == "uninstall" || !installed {
+	if opts.Command == "uninstall" || !installed || refresh {
 		keepWork = false
 	}
 	return conflicts, nil
