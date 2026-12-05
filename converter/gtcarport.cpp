@@ -8,6 +8,8 @@
 // sound, the rims) is the GT3 car of the same label when the GT3 disc has one, else the GT3 car of the same drive closest in
 // power and weight. A maker GT3 lacks gets a makers/<key>.ini with its region.
 
+#include "carport.h"
+
 #include "gt4r/formats/db/car_export.h"
 #include "gt4r/formats/db/car_parts.h"
 #include "gt4r/formats/model/car_model.h"
@@ -25,7 +27,12 @@
 #include "formats/tex1.h"
 #include "game/data/car_database.h"
 
+#include "gt4r/disc/disc.h"
+#include "gt4r/formats/db/specdb.h"
+#include "gt4r/menu/program_tables.h"
+
 #include <algorithm>
+#include <filesystem>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -39,9 +46,7 @@
 
 namespace gt4r::tool {
 
-namespace {
-
-using gt3r::IniDocument;
+// ---- shared with gt3togt4.cpp (carport.h) ----
 
 // A folder's file names (no folders), sorted.
 std::vector<std::string> files_in(const std::string& dir) {
@@ -57,18 +62,13 @@ std::string upper(std::string s) {
     for (char& c : s) c = char(std::toupper(u8(c)));
     return s;
 }
-std::string fmt(double v, int decimals = 0) {
+std::string fmt(double v, int decimals) {
     char b[32];
     std::snprintf(b, sizeof b, "%.*f", decimals, v);
     return b;
 }
 
 // ---- pictures ----
-
-struct Picture {
-    u32 w = 0, h = 0;
-    std::vector<u32> rgba;
-};
 
 std::optional<Picture> read_tex1(const std::string& path) {
     const std::optional<Bytes> f = gt3r::read_host_file(path);
@@ -135,13 +135,52 @@ bool write_png(const std::string& path, const Picture& p) {
     return gt3r::write_host_file(path, b);
 }
 
+namespace {
+
+using gt3r::IniDocument;
+
 // ---- GT3's cars ----
 
 struct Gt3Car {
     std::string label, maker, model;
     int drive = -1;
     float ps = 0, kg = 0;
+    // The engine, for its sound: its layout ("L4", "V6", "Rotary"), aspiration ("NA", "TURBO"), cc and sound bank.
+    std::string layout, aspiration;
+    float cc = 0;
+    int sound = -1;
 };
+
+// The number in a displacement text ("1998cc", "2.0L"), in cc; 0 when there is none.
+float cc_of(const std::string& s) {
+    float v = 0;
+    bool seen = false;
+    for (char c : s) {
+        if (std::isdigit(u8(c))) v = v * 10 + float(c - '0'), seen = true;
+        else if (seen) break;
+    }
+    if (seen && v < 20 && s.find('.') != std::string::npos) { // litres
+        const size_t dot = s.find('.');
+        v = float(std::atof(s.c_str() + (dot > 0 ? dot - 1 : 0)) * 1000);
+    }
+    return v;
+}
+// An engine layout's kind and cylinder count ("L4", "I4", "Inline-4" -> "L4"; "Rotary"/"2Rotor" -> "R"), for matching.
+std::string engine_kind(std::string s) {
+    s = upper(s);
+    if (s.find("ROT") != std::string::npos || s.find("ROTOR") != std::string::npos) return "R";
+    char kind = 0;
+    int cyl = 0;
+    for (char c : s) {
+        if (!kind && (c == 'L' || c == 'I' || c == 'V' || c == 'W' || c == 'H' || c == 'F')) kind = c == 'I' ? 'L' : c == 'F' ? 'H' : c;
+        if (std::isdigit(u8(c))) cyl = cyl * 10 + (c - '0');
+    }
+    return kind && cyl ? std::string(1, kind) + std::to_string(cyl) : s;
+}
+bool turbo(const std::string& aspiration) {
+    const std::string a = upper(aspiration);
+    return a.find("TURBO") != std::string::npos || a.find("SUPER") != std::string::npos || a.find("SC") == 0;
+}
 
 std::vector<Gt3Car> gt3_cars(const gt3r::data::CarDatabase& db) {
     using gt3r::data::TableId;
@@ -151,7 +190,10 @@ std::vector<Gt3Car> gt3_cars(const gt3r::data::CarDatabase& db) {
         for (size_t i = 0; i < c.parts.size(); ++i) {
             const int t = gt3r::data::kCarPartTables[i];
             if (t == int(TableId::Engine))
-                if (auto e = db.engine(c.parts[i])) g.ps = float(e->power_ps);
+                if (auto e = db.engine(c.parts[i])) {
+                    g.ps = float(e->power_ps);
+                    g.layout = e->layout, g.aspiration = e->aspiration, g.cc = cc_of(e->displacement), g.sound = e->sound_id;
+                }
             if (t == int(TableId::Chassis))
                 if (auto ch = db.chassis(c.parts[i])) g.kg = float(ch->weight_kg);
             if (t == int(TableId::Drivetrain))
@@ -294,6 +336,8 @@ void bake_reflection(gt3r::scene::Model& m) {
         }
 }
 
+} // namespace
+
 // GT4 lights a lamp by drawing its lens with another picture (the brake lamps under callback 0 or the script's `brake`, the
 // lamps under callback 7 or `timezone`); GT3 Revisited lights the materials named brake_* (while braking) and lamp_*
 // (always). The body is built again with the brake on and with the lamps on; a shape whose triangles take another picture
@@ -373,6 +417,8 @@ void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake)
             else for (float& e : p.material.emission) e = 0.6f;
         }
 }
+
+namespace {
 
 // ---- one car ----
 
@@ -673,6 +719,12 @@ bool port_car(Port& p, const std::string& file) {
         }
         if (rm[0x0C]) out.set("body", "cd", fmt(rm[0x0C] / 100.0, 2));
     }
+    // The frontal area from the car's own size (about 0.82 x width x height, as iniEdit estimates it); else the donor's
+    // area would set the drag of a car of another size.
+    {
+        const float w = body_width > 500 ? body_width : 0, h = ch->height_mm;
+        if (w > 0 && h > 0) out.set("body", "frontal_area_m2", fmt(0.82 * w * 0.001 * h * 0.001, 2));
+    }
 
     out.set("powertrain", "type", "engine");
     if (en->points > 1) {
@@ -697,6 +749,27 @@ bool port_car(Port& p, const std::string& file) {
     set_kv("powertrain", "displacement", text(0x00));
     set_kv("powertrain", "layout", text(0x04));
     set_kv("powertrain", "aspiration", text(0x0C));
+    // The engine sound: the same car's on the GT3 disc (the donor's), else the GT3 engine most like this one (its layout
+    // and cylinders, its aspiration, then the nearest displacement), so a V8 does not sound like a four.
+    std::string sound_from;
+    if (donor->label != base) {
+        const std::string kind = engine_kind(text(0x04));
+        const bool boosted = turbo(text(0x0C));
+        const float cc = cc_of(text(0x00));
+        const Gt3Car* best = nullptr;
+        float best_score = 1e9f;
+        for (const Gt3Car& g : *p.gt3) {
+            if (g.sound < 0) continue;
+            float score = (engine_kind(g.layout) == kind ? 0.0f : 4.0f) + (turbo(g.aspiration) == boosted ? 0.0f : 2.0f);
+            score += cc > 0 && g.cc > 0 ? std::fabs(std::log(g.cc / cc)) * 3 : 1.0f;
+            score += std::fabs(std::log(std::max(1.0f, g.ps) / std::max(1.0f, peak.ps))) * 0.5f;
+            if (score < best_score) best_score = score, best = &g;
+        }
+        if (best && best != donor && !kind.empty()) {
+            out.set("powertrain", "sound_id", std::to_string(best->sound));
+            sound_from = best->label;
+        }
+    }
 
     out.set("drivetrain", "drive", kDrive[drive]);
     if (drive == 2 && dt->front_torque_pct && dt->front_torque_pct < 100) out.set("drivetrain", "front_torque_pct", std::to_string(dt->front_torque_pct));
@@ -733,8 +806,9 @@ bool port_car(Port& p, const std::string& file) {
             break;
         }
 
-    const std::string header = "; " + get("car", "name") + ", converted from a Gran Turismo 4 Revisited car mod by GT Mod Manager (gtcarport).\n"
-                               "; GT3's " + donor->label + " lends what the file leaves out (suspension geometry, brakes, compounds, engine sound, rims).\n";
+    std::string header = "; " + get("car", "name") + ", converted from a Gran Turismo 4 Revisited car mod by GT Mod Manager (gtcarport).\n"
+                         "; GT3's " + donor->label + " lends what the file leaves out (suspension geometry, brakes, compounds, engine sound, rims).\n";
+    if (!sound_from.empty()) header += "; Its engine sound is GT3's " + sound_from + "'s, the most alike engine.\n";
     const std::string body = header + out.serialize();
     if (!gt3r::write_host_file(p.out + "/cars/" + label + ".ini", ByteSpan(reinterpret_cast<const u8*>(body.data()), body.size())))
         return fail("could not write the car file");
@@ -812,18 +886,110 @@ int run(const std::string& gt3_disc, std::string src, std::string out) {
 
 } // namespace
 
-int gt3port_main(int argc, char** argv) {
-    if (argc != 4) {
-        std::fprintf(stderr, "usage: gtcarport <GT3 disc.iso|.chd> <car mod folder> <out folder>\n"
-                             "  a car mod of this game (exported cars) as a car mod of GT3 Revisited\n");
-        return 2;
-    }
+// The GT4 program's makers, tuners and countries by number, as GT4 Revisited names them (a car's maker, exported), the
+// makers in capitals as GT3's are.
+void name_makers(gt4r::Disc& disc, db::SpecDb& sdb) {
     try {
-        return run(argv[1], argv[2], argv[3]);
+        const std::shared_ptr<const gt3r::CoreImage> image = disc.program_image();
+        if (!image) return;
+        menu::ProgramTables names = menu::ProgramTables::find(image->program, image->load_address);
+        for (auto& [id, name] : names.makers) name = upper(name); // (as GT3 spells its makers: "NISSAN")
+        sdb.set_names(names.makers, names.tuners, names.countries);
+    } catch (const std::exception&) {
+        // (no names: the cars' makers stay unnamed)
+    }
+}
+
+// GT4 disc cars for GT3 Revisited: each exported as GT4 Revisited exports a car (its rows, models and pictures, db/car_export.h)
+// into a scratch mod beside `out`, then converted from there as a car mod is.
+int gt4_to_gt3(const std::string& gt4_disc, const std::string& gt3_disc, const std::string& out, const std::vector<std::string>& labels) {
+    const std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(gt4_disc);
+    gt3r::Volume* vol = &disc->volume();
+    auto read = [vol](const std::string& path) -> std::optional<Bytes> {
+        const gt3r::Volume::Entry* e = vol->find(path);
+        return e ? std::optional<Bytes>(vol->read(*e)) : std::nullopt;
+    };
+    db::SpecDb sdb(read, [vol](const std::string& dir) { return vol->list_dir(dir); }, "american");
+    name_makers(*disc, sdb);
+    std::string src = out;
+    while (src.size() > 1 && (src.back() == '/' || src.back() == '\\')) src.pop_back();
+    src += ".gt4-export";
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::u8path(src), ec);
+    const std::string source = !disc->info().description.empty() ? disc->info().description : disc->info().serial;
+    std::vector<std::string> chosen;
+    if (labels.size() == 1 && labels[0] == "all")
+        for (const db::CarEntry& c : sdb.cars()) chosen.push_back(c.label);
+    else
+        chosen = labels;
+    int missing = 0;
+    for (const std::string& l : chosen) {
+        std::string why;
+        if (!db::export_car(sdb, read, l, src, disc->info().key, source, &why)) {
+            std::printf("  %s: not exported from the GT4 disc (%s)\n", l.c_str(), why.c_str());
+            ++missing;
+        }
+    }
+    int code = 1;
+    if (gt3r::host_path_exists(src + "/mod.ini")) {
+        code = run(gt3_disc, src, out);
+        IniDocument m;
+        m.set("mod", "name", "Gran Turismo 4 cars");
+        m.set("mod", "version", "1");
+        m.set("mod", "author", "converted by GT Mod Manager");
+        m.set("mod", "description", "Cars of your Gran Turismo 4 disc (" + source + "), converted by GT Mod Manager. They hold that disc's data: for your own use.");
+        m.save(out + "/mod.ini");
+    } else {
+        std::printf("0 cars converted, %d not\n", missing);
+    }
+    std::filesystem::remove_all(std::filesystem::u8path(src), ec);
+    if (missing) std::printf("%d cars could not be exported from the GT4 disc\n", missing);
+    return code;
+}
+
+int list_gt4_cars(const std::string& gt4_disc) {
+    const std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(gt4_disc);
+    gt3r::Volume* vol = &disc->volume();
+    db::SpecDb sdb(
+        [vol](const std::string& path) -> std::optional<Bytes> {
+            const gt3r::Volume::Entry* e = vol->find(path);
+            return e ? std::optional<Bytes>(vol->read(*e)) : std::nullopt;
+        },
+        [vol](const std::string& dir) { return vol->list_dir(dir); }, "american");
+    for (const db::CarEntry& c : sdb.cars()) {
+        std::string name = c.name;
+        for (char& ch : name)
+            if (ch == '\t' || ch == '\n' || ch == '\r') ch = ' ';
+        std::printf("%s\t%s\t\t\n", c.label.c_str(), name.c_str()); // (a GT4 name starts with its maker)
+    }
+    return 0;
+}
+
+int gt3port_main(int argc, char** argv) {
+    const std::string mode = argc > 1 ? argv[1] : "";
+    std::vector<std::string> rest;
+    for (int i = 2; i < argc; ++i) rest.push_back(argv[i]);
+    try {
+        if (mode == "list" && rest.size() == 2 && (rest[0] == "gt3" || rest[0] == "gt4"))
+            return rest[0] == "gt3" ? list_gt3_cars(rest[1]) : list_gt4_cars(rest[1]);
+        if (mode == "gt3-to-gt4" && rest.size() >= 4)
+            return gt3_to_gt4(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
+        if (mode == "gt4-to-gt3" && rest.size() >= 4)
+            return gt4_to_gt3(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
+        if (argc == 4 && mode != "list" && mode != "gt3-to-gt4" && mode != "gt4-to-gt3") return run(argv[1], argv[2], argv[3]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
     }
+    std::fprintf(stderr, "usage: gtcarport <GT3 disc.iso|.chd> <car mod folder> <out folder>\n"
+                         "         a GT4 Revisited car mod (exported cars) as a car mod of GT3 Revisited\n"
+                         "       gtcarport list gt3|gt4 <disc>\n"
+                         "         the disc's cars: label, name, maker, year (tab-separated)\n"
+                         "       gtcarport gt3-to-gt4 <GT3 disc> <GT4 disc> <out folder> <label>... | all\n"
+                         "         Gran Turismo 3 cars as a car mod of GT4 Revisited\n"
+                         "       gtcarport gt4-to-gt3 <GT4 disc> <GT3 disc> <out folder> <label>... | all\n"
+                         "         Gran Turismo 4 cars as a car mod of GT3 Revisited\n");
+    return 2;
 }
 
 

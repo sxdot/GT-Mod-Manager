@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 
 	"gtmodmanager/server/internal/installer"
 )
@@ -25,8 +26,16 @@ func main() {
 	flag.StringVar(&opts.CarPort, "car-port", "", "bundled gtcarport executable: install a GT4 Revisited car mod into GT3 Revisited")
 	flag.StringVar(&opts.DiscImage, "disc", "", "matching local game disc image")
 	flag.StringVar(&opts.TextureDumps, "dumps", "", "optional local PCSX2 dumps directory")
+	flag.BoolVar(&opts.DiscCars, "disc-cars", false, "install: cars of the other game's disc (-other-disc), converted by -car-port")
+	flag.StringVar(&opts.OtherDisc, "other-disc", "", "disc-cars: the other game's disc image (Gran Turismo 3 for GT4 Revisited, 4 for GT3 Revisited)")
+	cars := flag.String("cars", "", "disc-cars: comma-separated car labels of the other disc, or all")
 	dest := flag.String("dest", "", "extract-update: the new folder to unpack a GT Mod Manager release ZIP into")
 	flag.Parse()
+	for _, label := range strings.Split(*cars, ",") {
+		if label = strings.TrimSpace(label); label != "" {
+			opts.Cars = append(opts.Cars, label)
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

@@ -80,3 +80,44 @@ over to the next pack:
   picture itself; the cause is not found yet.
 - **Reinstalling.** If GT3 Revisited's own mod screen removed a converted pack, every folder of the installed version
   is gone. The installer then drops the stale record, so the app can install the pack again.
+
+## Disc cars between the games
+
+**DISC CARS** in the sidebar installs the cars of one game's disc in the other game: **GT3 cars for GT4R** picks from
+the player's Gran Turismo 3 disc, **GT4 cars for GT3R** from their Gran Turismo 4 disc. The app finds both disc images
+the way the other conversions do (the one chosen before, else the game's own `config.ini` `[game] disc`, else it asks),
+lists the other disc's cars with `gtcarport list gt3|gt4 <disc>` and shows them with a search box and Select all /
+Select none. Cars installed before start ticked. **Install** runs the installer helper with `-disc-cars`, which calls
+`gtcarport gt3-to-gt4` or `gt4-to-gt3` into one folder, `gt3_disc_cars` (GT4 Revisited) or `gt4_disc_cars`
+(GT3 Revisited), managed under the key `gt4r-gt3-disc-cars` or `gt3r-gt4-disc-cars`. Choosing again replaces that
+folder with the new choice; ticking nothing and choosing **Remove all** uninstalls it. `car-conversion-log.txt` in the
+folder lists each car and its donor. The converted cars hold the player's disc data and are only for their own use.
+
+Converting all 234 GT3 cars takes about a minute.
+
+### GT3 cars in GT4 Revisited (`converter/gt3togt4.cpp`)
+
+Each GT3 car becomes a GT4 Revisited mod car (`cars/<label>_gt3.ini`, the format GT4 Revisited's PLAYING.md describes)
+with a body of its own:
+
+- **Donor.** GT4 Revisited draws a mod car's wheels, lamp glows, driver and shadow from its donor. The donor is the GT4
+  car with the same label, else one whose name covers at least 80 % of the GT3 name's words with the same year and
+  drive, else the nearest in power and weight with the same drive. 171 of the 234 cars find themselves.
+- **Figures.** Weight, dimensions, tracks, the torque curve (scaled so its peak matches the catalogue PS), rev limit,
+  gear ratios, tire sizes, price, year and category come from the GT3 database. `frontal_area_m2` is 0.82 x width x
+  height. The engine sound is the donor's when it is the same car, else the GT4 car's whose engine is most alike
+  (layout, aspiration, displacement).
+- **Body.** The menu model (no driver) at its top level of detail, exported as glTF. GT3's body frame sits at the car's
+  stock ride height (SUSPENSION +0x54); the converter lifts the body by it, since a glTF body has its origin on the
+  ground. Lamp lenses are tagged as in the GT4 direction (built again with the brake lamps on).
+- **Paint.** GT3 bakes each colour into its own body textures. Texels that differ between the first two paints are
+  paint; triangles that sample them become tintable `paint_*` materials over the computed white paint, and the
+  `[paints]` list carries each colour's name (carcolor) and RGB. Triangles that only touch paint texels keep the first
+  paint's picture with those texels dark, as window seals are. A car with one paint keeps its baked colour.
+- **Pictures.** The dealer picture and thumbnail are drawn by a software renderer (`converter/render.cpp`) from the
+  front three-quarters on the car's stock rims, with a soft ground shadow.
+
+### GT4 cars in GT3 Revisited
+
+`gtcarport gt4-to-gt3` exports each chosen car as GT4 Revisited's Car database export does (`db::export_car`, with the
+GT4 program's maker names) into a scratch folder, then converts it as a downloaded GT4 Revisited car pack (above).

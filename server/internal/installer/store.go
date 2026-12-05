@@ -66,6 +66,11 @@ type Options struct {
 	FS FileSystem
 	// TempDir holds the downloaded ZIP's verified copy when FS has no real path ("": the system's).
 	TempDir string
+	// DiscCars installs cars of the other game's disc (OtherDisc), converted by CarPort with this game's disc
+	// (DiscImage) for their donors, in place of a downloaded ZIP: Cars are their labels on that disc, or "all".
+	DiscCars  bool
+	OtherDisc string
+	Cars      []string
 }
 
 type Result struct {
@@ -80,7 +85,11 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if opts.Command != "list" && !keyPattern.MatchString(opts.Key) {
 		return result, fmt.Errorf("invalid game or mod key")
 	}
-	if opts.Command == "install" &&
+	if opts.Command == "install" && opts.DiscCars {
+		if !versionPattern.MatchString(opts.Version) || opts.CarPort == "" || len(opts.Cars) == 0 {
+			return result, fmt.Errorf("disc cars need a version, the converter and the cars to convert")
+		}
+	} else if opts.Command == "install" &&
 		(!versionPattern.MatchString(opts.Version) || !checksumPattern.MatchString(opts.SHA256) || opts.Archive == "") {
 		return result, fmt.Errorf("a version, ZIP path and SHA-256 are required")
 	}
@@ -271,6 +280,17 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	incoming := filepath.Join(workRel, "incoming")
 	switch opts.Command {
 	case "install":
+		if opts.DiscCars {
+			work := m.fs.Local(workRel)
+			if work == "" {
+				return nil, fmt.Errorf("disc cars can only be converted on a computer")
+			}
+			next.Folders, err = stageDiscCars(ctx, opts, work)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
 		next.Folders, err = stageArchive(ctx, opts, m.fs, workRel)
 		if err != nil {
 			return nil, err

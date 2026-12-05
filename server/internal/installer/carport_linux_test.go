@@ -100,3 +100,66 @@ func TestRemovedElsewhere(t *testing.T) {
 		t.Fatalf("uninstall after removal elsewhere failed: %+v %v", result, err)
 	}
 }
+
+func TestDiscCars(t *testing.T) {
+	root := t.TempDir()
+	mods := filepath.Join(root, "mods")
+	if err := os.Mkdir(mods, 0700); err != nil {
+		t.Fatal(err)
+	}
+	gt3, gt4 := filepath.Join(root, "gt3.iso"), filepath.Join(root, "gt4.iso")
+	for _, disc := range []string{gt3, gt4} {
+		if err := os.WriteFile(disc, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tool := filepath.Join(root, "gtcarport")
+	const script = `#!/bin/sh
+set -eu
+test "$1" = gt3-to-gt4
+test -f "$2"
+test -f "$3"
+out="$4"
+shift 4
+mkdir -p "$out/cars"
+printf '[mod]\nname = Gran Turismo 3 cars\n' > "$out/mod.ini"
+for label; do printf '[car]\nlabel = %s_gt3\n' "$label" > "$out/cars/${label}_gt3.ini"; done
+printf "%d cars converted, 0 not\n" $#
+`
+	if err := os.WriteFile(tool, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Command: "install", ModsDir: mods, Key: "gt4r-gt3-disc-cars", Version: "1", CarPort: tool,
+		DiscImage: gt4, OtherDisc: gt3, DiscCars: true, Cars: []string{"r34_gtr_v_99", "impreza_wrx_00_ext", "r34_gtr_v_99"}}
+	result, err := Run(context.Background(), opts)
+	if err != nil || len(result.Installed) != 1 || result.Installed[0].Current.Folders[0].ID != "gt3_disc_cars" {
+		t.Fatalf("disc cars install failed: %+v %v", result, err)
+	}
+	for _, car := range []string{"r34_gtr_v_99_gt3", "impreza_wrx_00_ext_gt3"} {
+		if _, err := os.Stat(filepath.Join(mods, "gt3_disc_cars", "cars", car+".ini")); err != nil {
+			t.Fatalf("%s missing: %v", car, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(mods, "gt3_disc_cars", "car-conversion-log.txt")); err != nil || !strings.Contains(string(data), "2 cars converted") {
+		t.Fatalf("conversion report: %q %v", data, err)
+	}
+	// Choosing again replaces the cars: one car now.
+	opts.Cars = []string{"r34_gtr_v_99"}
+	if _, err := Run(context.Background(), opts); err != nil {
+		t.Fatalf("reconverting failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(mods, "gt3_disc_cars", "cars", "impreza_wrx_00_ext_gt3.ini")); err == nil {
+		t.Fatal("a car no longer chosen stayed installed")
+	}
+	opts.Cars = []string{"../escape"}
+	if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "invalid car label") {
+		t.Fatalf("a bad label was accepted: %v", err)
+	}
+	opts.Cars, opts.OtherDisc = []string{"all"}, filepath.Join(root, "missing.iso")
+	if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "Gran Turismo 3 disc image is unavailable") {
+		t.Fatalf("a missing disc was accepted: %v", err)
+	}
+	if _, err := Run(context.Background(), Options{Command: "install", ModsDir: mods, Key: "gt4r-gt3-disc-cars", Version: "1", DiscCars: true}); err == nil {
+		t.Fatal("disc cars without a converter or cars were accepted")
+	}
+}
