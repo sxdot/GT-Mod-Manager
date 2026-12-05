@@ -49,13 +49,46 @@ a {
 }
 
 .topbar {
-    height: 72px;
+    min-height: 72px;
+    height: auto;
+    flex-wrap: wrap;
+    gap: 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 28px;
+    padding: 12px 28px;
     border-bottom: 1px solid var(--border);
     background: #14171f;
+}
+
+.brand-and-support {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    min-width: 0;
+}
+
+.brand-and-support .brand {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.coffee-support {
+    display: inline-flex;
+    flex-shrink: 0;
+    border-radius: 8px;
+}
+
+.coffee-support img {
+    display: block;
+    width: 188px;
+    height: 40px;
+}
+
+.coffee-support:focus-visible {
+    outline: 2px solid #91bbff;
+    outline-offset: 3px;
 }
 
 .brand {
@@ -73,6 +106,7 @@ a {
 }
 
 .topbar nav {
+    flex-wrap: wrap;
     --surface: #192538;
     --surface-hover: #253a56;
     --border: #344d70;

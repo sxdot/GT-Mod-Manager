@@ -1,5 +1,14 @@
 # Development status
 
+## December 5, 2026: Header support button
+
+Added the yellow Buy Me a Coffee button immediately after the GT Mod Manager brand on the home,
+race calendar, and mod detail pages. It links to `https://buymeacoffee.com/sxdot` in a new tab.
+The official button artwork from the GT3 Revisited Web README is served as a local SVG asset.
+The brand and support button stay grouped while the header and navigation wrap at smaller widths.
+
+Verified: fresh memory-limited server tests, vet, and build. No database or service configuration changes.
+
 ## December 5, 2026: GT3 Revisited Web navigation
 
 Added a **GT3 Revisited Web** link beside Download app in the home, race calendar, and mod detail
