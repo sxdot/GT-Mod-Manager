@@ -15,6 +15,7 @@
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -1032,7 +1033,40 @@ private:
                 loadCatalog();
             else
                 refreshInstalled();
+            if (code == 0 && !request.carPort.isEmpty())
+                showCarsInstalled(request, result);
         });
+    }
+
+    // The converted pack is in GT3 Revisited's mods folder: says so, with the converter's count from the report it
+    // leaves in each installed folder (car-conversion-log.txt).
+    void showCarsInstalled(const InstallRequest &request, const QJsonObject &result)
+    {
+        int converted = 0, failed = 0;
+        bool counted = false;
+        const QRegularExpression summary(QStringLiteral("(\\d+) cars converted, (\\d+) not"));
+        for (const auto item : result.value(QStringLiteral("installed")).toArray()) {
+            if (item.toObject().value(QStringLiteral("key")).toString() != QStringLiteral("gt3r-") + request.entry.slug)
+                continue;
+            for (const auto folder : item.toObject().value(QStringLiteral("current")).toObject().value(QStringLiteral("folders")).toArray()) {
+                QFile report(QDir(request.folder).filePath(folder.toObject().value(QStringLiteral("id")).toString() +
+                    QStringLiteral("/car-conversion-log.txt")));
+                if (!report.open(QIODevice::ReadOnly))
+                    continue;
+                const auto match = summary.match(QString::fromUtf8(report.readAll()));
+                if (match.hasMatch())
+                    converted += match.captured(1).toInt(), failed += match.captured(2).toInt(), counted = true;
+            }
+        }
+        QString text = QStringLiteral("%1 %2 has been converted and installed in GT3 Revisited.")
+            .arg(request.entry.name, request.entry.version);
+        if (counted)
+            text += failed ? QStringLiteral("\n\n%1 cars converted, %2 could not be converted.").arg(converted).arg(failed)
+                           : QStringLiteral("\n\n%1 cars converted.").arg(converted);
+        text += QStringLiteral("\n\nStart GT3 Revisited to find the cars at their makers' dealers.");
+        QMessageBox done(QMessageBox::Information, QStringLiteral("Install complete"), text, QMessageBox::Ok, this);
+        done.setTextFormat(Qt::PlainText);
+        done.exec();
     }
 
     void download(const InstallRequest &installRequest = {})
