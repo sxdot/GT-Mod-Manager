@@ -39,12 +39,18 @@ func (r *Reminder) Run(ctx context.Context) {
 	}
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
+	jobs := time.NewTicker(2 * time.Second)
+	defer jobs.Stop()
+	r.calendarJobs(ctx)
+	r.tick(ctx)
 	for {
-		r.tick(ctx)
 		select {
 		case <-ctx.Done():
 			return
+		case <-jobs.C:
+			r.calendarJobs(ctx)
 		case <-ticker.C:
+			r.tick(ctx)
 		}
 	}
 }
@@ -68,10 +74,17 @@ func gameName(game string) string {
 }
 
 func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
+	var currentStart int64
+	if err := r.DB.QueryRowContext(ctx, `SELECT starts_at,title,game FROM race_events WHERE id=?`, event.ID).Scan(&currentStart, &event.Title, &event.Game); err != nil || currentStart != event.StartsAt {
+		return
+	}
 	when := fmt.Sprintf("<t:%d:F> (<t:%d:R>)", event.StartsAt, event.StartsAt)
 	link := r.PublicURL + "/races#race-" + fmt.Sprint(event.ID)
 	var mentioned, unmatched, failed []string
 	for _, signup := range event.Signups {
+		if err := r.DB.QueryRowContext(ctx, `SELECT starts_at FROM race_events WHERE id=?`, event.ID).Scan(&currentStart); err != nil || currentStart != event.StartsAt {
+			return
+		}
 		userID, err := r.findMember(ctx, signup.DiscordName)
 		if err != nil {
 			log.Printf("Race %d: look up %q: %v", event.ID, signup.DiscordName, err)
@@ -242,14 +255,22 @@ func (r *Reminder) call(ctx context.Context, method, path string, body, out any)
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
-		if resp.StatusCode == http.StatusTooManyRequests && attempt < 3 {
+		if resp.StatusCode == http.StatusTooManyRequests {
 			var limit struct {
 				RetryAfter float64 `json:"retry_after"`
 			}
 			json.Unmarshal(data, &limit)
 			wait := time.Duration(limit.RetryAfter*float64(time.Second)) + 100*time.Millisecond
-			if wait > 30*time.Second {
-				wait = 30 * time.Second
+			if limit.RetryAfter <= 0 {
+				if headerWait, err := time.ParseDuration(resp.Header.Get("Retry-After") + "s"); err == nil {
+					wait = headerWait + 100*time.Millisecond
+				}
+			}
+			if wait < time.Second {
+				wait = time.Second
+			}
+			if wait > 30*time.Second || attempt >= 3 {
+				return &discordHTTPError{Status: resp.StatusCode, RetryAfter: wait, Detail: fmt.Sprintf("Discord rate limited; retry after %s", wait.Round(time.Second))}
 			}
 			select {
 			case <-ctx.Done():
@@ -259,7 +280,7 @@ func (r *Reminder) call(ctx context.Context, method, path string, body, out any)
 			continue
 		}
 		if resp.StatusCode >= 300 {
-			return fmt.Errorf("discord %s %s: %s: %.200s", method, strings.Split(path, "?")[0], resp.Status, data)
+			return &discordHTTPError{Status: resp.StatusCode, Detail: fmt.Sprintf("discord %s %s: %s: %.200s", method, strings.Split(path, "?")[0], resp.Status, data)}
 		}
 		if out != nil {
 			return json.Unmarshal(data, out)

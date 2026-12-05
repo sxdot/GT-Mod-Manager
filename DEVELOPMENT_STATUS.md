@@ -1,5 +1,28 @@
 # Development status
 
+## December 5, 2026: Calendar CMS, bot synchronization and admin navigation
+
+Added a CMS Calendar tab for past/upcoming event search, creation, metadata edits, rescheduling
+and confirmed deletion. Owner IDs and signups survive edits; capacity cannot fall below signup
+count. Stale edits/deletions are rejected and event changes join the CMS audit history.
+
+Calendar edits now queue durable Discord work in the same transaction. Original announcements
+are updated by stored message ID (older ones are found by their generated event link). Time
+changes reset reminder claims for the new schedule and post an old/new-time notice; deletion
+marks the original post cancelled and queues a cancellation notice. Public calendar creation
+and deletion use the same queue. Delivery status and retry controls are in the CMS. Existing
+bot configuration is reused; no historical notifications are queued during migration.
+
+Removed the public Moderation and Analytics controls; one CMS link remains. Both tools are
+linked within the CMS, with an admin-only moderation page reusing the existing dialog/APIs.
+
+Verified: complete Go tests, vet and build; targeted mock-Discord tests for message updates,
+legacy lookup safety, role-mention restrictions, retry persistence/rate-limit backoff and stale
+reminder suppression; API tests for new-time reminder scheduling, signup preservation, deletion,
+authentication, origin validation and audit; real browser CRUD and header checks on isolated
+data. A read-only production bot permission check passed. No real events or Discord messages
+were changed by validation. See docs/race-discord-sync.md.
+
 ## December 5, 2026: Admin catalog CMS
 
 Added `/admin/catalog` and an admin-only Catalog editor navigation link. Administrators can search

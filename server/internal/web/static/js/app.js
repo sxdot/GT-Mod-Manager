@@ -17,8 +17,6 @@ async function refreshAccount() {
             document.getElementById("register-button").hidden = false;
             logoutButton.hidden = true;
             uploadButton.hidden = true;
-            moderationButton.hidden = true;
-            document.getElementById("analytics-link").hidden = true;
             document.getElementById("cms-link").hidden = true;
             submissionsButton.hidden = true;
             submissionsDialog.close();
@@ -36,11 +34,13 @@ async function refreshAccount() {
         loginButton.hidden = true;
         document.getElementById("register-button").hidden = true;
         logoutButton.hidden = false;
-        moderationButton.hidden = user.role !== "admin";
-        document.getElementById("analytics-link").hidden = user.role !== "admin";
         document.getElementById("cms-link").hidden = user.role !== "admin";
         submissionsButton.hidden = false;
         await refreshUploadAvailability(user.role);
+        if (user.role === "admin" && location.pathname === "/admin/moderation" && !moderationDialog.open) {
+            moderationDialog.showModal();
+            loadModeration();
+        }
     } catch {
         accountName.textContent = "Connection unavailable";
     }
@@ -460,7 +460,6 @@ uploadForm.addEventListener("submit", event => {
 });
 
 
-const moderationButton = document.getElementById("moderation-button");
 const moderationDialog = document.getElementById("moderation-dialog");
 const moderationList = document.getElementById("moderation-list");
 const moderationStatus = document.getElementById("moderation-status");
@@ -609,10 +608,6 @@ function renderSubmission(submission) {
     approve.addEventListener("click", () => decide("approved"));
 }
 
-moderationButton.addEventListener("click", () => {
-    moderationDialog.showModal();
-    loadModeration();
-});
 moderationMore.addEventListener("click", () => loadModeration(true));
 moderationRefresh.addEventListener("click", () => loadModeration());
 

@@ -20,7 +20,8 @@ import (
 
 // RaceAPI serves the multiplayer race calendar.
 type RaceAPI struct {
-	Auth *AuthAPI
+	Auth           *AuthAPI
+	DiscordEnabled bool
 	// OnCreate, when set, is called after a race is scheduled (e.g. to announce it).
 	OnCreate func(database.RaceEvent)
 
@@ -214,6 +215,13 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		response["signup"] = map[string]any{"id": signupID, "discord_name": username,
 			"nickname": nickname, "cancel_token": token}
 	}
+	if a.DiscordEnabled {
+		if err := database.QueueRaceDiscord(tx, "created", database.RaceEvent{}, database.RaceEvent{ID: id, UserID: user.ID, Organizer: nickname, Title: title, Game: req.Game, Description: description, StartsAt: start.Unix(), TimeZone: location.String(), Capacity: req.Capacity}); err != nil {
+			fail(w, 500, "Could not queue race announcement")
+			return
+		}
+		response["discord_queued"] = true
+	}
 	if err := tx.Commit(); err != nil {
 		fail(w, 500, "Could not create race")
 		return
@@ -236,8 +244,13 @@ func (a *RaceAPI) remove(w http.ResponseWriter, r *http.Request) {
 	if user == nil {
 		return
 	}
-	var owner int64
-	err := a.Auth.DB.QueryRowContext(r.Context(), `SELECT user_id FROM race_events WHERE id = ?`, id).Scan(&owner)
+	tx, err := a.Auth.DB.BeginTx(r.Context(), nil)
+	if err != nil {
+		fail(w, 500, "Could not delete race")
+		return
+	}
+	defer tx.Rollback()
+	before, err := getCMSEvent(r.Context(), tx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "Race not found")
 		return
@@ -246,15 +259,21 @@ func (a *RaceAPI) remove(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Could not delete race")
 		return
 	}
-	if owner != user.ID && user.Role != "admin" {
+	if before.OwnerID != user.ID && user.Role != "admin" {
 		fail(w, 403, "Only the organizer can delete this race")
 		return
 	}
-	if _, err := a.Auth.DB.ExecContext(r.Context(), `DELETE FROM race_events WHERE id = ?`, id); err != nil {
+	if _, err = tx.ExecContext(r.Context(), `DELETE FROM race_events WHERE id=?`, id); err == nil && a.DiscordEnabled {
+		err = database.QueueRaceDiscord(tx, "deleted", before.raceEvent(), database.RaceEvent{})
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
 		fail(w, 500, "Could not delete race")
 		return
 	}
-	respond(w, 200, map[string]string{"status": "deleted"})
+	respond(w, 200, map[string]any{"status": "deleted", "discord_queued": a.DiscordEnabled})
 }
 
 // ValidDiscordUsername accepts current-style Discord usernames: 2-32 characters of

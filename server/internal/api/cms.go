@@ -17,10 +17,33 @@ import (
 //go:embed cms_page.html
 var cmsPage []byte
 
-type CMSAPI struct{ Auth *AuthAPI }
+type CMSAPI struct {
+	Auth           *AuthAPI
+	DiscordEnabled bool
+}
 
 func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/admin/event-notifications", a.eventNotifications)
+	mux.HandleFunc("POST /api/v1/admin/event-notifications/{id}/retry", a.retryEventNotification)
 	mux.HandleFunc("GET /admin/catalog", a.page)
+	mux.HandleFunc("GET /admin/moderation", func(w http.ResponseWriter, r *http.Request) {
+		if (&AnalyticsAPI{Auth: a.Auth}).pageAdmin(r) == nil {
+			http.NotFound(w, r)
+			return
+		}
+		clone := r.Clone(r.Context())
+		u := *r.URL
+		u.Path = "/"
+		u.RawPath = ""
+		u.RawQuery = ""
+		clone.URL = &u
+		mux.ServeHTTP(w, clone)
+	})
+	mux.HandleFunc("GET /api/v1/admin/events", a.eventList)
+	mux.HandleFunc("GET /api/v1/admin/events/{id}", a.eventDetail)
+	mux.HandleFunc("POST /api/v1/admin/events", a.eventSave)
+	mux.HandleFunc("PUT /api/v1/admin/events/{id}", a.eventSave)
+	mux.HandleFunc("DELETE /api/v1/admin/events/{id}", a.eventRemove)
 	mux.HandleFunc("GET /api/v1/categories", a.categories)
 	mux.HandleFunc("GET /api/v1/admin/catalog", a.list)
 	mux.HandleFunc("GET /api/v1/admin/catalog/{id}", a.detail)
@@ -386,8 +409,8 @@ func (a *CMSAPI) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entity, key := r.URL.Query().Get("entity"), r.URL.Query().Get("key")
-	if (entity != "mod" && entity != "category") || len(key) > 80 {
-		fail(w, 400, "Choose a mod or category")
+	if (entity != "mod" && entity != "category" && entity != "event") || len(key) > 80 {
+		fail(w, 400, "Choose a mod, category or event")
 		return
 	}
 	rows, err := a.Auth.DB.QueryContext(r.Context(), `SELECT a.id,u.username,a.changed_at,a.before_json,a.after_json FROM catalog_audit a JOIN users u ON u.id=a.admin_id WHERE entity=? AND entity_key=? ORDER BY a.id DESC LIMIT 50`, entity, key)

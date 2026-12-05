@@ -23,7 +23,9 @@ func TestAnnounce(t *testing.T) {
 		w.Write([]byte(`{}`))
 	}))
 	defer server.Close()
+	oldBase := apiBase
 	apiBase = server.URL
+	defer func() { apiBase = oldBase }()
 
 	r := &Reminder{Token: "tok", PublicURL: "https://example.test", AnnounceChannelID: "42", AnnounceRoleID: "99", Client: server.Client()}
 	r.Announce(database.RaceEvent{ID: 7, Title: "Aussie Cup", Game: "gt4r", Organizer: "sx",

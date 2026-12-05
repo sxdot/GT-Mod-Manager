@@ -192,8 +192,8 @@ func DueRaceReminders(ctx context.Context, db *sql.DB, now time.Time, leads []ti
 			continue
 		}
 		result, err := db.ExecContext(ctx, `
-			INSERT OR IGNORE INTO race_reminders (event_id, lead_seconds) VALUES (?, ?)`,
-			e.ID, int64(due[0].Seconds()))
+			INSERT OR IGNORE INTO race_reminders (event_id, lead_seconds) SELECT id, ? FROM race_events WHERE id=? AND starts_at=? AND starts_at>?`,
+			int64(due[0].Seconds()), e.ID, e.StartsAt, now.Unix())
 		if err != nil {
 			return nil, err
 		}
@@ -202,8 +202,8 @@ func DueRaceReminders(ctx context.Context, db *sql.DB, now time.Time, leads []ti
 		}
 		for _, lead := range due[1:] {
 			if _, err := db.ExecContext(ctx, `
-				INSERT OR IGNORE INTO race_reminders (event_id, lead_seconds) VALUES (?, ?)`,
-				e.ID, int64(lead.Seconds())); err != nil {
+				INSERT OR IGNORE INTO race_reminders (event_id, lead_seconds) SELECT id,? FROM race_events WHERE id=? AND starts_at=? AND starts_at>?`,
+				int64(lead.Seconds()), e.ID, e.StartsAt, now.Unix()); err != nil {
 				return nil, err
 			}
 		}

@@ -38,7 +38,7 @@ function setDirty() {
 form.addEventListener('input', setDirty);
 form.addEventListener('change', setDirty);
 window.addEventListener('beforeunload', event => {
-    if (dirty ||
+    if (window.CMSEvents?.dirty() || dirty ||
         document.querySelector(
             '#category-list form[data-dirty="true"], #new-category[data-dirty="true"]')) {
         event.preventDefault();
@@ -302,15 +302,18 @@ $('new-category').addEventListener('submit', async event => {
 });
 function tab(which) {
     if (!discard()) return;
+    if (which !== 'events' && window.CMSEvents && !window.CMSEvents.canLeave()) return;
     dirty = false;
-    $('mods-panel').hidden = which !== 'mods';
-    $('categories-panel').hidden = which !== 'categories';
-    $('tab-mods').setAttribute('aria-pressed', String(which === 'mods'));
-    $('tab-categories').setAttribute('aria-pressed', String(which === 'categories'));
+    for (const name of ['mods', 'categories', 'events']) {
+        $(name + '-panel').hidden = which !== name;
+        $('tab-' + name).setAttribute('aria-pressed', String(which === name));
+    }
     if (which === 'mods' && current) openMod(current.id);
+    if (which === 'events') window.CMSEvents?.enter();
 }
 $('tab-mods').addEventListener('click', () => tab('mods'));
 $('tab-categories').addEventListener('click', () => tab('categories'));
+$('tab-events').addEventListener('click', () => tab('events'));
 $('cms-search-button').addEventListener('click', () => list());
 $('cms-search').addEventListener('keydown', e => {
     if (e.key === 'Enter') {

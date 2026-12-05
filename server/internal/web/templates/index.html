@@ -31,9 +31,7 @@
             Create account
         </button>
         <button id="submissions-button" hidden>My submissions</button>
-        <button id="moderation-button" hidden>Moderation</button>
-        <a id="cms-link" href="/admin/catalog" hidden>Catalog editor</a>
-        <a id="analytics-link" href="/admin/analytics" hidden>Analytics</a>
+        <a id="cms-link" href="/admin/catalog" hidden>CMS</a>
         <button id="upload-button" hidden>Upload mod</button>
         <button id="logout-button" hidden>Sign out</button>
         <span id="account-name"></span>
@@ -279,6 +277,7 @@
 
 <dialog id="moderation-dialog" aria-labelledby="moderation-title">
     <h2 id="moderation-title">Moderation</h2>
+    <p><a href="/admin/catalog">Back to CMS</a></p>
     <p id="moderation-status" role="status"></p>
     <div id="moderation-list"></div>
     <div class="dialog-actions">

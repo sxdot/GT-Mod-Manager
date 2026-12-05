@@ -34,6 +34,14 @@ active keys. Display labels appear on the website and public API as `category_la
 Category history records the same administrator and before/after information as mod history.
 Saved category edits take effect on newly loaded public pages.
 
+## Calendar and admin tools
+
+The Calendar tab supports creating, editing, rescheduling and deleting calendar events, with
+signup preservation, driver-limit checks, stale-edit protection, history and Discord delivery
+status/retries. See [Calendar and Discord synchronization](race-discord-sync.md) for reminder and
+announcement behavior. Moderation and Analytics are linked from the CMS header. The public home
+page shows a single CMS button for administrators.
+
 ## Deployment
 
 The additive `database.CMSSchema` creates `mod_categories`, `mod_editor_state`, and `catalog_audit`

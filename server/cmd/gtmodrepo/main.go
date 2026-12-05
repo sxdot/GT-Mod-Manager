@@ -113,7 +113,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
@@ -155,7 +155,8 @@ func main() {
 	go recorder.Run(context.Background())
 	analyticsAPI := &api.AnalyticsAPI{Auth: authAPI}
 	analyticsAPI.RegisterRoutes(mux)
-	(&api.CMSAPI{Auth: authAPI}).RegisterRoutes(mux)
+	cmsAPI := &api.CMSAPI{Auth: authAPI}
+	cmsAPI.RegisterRoutes(mux)
 	races := &api.RaceAPI{Auth: authAPI}
 	races.RegisterRoutes(mux)
 
@@ -180,7 +181,8 @@ func main() {
 			PublicURL: authAPI.PublicURL}
 		reminder.AnnounceChannelID = os.Getenv("DISCORD_ANNOUNCE_CHANNEL_ID")
 		reminder.AnnounceRoleID = os.Getenv("DISCORD_ANNOUNCE_ROLE_ID")
-		races.OnCreate = reminder.Announce
+		races.DiscordEnabled = reminder.AnnounceChannelID != ""
+		cmsAPI.DiscordEnabled = races.DiscordEnabled
 		go reminder.Run(context.Background())
 		log.Printf("Discord race reminders enabled (%v before start)", leads)
 	}
