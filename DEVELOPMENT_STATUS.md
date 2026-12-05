@@ -1,5 +1,21 @@
 # Development status
 
+## December 5, 2026: GT3 Revisited Web analytics
+
+Game document visits now go through the existing Go analytics middleware. Caddy routes only
+`/gt3/` and the `/gt3/index.html` redirect to the application; JS/WASM assets remain static.
+Set `GT3_WEB_DIR=/srv/gt3web` in the service environment to enable the document route.
+The dashboard adds separate GT Mod Manager and GT3 Revisited Web view totals for the selected
+range and labels game visits in recent activity. Combined visitor/browser/location/bot stats
+include both sites. No schema migration, tracking script, ISO access, or new public collection API.
+Views measure page visits, not game starts or play time; historic unrecorded game visits cannot
+be recovered.
+
+Verified: regression coverage for direct visits, redirects, game options, repeat visits, HTTP
+metadata, failed responses, asset exclusion, proxy visitor metadata, bot handling, and selected
+range site breakdown; fresh complete Go tests, vet, and build. The dashboard renders and updates
+both site counts in Chromium with isolated fixture data.
+
 ## December 5, 2026: Header support button
 
 Added the yellow Buy Me a Coffee button immediately after the GT Mod Manager brand on the home,

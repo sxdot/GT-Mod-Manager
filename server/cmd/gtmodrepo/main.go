@@ -141,6 +141,10 @@ func main() {
 		log.Fatal("Authentication initialization failed: ", err)
 	}
 
+	if err := web.RegisterGameRoutes(mux, os.Getenv("GT3_WEB_DIR")); err != nil {
+		log.Fatal("GT3 web initialization failed: ", err)
+	}
+
 	authAPI.RegisterRoutes(mux)
 	downloads := &api.DownloadAPI{DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
 	downloads.RegisterRoutes(mux)

@@ -153,6 +153,10 @@ func (rec *Recorder) Middleware(next http.Handler) http.Handler {
 }
 
 func trackedPath(path string) bool {
+	// Only the game document is a page view, never its WASM, JS or worker assets.
+	if path == "/gt3" || strings.HasPrefix(path, "/gt3/") {
+		return path == "/gt3/"
+	}
 	for _, prefix := range []string{"/static/", "/api/", "/admin"} {
 		if strings.HasPrefix(path, prefix) {
 			return false

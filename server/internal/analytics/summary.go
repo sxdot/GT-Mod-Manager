@@ -36,6 +36,7 @@ type RecentView struct {
 }
 
 type Summary struct {
+	Sites         []Count      `json:"sites"`
 	Days          int          `json:"days"`
 	Views         int64        `json:"views"`
 	Visitors      int64        `json:"visitors"`
@@ -130,6 +131,7 @@ func BuildSummary(ctx context.Context, db *sql.DB, days int) (*Summary, error) {
 		limit int
 		join  bool
 	}{
+		{&s.Sites, "CASE WHEN p.path IN ('/gt3', '/gt3/', '/gt3/index.html') THEN 'GT3 Revisited Web' ELSE 'GT Mod Manager' END", 2, false},
 		{&s.Pages, "p.path", 20, false},
 		{&s.Browsers, "p.browser", 12, false},
 		{&s.OS, "p.os", 12, false},

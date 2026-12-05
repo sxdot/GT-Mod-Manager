@@ -52,7 +52,7 @@
         <div>
             <div class="eyebrow">ADMINISTRATOR</div>
             <h1>Site analytics</h1>
-            <p class="note">Human page views only; bots and scripts are counted separately. Visitors are unique IP addresses. Days are in UTC.</p>
+            <p class="note">Human page views only; bots and scripts are counted separately. Visitors are unique IP addresses. Days are in UTC. Totals include Mod Manager and GT3 Revisited Web. Game views count page visits, not game starts or play time.</p>
         </div>
         <div class="range" role="group" aria-label="Time range">
             <button data-days="1">24h</button>
@@ -71,6 +71,11 @@
         <div class="stat"><div class="label">Visitors today</div><div class="value" id="s-visitors-today">–</div></div>
         <div class="stat"><div class="label">Bot requests</div><div class="value" id="s-bots">–</div></div>
         <div class="stat"><div class="label">All-time views</div><div class="value" id="s-all">–</div></div>
+    </section>
+
+    <section class="stats" aria-label="Views by site in the selected time range">
+        <div class="stat"><div class="label">GT Mod Manager views</div><div class="value" id="s-mod-manager">–</div></div>
+        <div class="stat"><div class="label">GT3 Revisited Web views</div><div class="value" id="s-gt3-web">–</div></div>
     </section>
 
     <section class="panel chart">
@@ -225,10 +230,13 @@ async function load(days) {
         $("s-visitors-today").textContent = fmt.format(s.visitorsToday);
         $("s-bots").textContent = fmt.format(s.botViews);
         $("s-all").textContent = fmt.format(s.allTimeViews);
+        const sites = new Map((s.sites || []).map((site) => [site.label, site.views]));
+        $("s-mod-manager").textContent = fmt.format(sites.get("GT Mod Manager") || 0);
+        $("s-gt3-web").textContent = fmt.format(sites.get("GT3 Revisited Web") || 0);
         chart(s.daily || [], days);
         for (const key of ["countries", "cities", "browsers", "os", "devices", "pages", "referrers"]) bars(key, s[key]);
         rows("visitors", s.topVisitors, (v) => [[v.ip, "code"], [v.location], [v.browser], [v.os], [fmt.format(v.views), "num"], [when(v.lastSeen)]]);
-        rows("recent", s.recent, (v) => [[when(v.time)], [v.path, "code"], [v.ip, "code"], [v.location], [v.browser], [v.os], [v.device]]);
+        rows("recent", s.recent, (v) => [[when(v.time)], [v.path === "/gt3/" ? "GT3 Revisited Web (/gt3/)" : v.path, "code"], [v.ip, "code"], [v.location], [v.browser], [v.os], [v.device]]);
     } catch (err) {
         if (err.name === "AbortError") return;
         $("error").textContent = err.message;
