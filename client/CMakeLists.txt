@@ -41,3 +41,32 @@ if(EXISTS "${repository_root}/server/cmd/gtmodinstall/main.go")
         target_compile_definitions(desktop_smoke PRIVATE TEST_INSTALLER)
     endif()
 endif()
+
+# gtcarport (converter/): installs GT4 Revisited car mods into GT3 Revisited. It is built against GT4 Revisited's own
+# source, unchanged (its engine library and the GT3 Revisited engine inside it), through converter/gtcarport.cmake.
+# GTMM_GT4R_SOURCE: a GT4 Revisited checkout with its engine/gt3r submodule; otherwise the tested commit is fetched.
+option(GTMM_BUILD_CARPORT "Build the gtcarport car converter" ON)
+set(GTMM_GT4R_SOURCE "" CACHE PATH "GT4 Revisited checkout for gtcarport (empty: fetch the tested commit)")
+set(GTMM_GT4R_COMMIT 3a2c9c1d10e81a04f49e978b7206038d38d68534 CACHE STRING "GT4 Revisited commit gtcarport is tested with")
+if(GTMM_BUILD_CARPORT)
+    include(ExternalProject)
+    set(carport_dir "${repository_root}/converter")
+    set(carport_binary "${CMAKE_CURRENT_BINARY_DIR}/gtcarport${CMAKE_EXECUTABLE_SUFFIX}")
+    if(GTMM_GT4R_SOURCE)
+        set(carport_source SOURCE_DIR "${GTMM_GT4R_SOURCE}")
+    else()
+        set(carport_source GIT_REPOSITORY https://github.com/matt-pulsipher/GT4-revisited.git
+            GIT_TAG ${GTMM_GT4R_COMMIT} GIT_SUBMODULES engine/gt3r GIT_SHALLOW FALSE)
+    endif()
+    ExternalProject_Add(gtcarport_build
+        ${carport_source}
+        BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/gtcarport-build"
+        CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DGT4R_BUILD_TOOLS=OFF -DGT4R_BUILD_TESTS=OFF
+                   -DCMAKE_PROJECT_GT4Revisited_INCLUDE=${carport_dir}/gtcarport.cmake
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target gtcarport
+        INSTALL_COMMAND ${CMAKE_COMMAND} -E copy <BINARY_DIR>/gtcarport${CMAKE_EXECUTABLE_SUFFIX} "${carport_binary}"
+        UPDATE_COMMAND ""
+        BUILD_ALWAYS TRUE
+        BUILD_BYPRODUCTS "${carport_binary}")
+    add_dependencies(gtmodmanager gtcarport_build)
+endif()

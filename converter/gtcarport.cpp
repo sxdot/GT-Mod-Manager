@@ -1,0 +1,495 @@
+// gtcarport <GT3 disc> <car mod folder> <out folder>: a car mod of this game (exported cars: cars/<label>.ini with
+// their `records`, their models and pictures) as a car mod of GT3 Revisited (its docs/MODDING.md "Adding cars").
+//
+// Per car: the car file's figures from the car's own rows as sold (CHASSIS, RACINGMODIFY, ENGINE, DRIVETRAIN, GEAR, the
+// tires' TIRESIZE rows, the engine's texts), its body as a binary glTF from its race model (painted with its first paint,
+// without wheels: GT3 Revisited fits a rim of the GT3 disc), its pictures as PNG at the sizes GT3 Revisited's dealer pages
+// use. The donor (what the file leaves to GT3's data: suspension geometry, steering, compounds, brakes, aids, the engine
+// sound, the rims) is the GT3 car of the same label when the GT3 disc has one, else the GT3 car of the same drive closest in
+// power and weight. A maker GT3 lacks gets a makers/<key>.ini with its region.
+
+#include "gt4r/formats/db/car_export.h"
+#include "gt4r/formats/db/car_parts.h"
+#include "gt4r/formats/model/car_model.h"
+
+#include "base/config.h"
+#include "base/log.h"
+#include "base/file.h"
+#include "disc/disc.h"
+#include "formats/gs_memory.h"
+#include "formats/model/gltf_export.h"
+#include "formats/png_reader.h"
+#include "formats/png_writer.h"
+#include "formats/tex1.h"
+#include "game/data/car_database.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace gt4r::tool {
+
+namespace {
+
+using gt3r::IniDocument;
+
+// A folder's file names (no folders), sorted.
+std::vector<std::string> files_in(const std::string& dir) {
+    std::vector<std::string> out;
+    for (const gt3r::HostDirEntry& e : gt3r::host_dir_entries(dir))
+        if (!e.dir) out.push_back(e.name);
+    return out;
+}
+
+u32 rd32(ByteSpan b, size_t o) { return o + 4 <= b.size() ? u32(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | u32(b[o + 3]) << 24) : 0xFFFFFFFFu; }
+
+std::string upper(std::string s) {
+    for (char& c : s) c = char(std::toupper(u8(c)));
+    return s;
+}
+std::string fmt(double v, int decimals = 0) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.*f", decimals, v);
+    return b;
+}
+
+// ---- pictures ----
+
+struct Picture {
+    u32 w = 0, h = 0;
+    std::vector<u32> rgba;
+};
+
+std::optional<Picture> read_tex1(const std::string& path) {
+    const std::optional<Bytes> f = gt3r::read_host_file(path);
+    if (!f || !gt3r::Tex1::is_tex1(*f)) return std::nullopt;
+    try {
+        const gt3r::Tex1 set = gt3r::Tex1::parse(*f);
+        if (set.textures.empty()) return std::nullopt;
+        gt3r::GsMemory gs;
+        set.upload(*f, gs);
+        gt3r::Tex1::Image img = set.decode(gs, 0);
+        if (!img.width || !img.height) return std::nullopt;
+        for (u32& p : img.rgba) { // the GS's alpha (0x80 opaque) as PNG's
+            const u32 a = std::min<u32>(255, (p >> 24) * 255 / 128);
+            p = (p & 0x00FFFFFFu) | (a << 24);
+        }
+        return Picture{img.width, img.height, std::move(img.rgba)};
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+std::optional<Picture> read_png(const std::string& path) {
+    const std::optional<Bytes> f = gt3r::read_host_file(path);
+    if (!f) return std::nullopt;
+    try {
+        gt3r::PngImage p = gt3r::decode_png(*f);
+        return Picture{p.width, p.height, std::move(p.rgba)};
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+// The picture fitted into w x h (its proportions kept, centered) over `fill` (RGBA, R in the low byte), bilinear.
+Picture fit(const Picture& src, u32 w, u32 h, u32 fill) {
+    Picture out{w, h, std::vector<u32>(size_t(w) * h, fill)};
+    const float s = std::min(float(w) / float(src.w), float(h) / float(src.h));
+    const float dw = src.w * s, dh = src.h * s, x0 = (w - dw) * 0.5f, y0 = (h - dh) * 0.5f;
+    auto texel = [&](int x, int y) { return src.rgba[size_t(std::clamp(y, 0, int(src.h) - 1)) * src.w + size_t(std::clamp(x, 0, int(src.w) - 1))]; };
+    for (u32 y = 0; y < h; ++y)
+        for (u32 x = 0; x < w; ++x) {
+            const float fx = (x + 0.5f - x0) / s - 0.5f, fy = (y + 0.5f - y0) / s - 0.5f;
+            if (x + 0.5f < x0 || x + 0.5f > x0 + dw || y + 0.5f < y0 || y + 0.5f > y0 + dh) continue;
+            const int ix = int(std::floor(fx)), iy = int(std::floor(fy));
+            const float ax = fx - ix, ay = fy - iy;
+            const u32 c[4] = {texel(ix, iy), texel(ix + 1, iy), texel(ix, iy + 1), texel(ix + 1, iy + 1)};
+            float ch[4] = {};
+            for (int k = 0; k < 4; ++k) {
+                const float a = float((c[0] >> (8 * k)) & 255) * (1 - ax) + float((c[1] >> (8 * k)) & 255) * ax;
+                const float b = float((c[2] >> (8 * k)) & 255) * (1 - ax) + float((c[3] >> (8 * k)) & 255) * ax;
+                ch[k] = a * (1 - ay) + b * ay;
+            }
+            // Over the fill by its alpha.
+            const float al = ch[3] / 255.0f;
+            u32 px = 0;
+            for (int k = 0; k < 3; ++k) px |= u32(std::lround(ch[k] * al + float((fill >> (8 * k)) & 255) * (1 - al))) << (8 * k);
+            const float fa = float(fill >> 24) / 255.0f;
+            px |= u32(std::lround((al + fa * (1 - al)) * 255)) << 24;
+            out.rgba[size_t(y) * w + x] = px;
+        }
+    return out;
+}
+
+bool write_png(const std::string& path, const Picture& p) {
+    const Bytes b = gt3r::encode_png(p.w, p.h, p.rgba);
+    return gt3r::write_host_file(path, b);
+}
+
+// ---- GT3's cars ----
+
+struct Gt3Car {
+    std::string label, maker;
+    int drive = -1;
+    float ps = 0, kg = 0;
+};
+
+std::vector<Gt3Car> gt3_cars(const gt3r::data::CarDatabase& db) {
+    using gt3r::data::TableId;
+    std::vector<Gt3Car> out;
+    for (const gt3r::data::Car& c : db.cars()) {
+        Gt3Car g{c.label, c.maker};
+        for (size_t i = 0; i < c.parts.size(); ++i) {
+            const int t = gt3r::data::kCarPartTables[i];
+            if (t == int(TableId::Engine))
+                if (auto e = db.engine(c.parts[i])) g.ps = float(e->power_ps);
+            if (t == int(TableId::Chassis))
+                if (auto ch = db.chassis(c.parts[i])) g.kg = float(ch->weight_kg);
+            if (t == int(TableId::Drivetrain))
+                if (auto d = db.drivetrain(c.parts[i])) g.drive = d->drive_type;
+        }
+        // (The disc's test cars, sample<n>, are no donors: no dealer sells them.)
+        if (g.ps > 0 && g.kg > 0 && g.drive >= 0 && g.label.rfind("sample", 0) != 0) out.push_back(std::move(g));
+    }
+    return out;
+}
+
+// A maker's dealer region on GT3 Revisited's map, from a country code (ISO 3166, as this game's maker files have them).
+std::string region_of_country(const std::string& code) {
+    static const std::map<std::string, std::string> k = {{"JP", "jp"}, {"US", "us"}, {"CA", "us"}, {"DE", "gr"}, {"AT", "gr"},
+                                                         {"FR", "fr"}, {"IT", "it"}, {"GB", "uk"}, {"UK", "uk"}, {"BE", "bel"},
+                                                         {"NL", "bel"}, {"SE", "gr"}, {"ES", "fr"}, {"AU", "aus"}, {"KR", "jp"}};
+    const auto it = k.find(upper(code));
+    return it == k.end() ? "us" : it->second;
+}
+// The region of a maker known by name when its mod brings no maker file (a maker of this game's disc GT3 lacks).
+std::string region_of_maker(const std::string& maker) {
+    static const std::map<std::string, std::string> k = {
+        {"HYUNDAI", "jp"}, {"DAIHATSU", "jp"}, {"SUZUKI", "jp"}, {"SUBARU", "jp"}, {"LEXUS", "jp"}, {"INFINITI", "jp"},
+        {"ACURA", "jp"}, {"SCION", "jp"}, {"BUGATTI", "fr"}, {"PEUGEOT", "fr"}, {"CITROEN", "fr"}, {"RENAULT", "fr"},
+        {"VAUXHALL", "uk"}, {"MINI", "uk"}, {"LOTUS", "uk"}, {"TVR", "uk"}, {"ASTON MARTIN", "uk"}, {"JAGUAR", "uk"},
+        {"FERRARI", "it"}, {"LAMBORGHINI", "it"}, {"MASERATI", "it"}, {"ALFA ROMEO", "it"}, {"FIAT", "it"}, {"LANCIA", "it"},
+        {"AUDI", "gr"}, {"BMW", "gr"}, {"MERCEDES-BENZ", "gr"}, {"VOLKSWAGEN", "gr"}, {"OPEL", "gr"}, {"PORSCHE", "gr"},
+        {"FPV", "aus"}, {"HSV", "aus"}, {"HOLDEN", "aus"}};
+    const auto it = k.find(upper(maker));
+    return it == k.end() ? "us" : it->second;
+}
+
+// ---- one car ----
+
+struct Rows {
+    const db::CarRecords& rec;
+    ByteSpan row(const std::string& table, u32 id) const {
+        for (const db::CarRecords::Row& r : rec.rows)
+            if (r.id == id && r.table == table && !r.bytes.empty()) return r.bytes;
+        return {};
+    }
+    ByteSpan row_labeled(const std::string& table, const std::string& label) const {
+        for (const db::CarRecords::Row& r : rec.rows)
+            if (r.label == label && r.table == table && !r.bytes.empty()) return r.bytes;
+        return {};
+    }
+};
+
+struct Port {
+    std::string src, out;                      // the mod's folder, the new mod's
+    const std::vector<Gt3Car>* gt3 = nullptr;
+    std::map<std::string, std::string> gt3_makers; // upper-case -> GT3's spelling
+    std::map<std::string, IniDocument> maker_files; // the source mod's makers, by upper-case name
+    std::map<std::string, std::string> makers_needed; // upper-case -> its name, for makers/<key>.ini
+    int ported = 0, failed = 0;
+};
+
+std::string tire_text(ByteSpan size) {
+    const std::optional<db::TireSize> t = db::TireSize::read(size);
+    if (!t || !t->width_mm || !t->aspect || t->rim_inches <= 0) return {};
+    const bool whole = std::fabs(t->rim_inches - std::round(t->rim_inches)) < 0.01f;
+    return std::to_string(t->width_mm) + "/" + std::to_string(t->aspect) + "R" + fmt(t->rim_inches, whole ? 0 : 1);
+}
+
+bool port_car(Port& p, const std::string& file) {
+    auto fail = [&](const std::string& m) {
+        std::printf("  %s: %s\n", file.c_str(), m.c_str());
+        ++p.failed;
+        return false;
+    };
+    const std::optional<IniDocument> ini = IniDocument::load(p.src + "/cars/" + file);
+    if (!ini) return fail("not read");
+    auto get = [&](const char* s, const char* k) { return ini->get(s, k).value_or(""); };
+    const std::string label = get("car", "label"), records = get("car", "records"), model_name = get("car", "model_name");
+    if (label.empty()) return fail("no [car] label");
+    if (records.empty()) return fail("no records file: only exported cars (with `records`) carry their figures");
+    const std::optional<Bytes> rb = gt3r::read_host_file(p.src + "/cars/" + records);
+    if (!rb) return fail("records file " + records + " not read");
+    std::string error;
+    const std::optional<db::CarRecords> rec = db::CarRecords::parse(*rb, &error);
+    if (!rec) return fail("records: " + error);
+    const Rows rows{*rec};
+
+    // The car's parts as sold.
+    const ByteSpan car_row = rows.row_labeled("GENERIC_CAR", rec->car);
+    if (car_row.size() < 0x18) return fail("no car row in the records");
+    const ByteSpan set = rows.row("DEFAULT_PARTS", rd32(car_row, 0));
+    if (set.size() < 26 * 8) return fail("no parts set in the records");
+    auto stock = [&](db::PartTable t) -> ByteSpan {
+        for (size_t k = 0; k < 26; ++k)
+            if (rd32(set, 8 * k + 4) == u32(t)) return rows.row(db::part_table_name(u32(t)), rd32(set, 8 * k));
+        return {};
+    };
+    const std::optional<db::Chassis> ch = db::Chassis::read(stock(db::PartTable::Chassis));
+    const std::optional<db::Engine> en = db::Engine::read(stock(db::PartTable::Engine));
+    const std::optional<db::Drivetrain> dt = db::Drivetrain::read(stock(db::PartTable::Drivetrain));
+    const std::optional<db::Gear> ge = db::Gear::read(stock(db::PartTable::Gear));
+    const ByteSpan en_row = stock(db::PartTable::Engine), rm = stock(db::PartTable::RacingModify);
+    if (!ch || !en || !dt) return fail("the records lack the chassis, engine or drivetrain as sold");
+    auto tire_size_of = [&](db::PartTable t) -> std::string {
+        const ByteSpan tire = stock(t);
+        return tire.size() >= 4 ? tire_text(rows.row("TIRESIZE", rd32(tire, 0))) : std::string();
+    };
+    const std::string front_tire = tire_size_of(db::PartTable::FrontTire), rear_tire = tire_size_of(db::PartTable::RearTire);
+    const db::Engine::Peak peak = en->peak();
+
+    // The GT3 donor.
+    const std::string base = rec->car;
+    static const char* kDrive[] = {"FR", "FF", "AWD", "MR", "RR"};
+    const int drive = dt->drive <= 4 ? dt->drive : 0;
+    const Gt3Car* donor = nullptr;
+    for (const Gt3Car& g : *p.gt3)
+        if (g.label == base) donor = &g;
+    const float kg = float(ch->weight_kg);
+    if (!donor) {
+        float best = 1e9f;
+        for (const Gt3Car& g : *p.gt3) {
+            const float score = std::fabs(std::log(g.ps / std::max(1.0f, peak.ps))) + std::fabs(std::log(g.kg / std::max(1.0f, kg))) + (g.drive == drive ? 0 : 10);
+            if (score < best) best = score, donor = &g;
+        }
+    }
+    if (!donor) return fail("no GT3 car to borrow from");
+
+    // The maker: GT3's own spelling when GT3 has it, else a maker file.
+    std::string maker = get("car", "maker");
+    std::string maker_name = maker;
+    if (const auto mf = p.maker_files.find(upper(maker)); mf != p.maker_files.end()) maker_name = mf->second.get("maker", "name").value_or(maker);
+    else
+        for (const auto& [up, f] : p.maker_files) // the car names the file's key
+            (void)up, (void)f;
+    if (const auto it = p.gt3_makers.find(upper(maker_name)); it != p.gt3_makers.end()) maker_name = it->second;
+    else p.makers_needed[upper(maker_name)] = maker_name;
+
+    // ---- the body ----
+    IniDocument out;
+    auto set_kv = [&](const char* s, const char* k, const std::string& v) {
+        if (!v.empty()) out.set(s, k, v);
+    };
+    float body_width = 0;
+    std::string model_file;
+    if (!model_name.empty()) {
+        const std::optional<Bytes> carf = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name);
+        const Bytes pat = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name + ".pat").value_or(Bytes());
+        if (carf) {
+            try {
+                car::Options o;
+                o.wheels = false;
+                const gt3r::scene::Model m = car::build_car(*carf, pat, nullptr, o, model_name);
+                float lo = 1e9f, hi = -1e9f;
+                for (const gt3r::scene::Mesh& mesh : m.meshes)
+                    if (mesh.lod == 0)
+                        for (const gt3r::scene::Vertex& v : mesh.vertices) {
+                            const auto& t = mesh.transform;
+                            const float x = t[0] * v.pos[0] + t[4] * v.pos[1] + t[8] * v.pos[2] + t[12];
+                            lo = std::min(lo, x), hi = std::max(hi, x);
+                        }
+                if (hi > lo) body_width = (hi - lo) * 1000.0f;
+                const Bytes glb = gt3r::export_glb(m);
+                model_file = "models/" + label + ".glb";
+                if (!gt3r::write_host_file(p.out + "/" + model_file, glb)) return fail("could not write " + model_file);
+            } catch (const std::exception& e) {
+                std::printf("  %s: body not converted (%s); the donor's body is used\n", label.c_str(), e.what());
+            }
+        }
+    }
+
+    // ---- the car file ----
+    out.set("car", "label", label);
+    set_kv("car", "name", get("car", "name"));
+    set_kv("car", "maker", maker_name);
+    set_kv("car", "year", get("car", "year"));
+    set_kv("car", "price", get("car", "price"));
+    out.set("car", "category", get("car", "category") == "racing" ? "race" : "production");
+    out.set("car", "donor", donor->label);
+    if (!model_file.empty()) out.set("car", "fit_body", "no");
+
+    out.set("body", "weight_kg", std::to_string(ch->weight_kg));
+    if (ch->front_weight_pct) out.set("body", "front_weight_pct", std::to_string(ch->front_weight_pct));
+    if (ch->length_mm) out.set("body", "length_mm", std::to_string(ch->length_mm));
+    if (body_width > 500) out.set("body", "width_mm", fmt(body_width));
+    if (ch->height_mm) out.set("body", "height_mm", std::to_string(ch->height_mm));
+    if (ch->wheelbase_mm) out.set("body", "wheelbase_mm", std::to_string(ch->wheelbase_mm));
+    if (rm.size() >= 0x15) { // RACINGMODIFY: the treads less twice the wheels' offsets, the drag coefficient x 100
+        for (int axle = 0; axle < 2; ++axle) {
+            const int tread = rm[2 + 2 * axle] | rm[3 + 2 * axle] << 8, offset = gt3r::s8(rm[0x13 + axle]);
+            if (tread > 0) out.set("body", axle ? "rear_track_mm" : "front_track_mm", std::to_string(tread - 2 * offset));
+        }
+        if (rm[0x0C]) out.set("body", "cd", fmt(rm[0x0C] / 100.0, 2));
+    }
+
+    out.set("powertrain", "type", "engine");
+    if (en->points > 1) {
+        // GT3 Revisited takes up to 16 points: every point, else 16 spread over the curve with its ends.
+        std::vector<int> pick;
+        const int n = en->points;
+        for (int i = 0; i < std::min(n, 16); ++i) pick.push_back(n <= 16 ? i : int(std::lround(i * (n - 1) / 15.0)));
+        std::string curve;
+        for (int i : pick) {
+            if (!curve.empty()) curve += ' ';
+            curve += std::to_string(en->rpm[size_t(i)] * 100) + ":" + fmt(en->torque[size_t(i)] * 0.01 * 9.80665);
+        }
+        out.set("powertrain", "curve", curve);
+    }
+    if (en->rev_limit) out.set("powertrain", "max_rpm", std::to_string(en->rev_limit * 100));
+    if (en->idle_rpm10) out.set("powertrain", "idle_rpm", std::to_string(en->idle_rpm10 * 10));
+    if (en->output_pct) out.set("powertrain", "output_pct", std::to_string(en->output_pct));
+    auto text = [&](size_t off) -> std::string {
+        const std::string* t = rec->text("UnistrDB", rd32(en_row, off));
+        return t ? *t : std::string();
+    };
+    set_kv("powertrain", "displacement", text(0x00));
+    set_kv("powertrain", "layout", text(0x04));
+    set_kv("powertrain", "aspiration", text(0x0C));
+
+    out.set("drivetrain", "drive", kDrive[drive]);
+    if (drive == 2 && dt->front_torque_pct && dt->front_torque_pct < 100) out.set("drivetrain", "front_torque_pct", std::to_string(dt->front_torque_pct));
+    bool gears_kept = false;
+    if (ge && !ge->computed && ge->gears > 0 && ge->gears <= 7) {
+        std::string g;
+        for (int i = 0; i < ge->gears; ++i) g += (i ? " " : "") + fmt(ge->ratio[size_t(i)] / 1000.0, 3);
+        out.set("drivetrain", "gears", g);
+        if (ge->final_drive) out.set("drivetrain", "final_drive", fmt(ge->final_drive / 1000.0, 3));
+        if (ge->reverse) out.set("drivetrain", "reverse", fmt(ge->reverse / 1000.0, 3));
+    } else {
+        gears_kept = true;
+    }
+
+    set_kv("tires", "front", front_tire);
+    set_kv("tires", "rear", rear_tire);
+
+    if (!model_file.empty()) out.set("model", "file", model_file);
+
+    // ---- pictures ----
+    out.set("dealer", "for_sale", get("dealer", "for_sale").empty() ? "yes" : get("dealer", "for_sale"));
+    const std::string pic = p.src + "/files/piece/";
+    if (const auto img = read_tex1(pic + "car_pict/" + label + ".img"))
+        if (write_png(p.out + "/images/" + label + ".png", fit(*img, 640, 448, 0xFF000000u))) out.set("dealer", "picture", "images/" + label + ".png");
+    if (const auto img = read_tex1(pic + "car_mini/" + label + ".img"))
+        if (write_png(p.out + "/images/" + label + "_thumb.png", fit(*img, 51, 27, 0xFF000000u))) out.set("dealer", "thumb", "images/" + label + "_thumb.png");
+    for (const char* dir : {"car_logo2/", "car_logo/"})
+        if (const auto img = read_tex1(pic + dir + label + ".img")) {
+            if (write_png(p.out + "/images/" + label + "_logo.png", fit(*img, 256, 80, 0))) out.set("dealer", "logo", "images/" + label + "_logo.png");
+            break;
+        }
+
+    const std::string header = "; " + get("car", "name") + ", converted from a Gran Turismo 4 Revisited car mod by GT Mod Manager (gtcarport).\n"
+                               "; GT3's " + donor->label + " lends what the file leaves out (suspension geometry, brakes, compounds, engine sound, rims).\n";
+    const std::string body = header + out.serialize();
+    if (!gt3r::write_host_file(p.out + "/cars/" + label + ".ini", ByteSpan(reinterpret_cast<const u8*>(body.data()), body.size())))
+        return fail("could not write the car file");
+    std::printf("  %-40s donor %-24s %4.0f PS %5d kg %s%s%s\n", label.c_str(), donor->label.c_str(), double(peak.ps), ch->weight_kg, kDrive[drive],
+                model_file.empty() ? "  (donor's body)" : "", gears_kept ? "  (computed gearbox: the donor's ratios)" : "");
+    ++p.ported;
+    return true;
+}
+
+int run(const std::string& gt3_disc, std::string src, std::string out) {
+    while (src.size() > 1 && (src.back() == '/' || src.back() == '\\')) src.pop_back();
+    while (out.size() > 1 && (out.back() == '/' || out.back() == '\\')) out.pop_back();
+    const std::optional<IniDocument> mod = IniDocument::load(src + "/mod.ini");
+    if (!mod) {
+        std::fprintf(stderr, "error: %s/mod.ini not read (give a mod's folder: the one with mod.ini and cars/)\n", src.c_str());
+        return 1;
+    }
+    const std::unique_ptr<gt3r::Disc> disc = gt3r::Disc::open(gt3_disc);
+    gt3r::data::CarDatabase db;
+    if (!db.load(disc->volume())) {
+        std::fprintf(stderr, "error: the GT3 disc's car database: %s\n", db.player_error().c_str());
+        return 1;
+    }
+    const std::vector<Gt3Car> cars = gt3_cars(db);
+    Port p;
+    p.src = src, p.out = out, p.gt3 = &cars;
+    for (const Gt3Car& c : cars) p.gt3_makers[upper(c.maker)] = c.maker;
+    for (const std::string& f : files_in(src + "/makers"))
+        if (f.size() > 4 && f.compare(f.size() - 4, 4, ".ini") == 0)
+            if (std::optional<IniDocument> m = IniDocument::load(src + "/makers/" + f)) {
+                const std::string key = f.substr(0, f.size() - 4);
+                p.maker_files[upper(m->get("maker", "name").value_or(key))] = *m;
+                p.maker_files[upper(key)] = *m;
+            }
+    for (const char* d : {"", "/cars", "/models", "/images", "/makers"}) gt3r::host_make_dir(out + d);
+
+    IniDocument m;
+    m.set("mod", "name", mod->get("mod", "name").value_or("Cars") + " (GT3)");
+    m.set("mod", "version", mod->get("mod", "version").value_or("1.0"));
+    m.set("mod", "author", mod->get("mod", "author").value_or(""));
+    m.set("mod", "description", mod->get("mod", "description").value_or("") + " Converted from the Gran Turismo 4 Revisited mod.");
+    m.save(out + "/mod.ini");
+
+    std::vector<std::string> files;
+    for (const std::string& f : files_in(src + "/cars"))
+        if (f.size() > 4 && f.compare(f.size() - 4, 4, ".ini") == 0) files.push_back(f);
+    std::sort(files.begin(), files.end());
+    std::printf("%s: %zu car files\n", mod->get("mod", "name").value_or("the mod").c_str(), files.size());
+    for (const std::string& f : files) port_car(p, f);
+
+    // Makers GT3 lacks.
+    for (const auto& [up, name] : p.makers_needed) {
+        std::string key;
+        for (char c : name) key += std::isalnum(u8(c)) ? char(std::tolower(u8(c))) : '_';
+        IniDocument mk;
+        mk.set("maker", "name", name);
+        const auto mf = p.maker_files.find(up);
+        const std::string country = mf != p.maker_files.end() ? mf->second.get("maker", "country").value_or("") : "";
+        mk.set("maker", "region", country.empty() ? region_of_maker(name) : region_of_country(country));
+        if (mf != p.maker_files.end()) {
+            if (auto d = mf->second.get("maker", "description")) mk.set("maker", "description", *d);
+            if (auto icon = mf->second.get("maker", "icon"))
+                if (auto img = read_png(src + "/" + *icon); img && write_png(out + "/images/" + key + "_icon.png", fit(*img, 51, 27, 0xFF000000u)))
+                    mk.set("maker", "icon", "images/" + key + "_icon.png");
+            if (auto logo = mf->second.get("maker", "logo"))
+                if (auto img = read_png(src + "/" + *logo); img && write_png(out + "/images/" + key + "_logo.png", fit(*img, 475, 190, 0)))
+                    mk.set("maker", "logo", "images/" + key + "_logo.png");
+        }
+        mk.save(out + "/makers/" + key + ".ini");
+        std::printf("  maker %s: a dealer of its own (region %s)\n", name.c_str(), mk.get("maker", "region")->c_str());
+    }
+    std::printf("%d cars converted, %d not\n", p.ported, p.failed);
+    return p.failed && !p.ported ? 1 : 0;
+}
+
+} // namespace
+
+int gt3port_main(int argc, char** argv) {
+    if (argc != 4) {
+        std::fprintf(stderr, "usage: gtcarport <GT3 disc.iso|.chd> <car mod folder> <out folder>\n"
+                             "  a car mod of this game (exported cars) as a car mod of GT3 Revisited\n");
+        return 2;
+    }
+    try {
+        return run(argv[1], argv[2], argv[3]);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 1;
+    }
+}
+
+
+} // namespace gt4r::tool
+
+int main(int argc, char** argv) {
+    gt3r::log_set_level(gt3r::LogLevel::Warn);
+    return gt4r::tool::gt3port_main(argc, argv);
+}

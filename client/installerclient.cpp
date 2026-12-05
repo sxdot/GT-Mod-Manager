@@ -10,10 +10,20 @@ InstallerClient::InstallerClient(QObject *parent) : QObject(parent) {}
 
 QString InstallerClient::program() const
 {
+    return bundled(QStringLiteral("gtmodinstall"));
+}
+
+QString InstallerClient::carPortProgram() const
+{
+    return bundled(QStringLiteral("gtcarport"));
+}
+
+QString InstallerClient::bundled(const QString &name)
+{
 #ifdef Q_OS_WIN
-    const QString filename = QStringLiteral("gtmodinstall.exe");
+    const QString filename = name + QStringLiteral(".exe");
 #else
-    const QString filename = QStringLiteral("gtmodinstall");
+    const QString filename = name;
 #endif
     const QDir here(QCoreApplication::applicationDirPath());
     for (const QString &relative : {filename, QStringLiteral("usr/bin/") + filename, QStringLiteral("../") + filename}) {

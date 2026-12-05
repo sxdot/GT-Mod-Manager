@@ -11,6 +11,7 @@ output=$(realpath "$2")
 assets=$(dirname "$(realpath "$0")")
 test -x "$build/gtmodmanager"
 test -x "$build/gtmodinstall"
+test -x "$build/gtcarport"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -40,6 +41,7 @@ export OUTPUT="$work/GTModManager-x86_64.AppImage"
 ./linuxdeploy-x86_64.AppImage --appdir AppDir --executable "$build/gtmodmanager" \
     --desktop-file "$assets/gtmodmanager.desktop" --icon-file "$assets/gtmodmanager.png" --plugin qt
 install -m 755 "$build/gtmodinstall" AppDir/usr/bin/gtmodinstall
+install -m 755 "$build/gtcarport" AppDir/usr/bin/gtcarport
 ./linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
 
 QT_QPA_PLATFORM=offscreen "$OUTPUT" --help

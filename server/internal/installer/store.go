@@ -61,6 +61,7 @@ type Options struct {
 	Command, ModsDir, Key, Version, Archive, SHA256 string
 	AllowOverlaps                                   bool
 	Converter, DiscImage, TextureDumps              string
+	CarPort                                         string
 }
 
 type Result struct {

@@ -18,3 +18,20 @@ The catalog category describes the mod. Installation must inspect ZIP contents a
 Catalog releases can be marked as PCSX2 texture packs. A ZIP must contain one pack with PNG replacements under replacements/. It can include matching PNG dumps under dumps/. The desktop importer can use a separately selected dumps directory when the ZIP has none. Some textures can match by filename alone. Others need corresponding dumps from the same disc release.
 
 Conversion uses the gt3tool or gt4tool executable from the installed Revisited project and a matching disc image on the player's computer. The helper verifies the repository ZIP, stages the PNGs, runs the converter in a temporary workspace, and installs the resulting native texture mod through the existing managed installer. The disc and local dumps stay on the computer. [GT3 conversion command](https://github.com/matt-pulsipher/GT3-revisited/blob/af8f0d93f006ab76fe2523e7b8c7059033b74fe9/tools/gt3tool/cmd_texture_pack.cpp), [GT4 conversion command](https://github.com/matt-pulsipher/GT4-revisited/blob/323ea19a419a25deec83b42afbfe3088e2881871/tools/gt4tool/cmd_textures.cpp).
+
+## GT4 Revisited car mods in GT3 Revisited
+
+A GT4 Revisited car mod made with the Car database's export holds per car a `cars/<label>.ini`, a `.records` file with every database row the car names, its CAR4 models under `files/car/lod` and `files/car/menu`, and Tex1 pictures under `files/piece/car_*`. GT3 Revisited's own car files take figures instead (dimensions, weight, torque curve, gearing, tire sizes), a donor car from the GT3 disc, an optional binary glTF body and PNG pictures. The GT4 files cannot load in GT3 Revisited directly.
+
+**Install for GT3 Revisited** on a GT4 Revisited release in the Cars category converts it. The desktop app downloads and verifies the ZIP as usual, then the installer helper runs the bundled `gtcarport` on each mod folder with the player's Gran Turismo 3 disc and installs the result under the key `gt3r-<slug>` (shown under Installed mods for GT3 Revisited, with rollback and uninstall). `car-conversion-log.txt` in the installed folder lists each car, its donor and anything left to the donor.
+
+Per car, `gtcarport` writes:
+
+- the figures from the car's stock rows: CHASSIS (weight, front weight share, length, height, wheelbase), RACINGMODIFY (tracks, drag coefficient), ENGINE (torque curve, at most 16 points, rev limit, idle, output factor, display texts), DRIVETRAIN (layout, front torque share), GEAR (stored ratios, final drive, reverse) and the tires' TIRESIZE rows. A computed gearbox keeps the donor's ratios;
+- the body as a `.glb` from the race model with its first paint and without wheels (GT3 Revisited fits the donor's rims), and the width measured from it;
+- the dealer picture (640x448), strip button (51x27) and name logo (256x80) as PNG;
+- a `makers/<maker>.ini` for a maker the GT3 disc lacks, with a region from the source maker file's country.
+
+The donor is the GT3 car with the same label when there is one, otherwise the GT3 car with the same drive layout closest in power and weight. It lends suspension geometry, steering, brakes, tire compounds, driving aids, the engine sound and the rims. Engine sounds, extra paints and the menu model are not converted.
+
+`gtcarport` is compiled from GT4 Revisited's unchanged source (its engine library, which includes GT3 Revisited's engine) at the commit in `client/CMakeLists.txt` (`GTMM_GT4R_COMMIT`); `converter/gtcarport.cmake` adds the program to that project through `CMAKE_PROJECT_GT4Revisited_INCLUDE`. Set `GTMM_GT4R_SOURCE` to build against a local checkout, or `GTMM_BUILD_CARPORT=OFF` to leave it out.

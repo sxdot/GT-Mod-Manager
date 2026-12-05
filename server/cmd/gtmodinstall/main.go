@@ -22,6 +22,7 @@ func main() {
 	flag.StringVar(&opts.SHA256, "sha256", "", "expected archive checksum")
 	flag.BoolVar(&opts.AllowOverlaps, "allow-overlaps", false, "allow overriding the same game assets as other mods")
 	flag.StringVar(&opts.Converter, "pcsx2-converter", "", "trusted gt3tool or gt4tool executable for a PCSX2 pack")
+	flag.StringVar(&opts.CarPort, "car-port", "", "bundled gtcarport executable: install a GT4 Revisited car mod into GT3 Revisited")
 	flag.StringVar(&opts.DiscImage, "disc", "", "matching local game disc image")
 	flag.StringVar(&opts.TextureDumps, "dumps", "", "optional local PCSX2 dumps directory")
 	flag.Parse()

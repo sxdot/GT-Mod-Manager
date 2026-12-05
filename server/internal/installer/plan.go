@@ -171,6 +171,11 @@ func stageArchive(ctx context.Context, opts Options, work string) ([]folder, err
 			return nil, err
 		}
 	}
+	if opts.CarPort != "" {
+		if err := portCars(ctx, opts, work, result); err != nil {
+			return nil, err
+		}
+	}
 	for i := range result {
 		digest, err := fingerprint(filepath.Join(work, "incoming", result[i].ID))
 		if err != nil {

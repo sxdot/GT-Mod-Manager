@@ -126,6 +126,7 @@ struct InstallRequest {
     QString converter;
     QString disc;
     QString dumps;
+    QString carPort;
 };
 
 struct Transfer {
@@ -237,6 +238,7 @@ public:
         connect(versions_, &QComboBox::currentIndexChanged, this, [this] { showRelease(); });
         connect(fetch_, &QPushButton::clicked, this, [this] { download(); });
         connect(install_, &QPushButton::clicked, this, [this] { installRelease(); });
+        connect(installGt3_, &QPushButton::clicked, this, [this] { installCarsForGt3(); });
         connect(rollback_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("rollback")); });
         connect(uninstall_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("uninstall")); });
         connect(cancel_, &QPushButton::clicked, this, [this] {
@@ -340,9 +342,12 @@ private:
         install_ = new QPushButton(QStringLiteral("Install version"), panel);
         rollback_ = new QPushButton(QStringLiteral("Roll back"), panel);
         uninstall_ = new QPushButton(QStringLiteral("Uninstall"), panel);
+        installGt3_ = new QPushButton(QStringLiteral("Install for GT3 Revisited"), panel);
+        installGt3_->setToolTip(QStringLiteral("Converts these GT4 Revisited cars into a GT3 Revisited car mod with your Gran Turismo 3 disc."));
         manage->addWidget(install_);
         manage->addWidget(rollback_);
         manage->addWidget(uninstall_);
+        manage->addWidget(installGt3_);
         manage->addStretch();
         layout->addLayout(manage);
         progress_ = new QProgressBar(panel);
@@ -684,6 +689,13 @@ private:
             !busy && !checkingInstalled_ && release->version != installedVersion_);
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
+        const bool gt4Cars = release && release->game == QStringLiteral("gt4r") && release->category == QStringLiteral("cars");
+        installGt3_->setVisible(gt4Cars && !installedOnly_);
+        installGt3_->setEnabled(gt4Cars && release->canDownload() && installer_.available() &&
+            !installer_.carPortProgram().isEmpty() && !busy);
+        installGt3_->setToolTip(gt4Cars && installer_.carPortProgram().isEmpty() ?
+            QStringLiteral("The gtcarport converter is missing from this GT Mod Manager installation.") :
+            QStringLiteral("Converts these GT4 Revisited cars into a GT3 Revisited car mod with your Gran Turismo 3 disc."));
     }
 
     void refreshInstalled()
@@ -812,6 +824,46 @@ private:
         download(request);
     }
 
+    // A GT4 Revisited car mod as a GT3 Revisited one: downloaded, converted by the bundled gtcarport with the player's
+    // Gran Turismo 3 disc (its cars lend what the GT4 cars' figures leave out), and installed under the key gt3r-<slug>.
+    void installCarsForGt3()
+    {
+        const auto *selected = selectedRelease();
+        if (!selected || !selected->canDownload() || installerBusy_ || downloadReply_)
+            return;
+        auto release = *selected;
+        const QString converter = installer_.carPortProgram();
+        if (converter.isEmpty()) {
+            statusBar()->showMessage(QStringLiteral("The gtcarport converter is missing from this installation."));
+            return;
+        }
+        const QString folder = gameFolder(QStringLiteral("gt3r"), true);
+        if (folder.isEmpty())
+            return;
+        QSettings settings;
+        const QString disc = QFileDialog::getOpenFileName(this, QStringLiteral("Choose your Gran Turismo 3 disc image"),
+            settings.value(QStringLiteral("carport/gt3disc")).toString(), QStringLiteral("Game disc images (*.iso *.chd)"));
+        if (disc.isEmpty())
+            return;
+        settings.setValue(QStringLiteral("carport/gt3disc"), disc);
+        if (!confirmModChange(QStringLiteral("Install for GT3 Revisited"),
+            QStringLiteral("Convert %1 %2 into GT3 Revisited cars and install them?\n\n"
+                           "Each car keeps its own body, figures and pictures; a similar Gran Turismo 3 car lends its "
+                           "suspension, brakes, tires and engine sound.\n\nMods folder: %3\n\nClose the game before changing mods.")
+                .arg(release.name, release.version, QDir::toNativeSeparators(folder))))
+            return;
+        auto archive = std::make_shared<QTemporaryDir>();
+        if (!archive->isValid()) {
+            statusBar()->showMessage(QStringLiteral("Could not create a temporary download folder."));
+            return;
+        }
+        release.game = QStringLiteral("gt3r");
+        InstallRequest request{folder, QStringLiteral("install"), release, archive};
+        request.carPort = converter;
+        request.disc = disc;
+        download(request);
+    }
+
     void changeInstalled(const QString &operation)
     {
         const auto *selected = selection();
@@ -835,7 +887,8 @@ private:
         installerBusy_ = true;
         ++installationRequest_;
         updateDownloadActions();
-        statusBar()->showMessage(request.entry.pcsx2 && request.archive ?
+        statusBar()->showMessage(!request.carPort.isEmpty() ? QStringLiteral("Converting cars for GT3 Revisited and applying mod changes…") :
+            request.entry.pcsx2 && request.archive ?
             QStringLiteral("Converting PCSX2 textures and applying mod changes…") : QStringLiteral("Applying mod changes…"));
         QStringList arguments{QStringLiteral("-operation"), request.operation, QStringLiteral("-key"), installKey(request.entry)};
         if (request.archive) {
@@ -849,6 +902,8 @@ private:
             if (!request.dumps.isEmpty())
                 arguments << QStringLiteral("-dumps") << request.dumps;
         }
+        if (!request.carPort.isEmpty())
+            arguments << QStringLiteral("-car-port") << request.carPort << QStringLiteral("-disc") << request.disc;
         if (acceptOverlap)
             arguments << QStringLiteral("-allow-overlaps");
         installer_.run(request.folder, arguments, [this, request](int code, const QJsonObject &result, const QString &error) {
@@ -872,7 +927,8 @@ private:
                 warning.exec();
                 statusBar()->showMessage(error);
             } else {
-                statusBar()->showMessage(QStringLiteral("Mod changes applied."));
+                statusBar()->showMessage(!request.carPort.isEmpty() ?
+                    QStringLiteral("Cars installed for GT3 Revisited. Find them under Installed mods.") : QStringLiteral("Mod changes applied."));
             }
             installerBusy_ = false;
             if (installedOnly_ && code == 0)
@@ -1015,6 +1071,7 @@ private:
     QPushButton *install_;
     QPushButton *rollback_;
     QPushButton *uninstall_;
+    QPushButton *installGt3_;
     QLabel *installedStatus_;
     QProgressBar *progress_;
 };
