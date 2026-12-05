@@ -21,6 +21,7 @@
 #include "base/file.h"
 #include "disc/disc.h"
 #include "formats/gs_memory.h"
+#include "formats/text/charset.h"
 #include "formats/model/gltf_export.h"
 #include "formats/png_reader.h"
 #include "formats/png_writer.h"
@@ -213,17 +214,75 @@ std::string region_of_country(const std::string& code) {
     const auto it = k.find(upper(code));
     return it == k.end() ? "us" : it->second;
 }
-// The region of a maker known by name when its mod brings no maker file (a maker of this game's disc GT3 lacks).
+// The region of a maker known by name when its mod brings no maker file (a maker of this game's disc GT3 lacks): the
+// region of the country it comes from, or the nearest one GT3 Revisited's map has (jp, us, gr, fr, it, uk, bel, aus).
 std::string region_of_maker(const std::string& maker) {
     static const std::map<std::string, std::string> k = {
-        {"HYUNDAI", "jp"}, {"DAIHATSU", "jp"}, {"SUZUKI", "jp"}, {"SUBARU", "jp"}, {"LEXUS", "jp"}, {"INFINITI", "jp"},
-        {"ACURA", "jp"}, {"SCION", "jp"}, {"BUGATTI", "fr"}, {"PEUGEOT", "fr"}, {"CITROEN", "fr"}, {"RENAULT", "fr"},
-        {"VAUXHALL", "uk"}, {"MINI", "uk"}, {"LOTUS", "uk"}, {"TVR", "uk"}, {"ASTON MARTIN", "uk"}, {"JAGUAR", "uk"},
-        {"FERRARI", "it"}, {"LAMBORGHINI", "it"}, {"MASERATI", "it"}, {"ALFA ROMEO", "it"}, {"FIAT", "it"}, {"LANCIA", "it"},
-        {"AUDI", "gr"}, {"BMW", "gr"}, {"MERCEDES-BENZ", "gr"}, {"VOLKSWAGEN", "gr"}, {"OPEL", "gr"}, {"PORSCHE", "gr"},
-        {"FPV", "aus"}, {"HSV", "aus"}, {"HOLDEN", "aus"}};
+        // Japan, and Korea nearest to it
+        {"ASL", "jp"}, {"DAIHATSU", "jp"}, {"DOME", "jp"}, {"HYUNDAI", "jp"}, {"INFINITI", "jp"}, {"ISUZU", "jp"},
+        {"LEXUS", "jp"}, {"POLYPHONY DIGITAL", "jp"}, {"PROTO MOTORS", "jp"}, {"SCION", "jp"}, {"SUBARU", "jp"},
+        {"SUZUKI", "jp"}, {"TOMMY KAIRA", "jp"}, {"ACURA", "jp"},
+        // the United States
+        {"BUICK", "us"}, {"CADILLAC", "us"}, {"CALLAWAY", "us"}, {"CHAPARRAL", "us"}, {"DMC", "us"}, {"EAGLE", "us"},
+        {"JAY LENO", "us"}, {"MERCURY", "us"}, {"NIKE", "us"}, {"PANOZ", "us"}, {"PLYMOUTH", "us"}, {"PONTIAC", "us"},
+        {"SALEEN", "us"},
+        // the United Kingdom
+        {"AC CARS", "uk"}, {"ASTON MARTIN", "uk"}, {"BENTLEY", "uk"}, {"CATERHAM", "uk"}, {"GINETTA", "uk"}, {"JAGUAR", "uk"},
+        {"JENSEN", "uk"}, {"LAND ROVER", "uk"}, {"LOTUS", "uk"}, {"MARCOS", "uk"}, {"MG", "uk"}, {"MINI", "uk"},
+        {"TRIUMPH", "uk"}, {"TVR", "uk"}, {"VAUXHALL", "uk"},
+        // France, and Spain nearest to it
+        {"ALPINE", "fr"}, {"BUGATTI", "fr"}, {"CITROËN", "fr"}, {"CITROEN", "fr"}, {"HOMMELL", "fr"}, {"PEUGEOT", "fr"},
+        {"RENAULT", "fr"}, {"SEAT", "fr"},
+        // Italy
+        {"ALFA ROMEO", "it"}, {"AUTOBIANCHI", "it"}, {"CIZETA", "it"}, {"FERRARI", "it"}, {"FIAT", "it"},
+        {"LAMBORGHINI", "it"}, {"LANCIA", "it"}, {"MASERATI", "it"},
+        // Germany, and Sweden nearest to it
+        {"AUDI", "gr"}, {"BMW", "gr"}, {"MERCEDES-BENZ", "gr"}, {"OPEL", "gr"}, {"PORSCHE", "gr"}, {"VOLKSWAGEN", "gr"},
+        {"VOLVO", "gr"}, {"KOENIGSEGG", "gr"}, {"SAAB", "gr"},
+        // the Netherlands, with Belgium
+        {"SPYKER", "bel"},
+        // Australia
+        {"FORD AUSTRALIA", "aus"}, {"FPV", "aus"}, {"HSV", "aus"}, {"HOLDEN", "aus"}};
     const auto it = k.find(upper(maker));
     return it == k.end() ? "us" : it->second;
+}
+
+// The maker's name for a GT4 maker key (the GT4 program's names: "ALFAROMEO", "MG_MINI"), spelled as Gran Turismo 3
+// spells the makers it has; a car GT4 files under no maker (or "NOTHING") is placed by its name.
+std::string gt4_maker_name(const std::string& key, const std::string& car_name) {
+    static const std::map<std::string, std::string> k = {
+        {"AC", "AC Cars"}, {"ALFAROMEO", "Alfa Romeo"}, {"ASTONMARTIN", "Aston Martin"}, {"AU_FORD", "Ford Australia"},
+        {"AUTOBIANCHI", "Autobianchi"}, {"BENTLEY", "Bentley"}, {"BUICK", "Buick"}, {"CADILLAC", "Cadillac"},
+        {"CALLAWAY", "Callaway"}, {"CATERHAM", "Caterham"}, {"CITROEN", "Citroën"}, {"CIZETA", "Cizeta"}, {"DOME", "Dome"},
+        {"EAGLE", "Eagle"}, {"GINETTA", "Ginetta"}, {"HOLDEN", "Holden"}, {"HOMMELL", "Hommell"}, {"HYUNDAI", "Hyundai"},
+        {"INFINITI", "Infiniti"}, {"ISUZU", "Isuzu"}, {"JAYLENO", "Jay Leno"}, {"JENSEN", "Jensen"}, {"LANDROVER", "Land Rover"},
+        {"LEXUS", "Lexus"}, {"MARCOS", "Marcos"}, {"MERCEDES", "Mercedes-Benz"}, {"MERCURY", "Mercury"}, {"MG_MINI", "MG"},
+        {"NIKE", "Nike"}, {"PANOZ", "Panoz"}, {"PLYMOUTH", "Plymouth"}, {"POLYPHONY", "Polyphony Digital"},
+        {"PONTIAC", "Pontiac"}, {"SALEEN", "Saleen"}, {"SCION", "Scion"}, {"SPYKER", "Spyker"}, {"TOMMYKAIRA", "Tommy kaira"},
+        {"TRIUMPH", "Triumph"}, {"VOLVO", "Volvo"}};
+    const std::string up = upper(key);
+    if (up.empty() || up == "NOTHING") {
+        static const std::pair<const char*, const char*> by_name[] = {
+            {"ALPINE", "Alpine"}, {"CHAPARRAL", "Chaparral"}, {"PROTO MOTORS", "Proto Motors"}, {"SILEIGHTY", "NISSAN"}};
+        const std::string name = upper(car_name);
+        for (const auto& [prefix, maker] : by_name)
+            if (name.rfind(prefix, 0) == 0) return maker;
+        return key;
+    }
+    const auto it = k.find(up);
+    return it == k.end() ? key : it->second;
+}
+
+// A tire size as GT3 Revisited takes it (width 100-1275 mm and aspect 5-100, multiples of 5; rim 10-30 in): a size outside
+// those (the oldest cars' narrow tires on tall rims) becomes the nearest one there of about the same diameter.
+std::string gt3_tire(const std::string& size) {
+    int w = 0, a = 0, d = 0;
+    if (std::sscanf(size.c_str(), "%d/%dR%d", &w, &a, &d) != 3 || w <= 0 || a <= 0 || d <= 0) return size;
+    const double diameter = d * 25.4 + 2.0 * w * a / 100.0;
+    const int w2 = std::clamp((w + 2) / 5 * 5, 100, 1275), d2 = std::clamp(d, 10, 30);
+    const double sidewall = std::max(0.0, (diameter - d2 * 25.4) / 2);
+    const int a2 = std::clamp(int(std::lround(sidewall * 100.0 / w2 / 5.0)) * 5, 5, 100);
+    return std::to_string(w2) + "/" + std::to_string(a2) + "R" + std::to_string(d2);
 }
 
 // ---- the body ----
@@ -558,7 +617,7 @@ bool port_car(Port& p, const std::string& file) {
         const ByteSpan tire = stock(t);
         return tire.size() >= 4 ? tire_text(rows.row("TIRESIZE", rd32(tire, 0))) : std::string();
     };
-    const std::string front_tire = tire_size_of(db::PartTable::FrontTire), rear_tire = tire_size_of(db::PartTable::RearTire);
+    const std::string front_tire = gt3_tire(tire_size_of(db::PartTable::FrontTire)), rear_tire = gt3_tire(tire_size_of(db::PartTable::RearTire));
     float tire_radius[2] = {};
     for (int axle = 0; axle < 2; ++axle) {
         const ByteSpan tire = stock(axle ? db::PartTable::RearTire : db::PartTable::FrontTire);
@@ -589,10 +648,9 @@ bool port_car(Port& p, const std::string& file) {
     std::string maker_name = maker;
     if (const auto mf = p.maker_files.find(upper(maker)); mf != p.maker_files.end()) maker_name = mf->second.get("maker", "name").value_or(maker);
     else
-        for (const auto& [up, f] : p.maker_files) // the car names the file's key
-            (void)up, (void)f;
+        maker_name = gt4_maker_name(maker, get("car", "name"));
     if (const auto it = p.gt3_makers.find(upper(maker_name)); it != p.gt3_makers.end()) maker_name = it->second;
-    else p.makers_needed[upper(maker_name)] = maker_name;
+    else if (!maker_name.empty()) p.makers_needed[upper(maker_name)] = maker_name;
 
     // ---- the body ----
     IniDocument out;
@@ -774,9 +832,12 @@ bool port_car(Port& p, const std::string& file) {
     out.set("drivetrain", "drive", kDrive[drive]);
     if (drive == 2 && dt->front_torque_pct && dt->front_torque_pct < 100) out.set("drivetrain", "front_torque_pct", std::to_string(dt->front_torque_pct));
     bool gears_kept = false;
-    if (ge && !ge->computed && ge->gears > 0 && ge->gears <= 7) {
+    // (A gearbox can list fewer gears than its count: the rest are 0.)
+    int forward = 0;
+    while (ge && forward < ge->gears && forward < 7 && ge->ratio[size_t(forward)] > 0) ++forward;
+    if (ge && !ge->computed && forward > 0 && ge->gears <= 7) {
         std::string g;
-        for (int i = 0; i < ge->gears; ++i) g += (i ? " " : "") + fmt(ge->ratio[size_t(i)] / 1000.0, 3);
+        for (int i = 0; i < forward; ++i) g += (i ? " " : "") + fmt(ge->ratio[size_t(i)] / 1000.0, 3);
         out.set("drivetrain", "gears", g);
         if (ge->final_drive) out.set("drivetrain", "final_drive", fmt(ge->final_drive / 1000.0, 3));
         if (ge->reverse) out.set("drivetrain", "reverse", fmt(ge->reverse / 1000.0, 3));
@@ -835,7 +896,17 @@ int run(const std::string& gt3_disc, std::string src, std::string out) {
     const std::vector<Gt3Car> cars = gt3_cars(db);
     Port p;
     p.src = src, p.out = out, p.gt3 = &cars, p.vol = &disc->volume();
-    for (const Gt3Car& c : cars) p.gt3_makers[upper(c.maker)] = c.maker;
+    // The disc's makers, every car's (race cars that lend nothing included), by their names as a car file spells them:
+    // GT3 Revisited matches a car's maker by name, case aside ("Citroën" finds the disc's).
+    gt3r::text::JisTable jis;
+    if (const gt3r::Volume::Entry* e = disc->volume().find("font/jis2uni.dat"))
+        try {
+            if (const Bytes j = disc->volume().read(*e); gt3r::text::JisTable::is_utbl(j)) jis = gt3r::text::JisTable::parse(j);
+        } catch (const std::exception&) {
+        }
+    for (const gt3r::data::Car& c : db.cars())
+        if (const std::string m = gt3r::text::game_text_to_utf8(c.maker, jis.empty() ? nullptr : &jis); !m.empty())
+            p.gt3_makers.try_emplace(upper(m), m);
     for (const std::string& f : files_in(src + "/makers"))
         if (f.size() > 4 && f.compare(f.size() - 4, 4, ".ini") == 0)
             if (std::optional<IniDocument> m = IniDocument::load(src + "/makers/" + f)) {

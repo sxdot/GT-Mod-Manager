@@ -13,6 +13,7 @@
 #include "gt4r/disc/disc.h"
 #include "gt4r/formats/db/car_parts.h"
 #include "gt4r/formats/db/specdb.h"
+#include "gt4r/menu/program_tables.h"
 
 #include "base/config.h"
 #include "base/file.h"
@@ -264,12 +265,63 @@ void mark_paint(gt3r::scene::Model& white, const gt3r::scene::Model& p0, const g
     }
 }
 
+// A maker's name as GT4 Revisited compares them: lower case, without spaces, dashes, dots, underscores or apostrophes
+// ("Mine's" is GT4's "mines", "Citroën" its "citroen").
+std::string maker_key(const std::string& name) {
+    std::string k;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const unsigned char ch = static_cast<unsigned char>(name[i]);
+        if (ch == 0xC3 && i + 1 < name.size()) { // (the accented Latin letters GT3's makers have: è é ê ë)
+            const unsigned char nx = static_cast<unsigned char>(name[++i]);
+            if (nx >= 0xA8 && nx <= 0xAB) k += 'e';
+            continue;
+        }
+        if (std::isalnum(ch)) k += char(std::tolower(ch));
+    }
+    return k;
+}
+
+// The country (the GT4 program's codes) of a GT3 maker GT4 lacks.
+std::string maker_country(const std::string& key) {
+    static const std::map<std::string, std::string> k = {
+        {"gillet", "BE"}, {"lister", "GB"}, {"tickford", "AU"}, {"mclaren", "GB"}, {"williams", "GB"}, {"porsche", "DE"},
+        {"lamborghini", "IT"}, {"ferrari", "IT"}, {"pagani", "IT"}, {"panoz", "US"}, {"shelby", "US"}, {"acura", "US"},
+        {"vauxhall", "GB"}, {"opel", "DE"}, {"tvr", "GB"}, {"jaguar", "GB"}, {"lotus", "GB"}, {"mini", "GB"}, {"ruf", "DE"}};
+    const auto it = k.find(key);
+    return it == k.end() ? "JP" : it->second;
+}
+
 struct Port {
     Gt3Disc* gt3 = nullptr;
     const std::vector<Gt4Car>* gt4 = nullptr;
     std::string out;
     int ported = 0, failed = 0;
+    std::map<std::string, std::string> gt4_makers; // maker_key -> the GT4 program's key
+    std::set<std::string> gt4_tuners;              // maker_key of the program's tuners (Nismo, Mugen, Spoon ...)
+    std::map<std::string, std::string> new_makers; // maker_key -> the name of a maker GT4 lacks (makers/<key>.ini)
 };
+
+// The car's [car] maker for GT4 Revisited: GT4's own maker where it has it, else a maker of the mod's own (its file is
+// written once all cars are). A tuner of GT4's (Nismo, Mugen) is no maker there: the donor's maker stays (empty). GT3's
+// cars that it files under no maker ("-": cars of the disc it never sells) are named by their labels.
+std::string gt4_maker(Port& p, const std::string& gt3_maker, const std::string& label) {
+    std::string name = gt3_maker;
+    if (maker_key(name).empty()) {
+        static const std::pair<const char*, const char*> by_label[] = {
+            {"mclaren", "McLaren"}, {"williams", "Williams"}, {"lotus", "Lotus"}, {"_996", "Porsche"}, {"996", "Porsche"},
+            {"diablo", "Lamborghini"}, {"ferrari", "Ferrari"}};
+        name.clear();
+        for (const auto& [prefix, maker] : by_label)
+            if (label.rfind(prefix, 0) == 0) name = maker;
+        if (name.empty()) return {};
+    }
+    std::string key = maker_key(name);
+    if (key == "mercedesbenz") key = "mercedes"; // (GT4's name for it)
+    if (const auto it = p.gt4_makers.find(key); it != p.gt4_makers.end()) return it->second;
+    if (p.gt4_tuners.count(key)) return {};
+    p.new_makers.try_emplace(key, name);
+    return name;
+}
 
 bool port_car(Port& p, const data::Car& c) {
     const data::CarDatabase& db = p.gt3->db;
@@ -396,7 +448,7 @@ bool port_car(Port& p, const data::Car& c) {
     // ---- the car file ----
     out.set("car", "label", label);
     out.set("car", "name", name.empty() ? c.label : name);
-    if (!maker.empty()) out.set("car", "maker", maker);
+    if (const std::string m = gt4_maker(p, maker, c.label); !m.empty()) out.set("car", "maker", m);
     if (c.year) out.set("car", "year", std::to_string(c.year));
     if (c.price) out.set("car", "price", std::to_string(c.price));
     const u8 category = c.bytes.size() > 0xF1 ? c.bytes[0xF1] : 0; // 0 production, 1 race, 2 rally
@@ -442,7 +494,8 @@ bool port_car(Port& p, const data::Car& c) {
     if (!front.empty()) out.set("tires", "front", front);
     if (!rear.empty()) out.set("tires", "rear", rear);
 
-    out.set("dealer", "for_sale", c.price && !(c.flags & 1) ? "yes" : "no");
+    // On sale at its maker's dealer: the player chose it (GT3 sells some cars only as prizes, and never its hidden ones).
+    out.set("dealer", "for_sale", "yes");
     if (!picture.empty()) out.set("dealer", "picture", picture);
     if (!thumb.empty()) out.set("dealer", "thumb", thumb);
     if (!model_file.empty()) {
@@ -508,6 +561,16 @@ int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const s
     m.save(out + "/mod.ini");
 
     Port p{&d, &gt4, out};
+    // The GT4 program's makers and tuners by name: a car names GT4's maker where it has one.
+    try {
+        if (const std::shared_ptr<const gt3r::CoreImage> image = disc4->program_image()) {
+            const menu::ProgramTables names = menu::ProgramTables::find(image->program, image->load_address);
+            for (const auto& [n, key] : names.makers) p.gt4_makers.try_emplace(maker_key(key), key);
+            for (const auto& [n, key] : names.tuners)
+                if (!p.gt4_makers.count(maker_key(key))) p.gt4_tuners.insert(maker_key(key));
+        }
+    } catch (const std::exception&) {
+    }
     const bool all = labels.size() == 1 && labels[0] == "all";
     std::set<std::string> want(labels.begin(), labels.end());
     std::printf("Gran Turismo 3 cars for GT4 Revisited: %zu GT4 donors\n", gt4.size());
@@ -515,6 +578,15 @@ int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const s
         if (listed(c) && (all || want.erase(c.label))) port_car(p, c);
     for (const std::string& l : want)
         if (!all) std::printf("  %s: not a car of this disc\n", l.c_str()), ++p.failed;
+    // The makers GT4 lacks, each a maker file on its country's page (GT4 Revisited's docs/PLAYING.md "Mod cars").
+    if (!p.new_makers.empty()) gt3r::host_make_dir(out + "/makers");
+    for (const auto& [key, name] : p.new_makers) {
+        IniDocument mk;
+        mk.set("maker", "name", name);
+        mk.set("maker", "country", maker_country(key));
+        mk.save(out + "/makers/" + key + ".ini");
+        std::printf("  maker %s: a dealer of its own (%s)\n", name.c_str(), maker_country(key).c_str());
+    }
     std::printf("%d cars converted, %d not\n", p.ported, p.failed);
     return p.failed && !p.ported ? 1 : 0;
 }
