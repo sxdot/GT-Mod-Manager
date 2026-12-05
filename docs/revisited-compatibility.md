@@ -63,5 +63,14 @@ over to the next pack:
 - **Glass and stickers.** Only blended surfaces that GT4 draws a reflection pass over (real windows) export as `glass_*`.
   Other blended surfaces (window stickers, lamp lenses, wiper blades, glare streaks) export as plain see-through
   `mat_*`. Otherwise GT3 Revisited lays its glass reflection over them, which looks like a film over the windscreen.
+- **Lamps.** GT4 lights a lamp by swapping its lens picture or by drawing an additive glow over it. GT3 Revisited lights
+  `brake_*` materials while braking and `lamp_*` ones all the time. The converter builds each body three times: as is,
+  with the brake on, and with the night lamps on. A shape whose picture changes, or which lies under a glow that only the
+  lit build draws, becomes `brake` or `lamp`. GT3 Revisited multiplies the lens picture by its light, so lit lenses get
+  about twice as bright, not haloed like GT4's glows.
+- **Scripted bodies.** Bodies are decoded with GT4 Revisited's car settings: reflection passes kept apart (the export drops
+  them) and the script's still registers set for brake and time of day.
+- **Known issue.** The Tuscani CCS's black glass roof shows body-colour bars in GT3 Revisited. They come from the roof glass
+  picture itself; the cause is not found yet.
 - **Reinstalling.** If GT3 Revisited's own mod screen removed a converted pack, every folder of the installed version
   is gone. The installer then drops the stale record, so the app can install the pack again.

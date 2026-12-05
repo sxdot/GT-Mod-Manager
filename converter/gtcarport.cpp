@@ -12,6 +12,7 @@
 #include "gt4r/formats/db/car_parts.h"
 #include "gt4r/formats/model/car_model.h"
 #include "gt4r/formats/model/mdls.h"
+#include "gt4r/formats/model/model_script.h"
 
 #include "base/config.h"
 #include "base/log.h"
@@ -187,7 +188,7 @@ std::string region_of_maker(const std::string& maker) {
 // The car's body as a race draws it standing (docs/formats/model.md "Cars"): model 0 of the body set with its first paint, the
 // draw program's switches settled as the race settles them: brake lamps off, headlamps off, the shapes drawn in a wheel's
 // frame (brake discs and calipers, 11-18) and the other per-part frames (20-39) left out, the spoiler as built.
-gt3r::scene::Model build_body(ByteSpan file, ByteSpan pat, const std::string& name) {
+gt3r::scene::Model build_body(ByteSpan file, ByteSpan pat, const std::string& name, bool brake = false, int lamp_level = 0) {
     const car::CarFile c = car::CarFile::parse(file);
     if (c.body_paint && c.body_paint < file.size()) pat = file.subspan(c.body_paint);
     constexpr int kSkip = 99; // a value no switch has a case for: the construct is left out
@@ -196,8 +197,8 @@ gt3r::scene::Model build_body(ByteSpan file, ByteSpan pat, const std::string& na
     mo.lod = 0;
     mo.scene.resolve_callbacks = true;
     mo.scene.callback_default = 0;
-    mo.scene.callback_values[0] = 0; // brake lamps
-    mo.scene.callback_values[7] = 0; // lamp level
+    mo.scene.callback_values[0] = brake ? 1 : 0; // brake lamps
+    mo.scene.callback_values[7] = lamp_level;
     for (u16 id = 11; id <= 18; ++id) mo.scene.callback_values[id] = kSkip;
     for (u16 id = 20; id <= 39; ++id) mo.scene.callback_values[id] = kSkip;
     mo.scene.callback_values[47] = 0; // the spoiler as built
@@ -205,11 +206,22 @@ gt3r::scene::Model build_body(ByteSpan file, ByteSpan pat, const std::string& na
     // surfaces, so their hidden texels (often a loud keyed colour) never show.
     gt3r::gtm1::Options go;
     go.program_alpha_test = true;
+    go.weighted_reflection = true; // (as GT4 Revisited: reflection passes as such, which the export leaves out)
     go.gs_mip_levels = true;
     go.node = 0;
     go.run.lod = 0;
     const Bytes painted = car::paint_count(pat) ? car::apply_paint(file.subspan(c.body), pat, 0) : Bytes();
-    gt3r::scene::Model m = mdls::build_model(painted.empty() ? file.subspan(c.body) : ByteSpan(painted), go, mo.scene, name);
+    const ByteSpan body = painted.empty() ? file.subspan(c.body) : ByteSpan(painted);
+    // A scripted body's registers as GT4 Revisited settles them for a still draw (the brake lamps' lenses, and on some
+    // cars moving parts such as a folding roof).
+    try {
+        const mdls::Script script = mdls::Script::parse(body);
+        const std::pair<std::string, float> hosts[] = {
+            {"brake", brake ? 1.0f : 0.0f}, {"taillamp", brake ? 1.0f : 0.0f}, {"timezone", float(lamp_level)}};
+        mo.scene.registers = mdls::still_registers(script, hosts);
+    } catch (const std::exception&) {
+    }
+    gt3r::scene::Model m = mdls::build_model(body, go, mo.scene, name);
     m.name = name;
     return m;
 }
@@ -234,6 +246,7 @@ void mark_reflective(gt3r::scene::Model& m) {
     for (gt3r::scene::Mesh& mesh : m.meshes)
         for (gt3r::scene::Primitive& p : mesh.primitives) {
             if ((p.flags & gt3r::scene::kEnvironmentMap) || p.env_kind != 0) continue;
+            if (p.material.valid && (p.material.lamp_emission[0] > 0 || p.material.emission[0] > 0.5f)) continue; // a lamp's lens
             u32 hit = 0, all = 0;
             for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3, ++all) hit += shone.count(key(mesh, i)) ? 1 : 0;
             const bool reflected = all && hit * 2 >= all;
@@ -277,6 +290,86 @@ void bake_reflection(gt3r::scene::Model& m) {
                 m.textures.push_back(std::move(t));
             }
             p.texture = it->second;
+        }
+}
+
+// GT4 lights a lamp by drawing its lens with another picture (the brake lamps under callback 0 or the script's `brake`, the
+// lamps under callback 7 or `timezone`); GT3 Revisited lights the materials named brake_* (while braking) and lamp_*
+// (always). The body is built again with the brake on and with the lamps on; a shape whose triangles take another picture
+// there is that lamp's lens, and its material becomes one GT3 Revisited lights.
+void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake) {
+    using Key = std::array<long, 9>;
+    auto tri_key = [](const gt3r::scene::Mesh& mesh, u32 i) {
+        std::array<std::array<long, 3>, 3> k;
+        for (int c = 0; c < 3; ++c) {
+            const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i + u32(c)]];
+            k[size_t(c)] = {std::lround(v.pos[0] * 500), std::lround(v.pos[1] * 500), std::lround(v.pos[2] * 500)};
+        }
+        std::sort(k.begin(), k.end());
+        return Key{k[0][0], k[0][1], k[0][2], k[1][0], k[1][1], k[1][2], k[2][0], k[2][1], k[2][2]};
+    };
+    auto picture = [](const gt3r::scene::Model& model, int t) {
+        return t >= 0 && size_t(t) < model.textures.size() ? model.textures[size_t(t)].name : std::string("-");
+    };
+    std::map<Key, std::string> lit_tris;
+    for (const gt3r::scene::Mesh& mesh : lit.meshes)
+        for (const gt3r::scene::Primitive& p : mesh.primitives) {
+            if (p.flags & (gt3r::scene::kEnvironmentMap | gt3r::scene::kAdditive)) continue;
+            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3)
+                lit_tris[tri_key(mesh, i)] = picture(lit, p.texture);
+        }
+    // The shapes only the lit body draws: their triangles' centres, in 3 cm cells.
+    std::set<Key> own_tris;
+    for (const gt3r::scene::Mesh& mesh : m.meshes)
+        for (const gt3r::scene::Primitive& p : mesh.primitives)
+            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3)
+                own_tris.insert(tri_key(mesh, i));
+    std::set<std::array<long, 3>> glow;
+    for (const gt3r::scene::Mesh& mesh : lit.meshes)
+        for (const gt3r::scene::Primitive& p : mesh.primitives) {
+            if (p.flags & gt3r::scene::kEnvironmentMap) continue;
+            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3) {
+                if (own_tris.count(tri_key(mesh, i))) continue;
+                float c[3] = {0, 0, 0};
+                for (int v = 0; v < 3; ++v)
+                    for (int a = 0; a < 3; ++a) c[a] += mesh.vertices[mesh.indices[i + u32(v)]].pos[a] / 3;
+                glow.insert({std::lround(c[0] / 0.03f), std::lround(c[1] / 0.03f), std::lround(c[2] / 0.03f)});
+            }
+        }
+    for (gt3r::scene::Mesh& mesh : m.meshes)
+        for (gt3r::scene::Primitive& p : mesh.primitives) {
+            if (p.flags & (gt3r::scene::kEnvironmentMap | gt3r::scene::kAdditive)) continue;
+            if (p.material.valid && (p.material.lamp_emission[0] > 0 || p.material.emission[0] > 0.5f)) continue; // tagged already
+            u32 changed = 0, all = 0;
+            const std::string own = picture(m, p.texture);
+            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3) {
+                if (mesh.indices[i] == mesh.indices[i + 1] && mesh.indices[i] == mesh.indices[i + 2]) continue;
+                ++all;
+                const auto it = lit_tris.find(tri_key(mesh, i));
+                if (it != lit_tris.end() && it->second != own) ++changed;
+            }
+            if (!all) continue;
+            if (changed * 2 < all) { // or the lit body draws a shape of its own over it (a glow over the lens)
+                u32 under = 0;
+                for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3) {
+                    if (mesh.indices[i] == mesh.indices[i + 1] && mesh.indices[i] == mesh.indices[i + 2]) continue;
+                    float c[3] = {0, 0, 0};
+                    for (int v = 0; v < 3; ++v)
+                        for (int a = 0; a < 3; ++a) c[a] += mesh.vertices[mesh.indices[i + u32(v)]].pos[a] / 3;
+                    const std::array<long, 3> cell{std::lround(c[0] / 0.03f), std::lround(c[1] / 0.03f), std::lround(c[2] / 0.03f)};
+                    bool hit = false;
+                    for (long dx = -1; dx <= 1 && !hit; ++dx)
+                        for (long dy = -1; dy <= 1 && !hit; ++dy)
+                            for (long dz = -1; dz <= 1 && !hit; ++dz) hit = glow.count({cell[0] + dx, cell[1] + dy, cell[2] + dz}) > 0;
+                    under += hit;
+                }
+                if (under * 2 < all) continue;
+            }
+            p.flags &= ~gt3r::scene::kTintable;
+            p.material.valid = true;
+            for (int k = 0; k < 3; ++k) p.material.emission[k] = p.material.lamp_emission[k] = 0;
+            if (brake) p.material.lamp_emission[0] = 1.2f, p.material.lamp_emission[1] = 0.25f;
+            else for (float& e : p.material.emission) e = 0.6f;
         }
 }
 
@@ -404,6 +497,13 @@ bool port_car(Port& p, const std::string& file) {
         if (carf) {
             try {
                 gt3r::scene::Model m = build_body(*carf, pat, model_name);
+                // The lamps: the lenses that change with the brake on, then with the lamps on.
+                {
+                    gt3r::scene::Model brake = build_body(*carf, pat, model_name, true, 0);
+                    gt3r::scene::Model night = build_body(*carf, pat, model_name, false, 1);
+                    tag_lamps(m, brake, true);
+                    tag_lamps(m, night, false);
+                }
                 // The wheel faces some bodies draw themselves (flat shapes in the plane of the tires' outer faces, inside the
                 // wheels, which the game textures with the wheel set's picture): GT3 Revisited draws wheels of its own there.
                 for (int axle = 0; axle < 2; ++axle) {
