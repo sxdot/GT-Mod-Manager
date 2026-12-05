@@ -282,7 +282,6 @@ function syncJoinFields() {
     const join = $("race-join").checked;
     $("race-join-fields").hidden = !join;
     $("race-join-username").required = join;
-    $("race-join-nickname").required = join;
 }
 $("race-join").addEventListener("change", syncJoinFields);
 $("new-race-button").addEventListener("click", () => {
@@ -311,11 +310,10 @@ $("race-form").addEventListener("submit", async (event) => {
             timezone: form.get("timezone"),
             capacity: Number(form.get("capacity") || 0),
         };
-        if ($("race-join").checked) {
-            body.discord_name = form.get("discord_name");
-            body.nickname = form.get("nickname");
-        }
+        body.nickname = form.get("nickname");
+        if ($("race-join").checked) body.discord_name = form.get("discord_name");
         const result = await request("/api/v1/races", jsonOptions("POST", body));
+        localStorage.setItem("gtmods.discordNickname", body.nickname.trim());
         if (result.signup) {
             saveToken(result.signup.id, result.signup.cancel_token);
             localStorage.setItem("gtmods.discordName", result.signup.discord_name);

@@ -15,6 +15,7 @@ const RacesSchema = `
 		description TEXT NOT NULL DEFAULT '',
 		starts_at INTEGER NOT NULL,
 		timezone TEXT NOT NULL DEFAULT 'UTC',
+		organizer_name TEXT NOT NULL DEFAULT '',
 		capacity INTEGER NOT NULL DEFAULT 0 CHECK(capacity >= 0),
 		reminded INTEGER NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -43,6 +44,15 @@ const RacesSchema = `
 // MigrateRaces adds columns introduced after the race tables first shipped.
 func MigrateRaces(ctx context.Context, db *sql.DB) error {
 	var count int
+	if err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('race_events') WHERE name = 'organizer_name'`).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE race_events ADD COLUMN organizer_name TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
 	if err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM pragma_table_info('race_events') WHERE name = 'timezone'`).Scan(&count); err != nil {
 		return err
@@ -90,7 +100,7 @@ type RaceEvent struct {
 // UpcomingRaces returns events starting after since, with their signups.
 func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEvent, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT e.id, e.user_id, u.username, e.title, e.game, e.description, e.starts_at, e.timezone, e.capacity
+		SELECT e.id, e.user_id, COALESCE(NULLIF(e.organizer_name, ''), u.username), e.title, e.game, e.description, e.starts_at, e.timezone, e.capacity
 		FROM race_events e JOIN users u ON u.id = e.user_id
 		WHERE e.starts_at >= ?
 		ORDER BY e.starts_at, e.id LIMIT 300

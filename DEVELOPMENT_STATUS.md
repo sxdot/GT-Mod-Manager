@@ -63,3 +63,5 @@ Race reminders support several lead times: `RACE_REMINDER_LEAD` is a comma list 
 New races are announced in #online-play (`DISCORD_ANNOUNCE_CHANNEL_ID`) with a Discord timestamp, organizer, details, and RSVP link; mentions are disabled. Covered by `TestAnnounce` against a stub Discord API. Race 2 predated the feature and was announced manually on December 4, 2026. The schedule form can sign the organizer up as a driver (Discord username + server nickname) in the same transaction as the race; on by default.
 
 Race announcements ping the @online racers role (`DISCORD_ANNOUNCE_ROLE_ID`); the role is mentionable, and allowed_mentions permits only that role. Covered by `TestAnnounce`.
+
+Races store the organizer's GT Revisited server nickname (`race_events.organizer_name`, required on the schedule form) and show it as "Organized by" on the site and in announcements; older races fall back to the account username. Race 3 was relabelled to sxdot on December 5, 2026. Backup `repository.db.bak-202612050646-organizer`.

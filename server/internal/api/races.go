@@ -116,9 +116,10 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		StartsAt    string `json:"starts_at"` // local wall-clock time, 2006-01-02T15:04
 		TimeZone    string `json:"timezone"`  // IANA name, e.g. Australia/Sydney
 		Capacity    int    `json:"capacity"`
-		// Optional: sign the organizer up as a driver.
+		// Organizer's GT Revisited server nickname, shown as "Organized by".
+		Nickname string `json:"nickname"`
+		// Optional: sign the organizer up as a driver under this Discord username.
 		DiscordName string `json:"discord_name"`
-		Nickname    string `json:"nickname"`
 	}
 	if !a.decode(w, r, &req) {
 		return
@@ -170,14 +171,14 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "You already have 50 upcoming races")
 		return
 	}
-	join := strings.TrimSpace(req.DiscordName) != "" || strings.TrimSpace(req.Nickname) != ""
+	join := strings.TrimSpace(req.DiscordName) != ""
 	username := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(req.DiscordName), "@"))
 	nickname := strings.TrimSpace(req.Nickname)
 	if join && !ValidDiscordUsername(username) {
 		fail(w, 400, "Enter your Discord username (2-32 characters: letters, numbers, _ and .)")
 		return
 	}
-	if join && !ValidDiscordName(nickname) {
+	if !ValidDiscordName(nickname) {
 		fail(w, 400, "Enter your GT Revisited server nickname (2-32 characters, no @, #, : or <>)")
 		return
 	}
@@ -188,8 +189,8 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	result, err := tx.ExecContext(r.Context(), `
-		INSERT INTO race_events (user_id, title, game, description, starts_at, timezone, capacity)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, user.ID, title, req.Game, description, start.Unix(), location.String(), req.Capacity)
+		INSERT INTO race_events (user_id, organizer_name, title, game, description, starts_at, timezone, capacity)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, user.ID, nickname, title, req.Game, description, start.Unix(), location.String(), req.Capacity)
 	if err != nil {
 		fail(w, 500, "Could not create race")
 		return
@@ -218,7 +219,7 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.OnCreate != nil {
-		a.OnCreate(database.RaceEvent{ID: id, UserID: user.ID, Organizer: user.Username, Title: title,
+		a.OnCreate(database.RaceEvent{ID: id, UserID: user.ID, Organizer: nickname, Title: title,
 			Game: req.Game, Description: description, StartsAt: start.Unix(),
 			TimeZone: location.String(), Capacity: req.Capacity})
 	}
