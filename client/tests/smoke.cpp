@@ -51,6 +51,9 @@ int main(int argc, char **argv)
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temp.path());
     qputenv("GT4R_DATA_DIR", temp.path().toUtf8());
+    // (The player's own GT3 Revisited profile stays out of the Installed mods view.)
+    QDir(temp.path()).mkdir("gt3r");
+    qputenv("GT3R_DATA_DIR", temp.filePath("gt3r").toUtf8());
     if (!QDir(temp.path()).mkdir("mods") ||
         gameProfile(QStringLiteral("gt4r")).modsDirectory() != temp.filePath("mods")) {
         qCritical() << "Failed to detect the GT4R profile override.";

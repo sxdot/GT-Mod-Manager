@@ -31,6 +31,7 @@
 #include <cstring>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -206,6 +207,32 @@ gt3r::scene::Model build_body(ByteSpan file, ByteSpan pat, const std::string& na
     return m;
 }
 
+// The surfaces GT4 draws a reflection pass over (the pass repeats them with the environment map; the export leaves passes out)
+// as paint, which GT3 Revisited lights as a car's paint and reflects (docs/MODDING.md "Car models"); blended ones stay glass.
+void mark_reflective(gt3r::scene::Model& m) {
+    auto key = [](const gt3r::scene::Mesh& mesh, u32 i) {
+        long k[3];
+        for (int a = 0; a < 3; ++a) {
+            float c = 0;
+            for (int v = 0; v < 3; ++v) c += mesh.vertices[mesh.indices[i + u32(v)]].pos[a];
+            k[a] = std::lround(c / 3 * 200); // 5 mm cells
+        }
+        return std::to_string(k[0]) + "," + std::to_string(k[1]) + "," + std::to_string(k[2]);
+    };
+    std::set<std::string> shone;
+    for (const gt3r::scene::Mesh& mesh : m.meshes)
+        for (const gt3r::scene::Primitive& p : mesh.primitives)
+            if ((p.flags & gt3r::scene::kEnvironmentMap) || p.env_kind != 0)
+                for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3) shone.insert(key(mesh, i));
+    for (gt3r::scene::Mesh& mesh : m.meshes)
+        for (gt3r::scene::Primitive& p : mesh.primitives) {
+            if ((p.flags & gt3r::scene::kEnvironmentMap) || p.env_kind != 0 || (p.flags & (gt3r::scene::kAlphaBlend | gt3r::scene::kAdditive))) continue;
+            u32 hit = 0, all = 0;
+            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3, ++all) hit += shone.count(key(mesh, i)) ? 1 : 0;
+            if (all && hit * 2 >= all) p.flags |= gt3r::scene::kTintable;
+        }
+}
+
 // ---- one car ----
 
 struct Rows {
@@ -365,6 +392,14 @@ bool port_car(Port& p, const std::string& file) {
                             lo = std::min(lo, x), hi = std::max(hi, x);
                         }
                 if (hi > lo) body_width = (hi - lo) * 1000.0f;
+                mark_reflective(m);
+                // Vertex colours are the PS2's, 0x80 = 1.0 (docs/formats/model.md); a glTF's 255 = 1.0.
+                for (gt3r::scene::Mesh& mesh : m.meshes)
+                    for (gt3r::scene::Vertex& v : mesh.vertices) {
+                        u32 c = v.color & 0xFF000000u;
+                        for (int k = 0; k < 3; ++k) c |= std::min<u32>(255, ((v.color >> (8 * k)) & 0xFF) * 2) << (8 * k);
+                        v.color = c;
+                    }
                 const Bytes glb = gt3r::export_glb(m);
                 model_file = "models/" + label + ".glb";
                 if (!gt3r::write_host_file(p.out + "/" + model_file, glb)) return fail("could not write " + model_file);
