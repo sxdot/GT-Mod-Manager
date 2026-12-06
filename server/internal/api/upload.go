@@ -221,11 +221,6 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if format == pcsx2.Format && category != "textures" {
-		fail(w, 400, "PCSX2 packs must be submitted as textures")
-		return
-	}
-
 	uploadDir := filepath.Join(a.Storage.DataDir, "uploads")
 	var screenshotTemp string
 	var imageSize int64

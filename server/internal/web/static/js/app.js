@@ -323,7 +323,6 @@ function showArchive(file) {
 function openUpload(target = null) {
     uploadTarget = target;
     uploadForm.reset();
-    uploadFormat.options[1].disabled = Boolean(target && target.category !== "textures");
     pcsx2UploadHelp.hidden = true;
     uploadNewModFields.hidden = Boolean(target);
     uploadNewModFields.disabled = Boolean(target);
@@ -381,10 +380,6 @@ uploadForm.addEventListener("submit", event => {
     }
 
     const metadata = Object.fromEntries(new FormData(uploadForm));
-    if (metadata.packageFormat === "pcsx2" && (uploadTarget?.category || metadata.category) !== "textures") {
-        uploadError.textContent = "Choose the Textures category for a PCSX2 pack.";
-        return;
-    }
     const encoder = new TextEncoder();
     if (encoder.encode((metadata.description || "").trim()).length > 8000 ||
         encoder.encode(metadata.changelog.trim()).length > 4000 ||

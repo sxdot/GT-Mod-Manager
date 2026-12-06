@@ -15,7 +15,7 @@ the catalog release; changing a version label does not change release ordering.
 Use **Hide this mod** to remove a mod from public catalog results, detail pages and downloads.
 Uncheck it to restore access. Hiding preserves uploaded files and moderation decisions and is
 independent of approval. To add an archive or a new mod, use the existing home-page upload flow
-and moderation process. PCSX2 packs must remain in the `textures` category.
+and moderation process.
 
 Saves are transactional and reject stale revisions rather than overwriting another editor's
 changes. Reload the saved details after a conflict. Unsaved mod changes prompt before navigating

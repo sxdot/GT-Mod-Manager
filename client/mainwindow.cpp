@@ -340,7 +340,7 @@ private:
         category_->setObjectName(QStringLiteral("filters"));
         category_->setAccessibleName(QStringLiteral("Category filter"));
         addFilter(category_, QStringLiteral("All categories"));
-        for (const char *category : {"Textures", "Liveries", "Cars", "Tracks", "Audio", "Gameplay", "Utilities"}) {
+        for (const char *category : {"Textures", "Liveries", "Cars", "Tracks", "Audio", "Gameplay", "Utilities", "Extras"}) {
             const QString name = QString::fromLatin1(category);
             addFilter(category_, name, name.toLower());
         }
@@ -846,7 +846,8 @@ private:
             !busy && !checkingInstalled_ && release->version != installedVersion_);
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
-        const bool gt4Cars = release && release->game == QStringLiteral("gt4r") && release->category == QStringLiteral("cars");
+        const bool gt4Cars = release && release->game == QStringLiteral("gt4r") && release->category == QStringLiteral("cars") &&
+            !release->pcsx2; // a PCSX2 texture pack is no car to convert
         installGt3_->setVisible(gt4Cars && !installedOnly_);
         installGt3_->setEnabled(gt4Cars && release->canDownload() && installer_.available() &&
             !installer_.carPortProgram().isEmpty() && !busy);
@@ -921,7 +922,7 @@ private:
     {
         const auto request = ++gt3Request_;
         gt3InstalledVersion_.clear();
-        if (entry.game != QStringLiteral("gt4r") || entry.category != QStringLiteral("cars"))
+        if (entry.game != QStringLiteral("gt4r") || entry.category != QStringLiteral("cars") || entry.pcsx2)
             return;
         const QString folder = gameFolder(QStringLiteral("gt3r"), false);
         if (folder.isEmpty())

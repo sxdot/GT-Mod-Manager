@@ -256,14 +256,8 @@ func (a *CMSAPI) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	known := map[int64]bool{}
-	pcsx2 := false
 	for _, v := range before.Versions {
 		known[v.ID] = true
-		pcsx2 = pcsx2 || v.PCSX2
-	}
-	if pcsx2 && req.Category != "textures" {
-		fail(w, 400, "PCSX2 texture packs must stay in the textures category")
-		return
 	}
 	if len(req.Versions) != len(before.Versions) {
 		fail(w, 409, "The versions changed. Reload the mod before saving")

@@ -154,10 +154,10 @@ func TestCMSCatalogLifecycle(t *testing.T) {
 	if err = json.Unmarshal([]byte(request("GET", "/api/v1/admin/catalog/1", admin, "", "", 200)), &got); err != nil || got.Revision != 4 {
 		t.Fatal(got, err)
 	}
-	// Existing PCSX2 packages cannot be reassigned to categories that break converter handling.
+	// A PCSX2 pack may be in any active category (its versions carry the format, not the category).
 	if _, err = db.Exec(`INSERT INTO version_pcsx2(version_id,includes_dumps) VALUES(1,0)`); err != nil {
 		t.Fatal(err)
 	}
-	invalid := strings.ReplaceAll(custom, `"revision":3`, `"revision":4`)
-	request("PUT", "/api/v1/admin/catalog/1", admin, origin, invalid, 400)
+	moved := strings.ReplaceAll(strings.ReplaceAll(body, `"revision":0`, `"revision":4`), `"category":"textures"`, `"category":"liveries"`)
+	request("PUT", "/api/v1/admin/catalog/1", admin, origin, moved, 200)
 }
