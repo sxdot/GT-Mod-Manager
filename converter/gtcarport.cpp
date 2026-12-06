@@ -1097,6 +1097,21 @@ bool port_car(Port& p, const std::string& file) {
                     return m;
                 };
                 gt3r::scene::Model m = body_in(0);
+                // GT3 Revisited swaps a livery's picture in by the key of the picture it replaces, so two pictures alike in
+                // the first paint would take one picture in every other paint, though a paint may colour them apart (a body
+                // panel and a trim of the same colour). Each gets a key of its own: one texel's lowest blue bit, unseen.
+                {
+                    std::set<u64> keys;
+                    for (gt3r::scene::Texture& t : m.textures) {
+                        const size_t n = size_t(t.width) * t.height;
+                        if (!n || t.rgba.size() < n) continue;
+                        u64 key = gt3r::texture_pack::key_of(t.width, t.height, t.rgba.data());
+                        for (size_t i = 0; !keys.insert(key).second && i < n; ++i) {
+                            t.rgba[i] ^= 0x00010000u;
+                            key = gt3r::texture_pack::key_of(t.width, t.height, t.rgba.data());
+                        }
+                    }
+                }
                 const float half_wb = ch->wheelbase_mm * 0.0005f;
                 const Bytes glb = gt3r::export_glb(m);
                 model_file = "models/" + label + ".glb";
