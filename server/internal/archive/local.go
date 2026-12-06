@@ -76,11 +76,16 @@ func checkLocalZIPEntry(file io.ReaderAt, directoryOffset uint64, header, name, 
 			return span, fmt.Errorf("ZIP local sizes or checksum disagree with central directory")
 		}
 	}
-	if len(name) > 0 && name[len(name)-1] == '/' && (values[0] != 0 || values[1] != 0 || u32(header[16:]) != 0) {
+	if len(name) > 0 && name[len(name)-1] == '/' && (values[0] != 0 || values[1] > maxEmptyDirectoryStream || u32(header[16:]) != 0) {
 		return span, fmt.Errorf("ZIP directory contains file data")
 	}
 	return span, nil
 }
+
+// Some zip tools store folder entries as an empty deflate stream (2 bytes) rather than
+// with no data at all. The entry still holds no file content: its uncompressed size and
+// CRC are zero, so a few bytes of compressed data is allowed.
+const maxEmptyDirectoryStream = 16
 
 func resolveZIP64(values []uint64, extra []byte) error {
 	needsExtra := false

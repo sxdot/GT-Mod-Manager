@@ -2,6 +2,7 @@ package archive
 
 import (
 	"archive/zip"
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -110,5 +111,32 @@ func TestInvalidZIP(t *testing.T) {
 
 	if _, err := ValidateZIP(filename); err == nil {
 		t.Fatal("invalid archive accepted")
+	}
+}
+
+func TestDeflatedEmptyDirectoryEntry(t *testing.T) {
+	// zip.Writer drops data written to a folder entry, so write it as "pack_" and
+	// rename it to "pack/" in the bytes afterwards.
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	dir, err := w.CreateRaw(&zip.FileHeader{Name: "pack_", Method: zip.Deflate, CompressedSize64: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir.Write([]byte{3, 0})
+	f, err := w.Create("pack/mod.ini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write([]byte("[mod]\n"))
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	filename := filepath.Join(t.TempDir(), "deflated-dir.zip")
+	if err = os.WriteFile(filename, bytes.ReplaceAll(buf.Bytes(), []byte("pack_"), []byte("pack/")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidateZIP(filename); err != nil {
+		t.Fatal("deflated empty directory rejected:", err)
 	}
 }
