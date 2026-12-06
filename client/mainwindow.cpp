@@ -825,7 +825,9 @@ private:
             text.append(description_);
         if (release) {
             if (release->pcsx2)
-                text.append(release->includesDumps ? QStringLiteral("PCSX2 texture pack. Converts locally with your game disc. Includes dumps.") :
+                text.append(phone ? QStringLiteral("PCSX2 texture pack. It is converted with the Revisited game's own converter, "
+                                                   "which runs on a computer only: install it with GT Mod Manager on Windows or Linux.") :
+                            release->includesDumps ? QStringLiteral("PCSX2 texture pack. Converts locally with your game disc. Includes dumps.") :
                     QStringLiteral("PCSX2 texture pack. Converts locally with your game disc and matching PCSX2 dumps when needed."));
             if (!release->changelog.isEmpty())
                 text.append(QStringLiteral("Changelog\n") + release->changelog);
@@ -893,7 +895,11 @@ private:
             install_->setText(QStringLiteral("Installed"));
         if (release && release->pcsx2 && release->version != installedVersion_)
             install_->setText(QStringLiteral("Convert and install"));
-        install_->setEnabled(release && release->canDownload() && installer_.available() &&
+        // A PCSX2 texture pack is converted by the game's gt3tool / gt4tool, which a phone cannot run.
+        const bool phonePcsx2 = phone && release && release->pcsx2;
+        if (phonePcsx2 && release->version != installedVersion_)
+            install_->setText(QStringLiteral("Needs a computer"));
+        install_->setEnabled(release && release->canDownload() && installer_.available() && !phonePcsx2 &&
             !busy && !checkingInstalled_ && release->version != installedVersion_);
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
@@ -1170,6 +1176,8 @@ private:
         if (!selected || !selected->canDownload() || installerBusy_ || downloadReply_)
             return;
         const auto release = *selected;
+        if (phone && release.pcsx2)
+            return; // (the button says it needs a computer)
         const QString folder = gameFolder(release.game, true);
         if (folder.isEmpty())
             return;
