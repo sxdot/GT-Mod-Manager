@@ -79,8 +79,10 @@ func (r *Reminder) syncScheduledEvent(ctx context.Context, event database.RaceEv
 			}
 			log.Printf("Race %d: delete Discord event: %v", event.ID, err)
 		}
-		_, err = r.DB.ExecContext(ctx, `DELETE FROM race_scheduled_events WHERE event_id=?`, event.ID)
-		return err
+		if _, err = r.DB.ExecContext(ctx, `DELETE FROM race_scheduled_events WHERE event_id=?`, event.ID); err != nil {
+			return err
+		}
+		return r.removeEventPost(ctx, event.ID)
 	}
 	// Discord refuses events that start in the past; one already under way is left alone.
 	if event.StartsAt <= time.Now().Add(time.Minute).Unix() {
@@ -99,7 +101,10 @@ func (r *Reminder) syncScheduledEvent(ctx context.Context, event database.RaceEv
 			log.Printf("Race %d: update Discord event: %v", event.ID, err)
 			return nil
 		}
-		// Deleted by hand in Discord: make a new one.
+		// Deleted by hand in Discord: make a new one, and drop the post linking the old one.
+		if err = r.removeEventPost(ctx, event.ID); err != nil {
+			return err
+		}
 	}
 	var created struct {
 		ID string `json:"id"`
@@ -120,6 +125,69 @@ func (r *Reminder) syncScheduledEvent(ctx context.Context, event database.RaceEv
 	}
 	_, err = r.DB.ExecContext(ctx, `INSERT INTO race_scheduled_events(event_id,guild_id,scheduled_id) VALUES(?,?,?)
  ON CONFLICT(event_id) DO UPDATE SET guild_id=excluded.guild_id,scheduled_id=excluded.scheduled_id`, event.ID, r.GuildID, created.ID)
+	if err != nil {
+		return err
+	}
+	r.postEventLinks(ctx)
+	return nil
+}
+
+// postEventLinks posts each Discord event's link, which Discord shows as the event's card,
+// in the announcement channel once. A failure is logged and tried again on the next minute.
+func (r *Reminder) postEventLinks(ctx context.Context) {
+	if r.AnnounceChannelID == "" {
+		return
+	}
+	rows, err := r.DB.QueryContext(ctx, `SELECT s.event_id,s.guild_id,s.scheduled_id FROM race_scheduled_events s
+ WHERE NOT EXISTS(SELECT 1 FROM race_event_posts p WHERE p.event_id=s.event_id) ORDER BY s.event_id`)
+	if err != nil {
+		log.Printf("Discord event posts: %v", err)
+		return
+	}
+	type pending struct {
+		event     int64
+		guild, id string
+	}
+	var todo []pending
+	for rows.Next() {
+		var p pending
+		if rows.Scan(&p.event, &p.guild, &p.id) == nil {
+			todo = append(todo, p)
+		}
+	}
+	rows.Close()
+	for _, p := range todo {
+		link := fmt.Sprintf("https://discord.com/events/%s/%s", p.guild, p.id)
+		messageID, err := r.postCalendar(ctx, r.AnnounceChannelID, "📅 Discord event — tap **Interested** to get Discord's own reminder:\n"+link, "e"+p.id, nil)
+		if err != nil {
+			log.Printf("Race %d: post Discord event link: %v", p.event, err)
+			return
+		}
+		if _, err = r.DB.ExecContext(ctx, `INSERT OR REPLACE INTO race_event_posts(event_id,channel_id,message_id) VALUES(?,?,?)`, p.event, r.AnnounceChannelID, messageID); err != nil {
+			log.Printf("Race %d: store Discord event post: %v", p.event, err)
+			return
+		}
+	}
+}
+
+// removeEventPost deletes the post linking a race's Discord event, which no longer exists.
+func (r *Reminder) removeEventPost(ctx context.Context, eventID int64) error {
+	var channel, message string
+	err := r.DB.QueryRowContext(ctx, `SELECT channel_id,message_id FROM race_event_posts WHERE event_id=?`, eventID).Scan(&channel, &message)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	err = r.call(ctx, http.MethodDelete, "/channels/"+channel+"/messages/"+message, nil, nil)
+	if err != nil && !statusIs(err, http.StatusNotFound) {
+		if retryable(err) {
+			return err
+		}
+		log.Printf("Race %d: delete Discord event post: %v", eventID, err)
+	}
+	_, err = r.DB.ExecContext(ctx, `DELETE FROM race_event_posts WHERE event_id=?`, eventID)
 	return err
 }
 
@@ -129,6 +197,7 @@ func (r *Reminder) backfillScheduledEvents(ctx context.Context) {
 	if r.GuildID == "" || r.AnnounceChannelID == "" {
 		return
 	}
+	r.postEventLinks(ctx)
 	races, err := database.UpcomingRaces(ctx, r.DB, time.Now().Add(time.Minute))
 	if err != nil {
 		log.Printf("Discord events backfill: %v", err)

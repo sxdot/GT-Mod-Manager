@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS race_discord_jobs (
 CREATE TABLE IF NOT EXISTS race_scheduled_events (
  event_id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, scheduled_id TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS race_event_posts (
+ event_id INTEGER PRIMARY KEY, channel_id TEXT NOT NULL, message_id TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_race_discord_pending ON race_discord_jobs(status,next_attempt,id);
 CREATE INDEX IF NOT EXISTS idx_race_discord_event ON race_discord_jobs(event_id,id);
 `

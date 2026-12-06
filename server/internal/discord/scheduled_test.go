@@ -76,6 +76,24 @@ func TestScheduledEventFollowsRace(t *testing.T) {
 		!strings.Contains(b["description"].(string), "Bring a 400 PP car.") {
 		t.Fatalf("bad event body: %+v", b)
 	}
+	var linkPost *recorded
+	for _, q := range requests() {
+		if q.Method == "POST" && q.Path == "/channels/42/messages" && strings.Contains(q.Body["content"].(string), "https://discord.com/events/7/ev1") {
+			q := q
+			linkPost = &q
+		}
+	}
+	if linkPost == nil {
+		t.Fatal("event link not posted in the announcement channel")
+	}
+	if m := linkPost.Body["allowed_mentions"].(map[string]any); len(m["roles"].([]any)) != 0 {
+		t.Fatal("event link post pings")
+	}
+	posted := len(requests())
+	r.backfillScheduledEvents(context.Background())
+	if len(requests()) != posted {
+		t.Fatal("event link posted twice")
+	}
 	moved := race
 	moved.StartsAt += 3600
 	queueCalendar(t, db, "rescheduled", race, moved)
@@ -91,10 +109,16 @@ func TestScheduledEventFollowsRace(t *testing.T) {
 	if len(ev) != 3 || ev[2].Method != "DELETE" || ev[2].Path != "/guilds/7/scheduled-events/ev1" {
 		t.Fatalf("event not deleted: %+v", ev)
 	}
+	deletedPost := false
+	for _, q := range requests() {
+		if q.Method == "DELETE" && q.Path == "/channels/42/messages/msg1" {
+			deletedPost = true
+		}
+	}
 	var n int
-	db.QueryRow(`SELECT COUNT(*) FROM race_scheduled_events`).Scan(&n)
-	if n != 0 {
-		t.Fatal("deleted event still stored")
+	db.QueryRow(`SELECT (SELECT COUNT(*) FROM race_scheduled_events)+(SELECT COUNT(*) FROM race_event_posts)`).Scan(&n)
+	if n != 0 || !deletedPost {
+		t.Fatal("cancelled race's event or its post left behind", n, deletedPost)
 	}
 }
 
@@ -132,5 +156,9 @@ func TestScheduledEventBackfillAndRefusal(t *testing.T) {
 	r.backfillScheduledEvents(context.Background())
 	if n := len(eventsTo(requests())); n != 2 {
 		t.Fatal("backfill repeated:", n)
+	}
+	var post string
+	if db.QueryRow(`SELECT message_id FROM race_event_posts WHERE event_id=1`).Scan(&post); post != "msg1" {
+		t.Fatal("backfilled event's link not posted")
 	}
 }
