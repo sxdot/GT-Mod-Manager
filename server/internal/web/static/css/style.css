@@ -174,6 +174,23 @@ a {
     background: var(--surface-hover);
 }
 
+.sidebar .play-link {
+    display: block;
+    color: var(--text);
+    text-decoration: none;
+    border-radius: 6px;
+    padding: 10px 16px;
+    margin-bottom: 4px;
+}
+
+.sidebar .play-link:hover {
+    background: var(--surface-hover);
+}
+
+.sidebar .section-label:first-child {
+    margin-top: 0;
+}
+
 .sidebar .selected {
     background: #203454;
     color: #8cb7ff;
@@ -321,7 +338,16 @@ dialog input {
     color: #ff8080;
 }
 
+/* Links the sidebar holds on wide screens, in the top bar where the sidebar is hidden. */
+.topbar nav a.narrow-only {
+    display: none;
+}
+
 @media (max-width: 750px) {
+    .topbar nav a.narrow-only {
+        display: inline-block;
+    }
+
     .layout {
         grid-template-columns: 1fr;
     }
