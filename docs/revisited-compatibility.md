@@ -30,9 +30,10 @@ Per car, `gtcarport` writes:
 - the figures from the car's stock rows: CHASSIS (weight, front weight share, length, height, wheelbase), RACINGMODIFY (tracks, drag coefficient), ENGINE (torque curve, at most 16 points, rev limit, idle, output factor, display texts), DRIVETRAIN (layout, front torque share), GEAR (stored ratios, final drive, reverse) and the tires' TIRESIZE rows. A computed gearbox keeps the donor's ratios;
 - the body as a `.glb` from the race model with its first paint and without wheels (GT3 Revisited fits the donor's rims), and the width measured from it. The body's draw switches are settled as a race standing still settles them (brake lamps and headlamps off; the brake parts drawn in each wheel's frame and the other per-part frames left out; the spoiler as built). The model's y = 0 is the ride height, so the body is lifted by the stock front and rear ride heights (SUSPENSION +0x04 / +0x0A) to put its origin on the ground, and `ride_height_mm` is the front's. Flat wheel faces some bodies draw in the plane of the tires' outer faces (CHASSIS +0x12 / +0x14), which GT4 textures with the wheel set's picture, are left out inside 1.3 tire radii of each hub; the surfaces GT4 draws a reflection pass over become `paint_` materials (GT3 Revisited's car lighting and reflections; blended ones stay glass), and the vertex colours are doubled from the PS2's 0x80 = 1.0 to glTF's 255 = 1.0;
 - the dealer picture (640x448), strip button (51x27) and name logo (256x80) as PNG;
-- a `makers/<maker>.ini` for a maker the GT3 disc lacks, with a region from the source maker file's country.
+- a `makers/<maker>.ini` for a maker the GT3 disc lacks, with a region from the source maker file's country, and its pictures: the mod's own, else (GT4 disc cars) the GT4 disc's region-page button (`piece/tuner_logo2/<key>.img`, 51x27) and dealer logo (`piece/tuner_logo/<key>.img`, 475x190), `<key>` the maker's name in lower-case letters and digits, else its first word. Without a button GT3 Revisited shows a blank one;
+- GT4's other paints as liveries of the car (`liveries/<label>_<n>/`, named from VARIATION +0x0C): each holds the body textures that differ in that paint, under the paint-0 picture's key, since GT3 Revisited can only tint a glTF body.
 
-The donor is the GT3 car with the same label when there is one, otherwise the GT3 car with the same drive layout closest in power and weight. It lends suspension geometry, steering, brakes, tire compounds, driving aids, the engine sound and the rims. Engine sounds, extra paints and the menu model are not converted.
+The donor is the GT3 car with the same label when there is one, otherwise the GT3 car with the same drive layout closest in power and weight. It lends suspension geometry, steering, brakes, tire compounds, driving aids, the engine sound and the rims. The menu model is not converted. A formula car (mid-engined past 1.3 PS/kg, or open-wheeled and light) borrows from GT3's formula cars only and keeps their engine sound; a computed gearbox gets the ratios GT4 makes for the car as sold.
 
 `gtcarport` is compiled from GT4 Revisited's unchanged source (its engine library, which includes GT3 Revisited's engine) at the commit in `client/CMakeLists.txt` (`GTMM_GT4R_COMMIT`); `converter/gtcarport.cmake` adds the program to that project through `CMAKE_PROJECT_GT4Revisited_INCLUDE`. Set `GTMM_GT4R_SOURCE` to build against a local checkout, or `GTMM_BUILD_CARPORT=OFF` to leave it out.
 
@@ -58,8 +59,8 @@ over to the next pack:
   `glass_*`. Without this, cars turn black in dark areas.
 - **Paint brightness.** GT4 draws paint as a dark base texture plus an additive reflection pass weighted by texel alpha.
   The converter bakes that light into copies of the paint textures by scaling each colour (`kBakedReflection`, up to
-  x1.5). Adding white instead washed saturated paints out. Each car gets one paint, `Original = #FFFFFF`, because
-  GT3 Revisited multiplies paint materials by the chosen colour.
+  x1.5). Adding white instead washed saturated paints out. Each car gets one paint, its first paint's name `= #FFFFFF`, because
+  GT3 Revisited multiplies paint materials by the chosen colour; the others are liveries.
 - **Glass and stickers.** Only blended surfaces that GT4 draws a reflection pass over (real windows) export as `glass_*`.
   Other blended surfaces (window stickers, lamp lenses, wiper blades, glare streaks) export as plain see-through
   `mat_*`. Otherwise GT3 Revisited lays its glass reflection over them, which looks like a film over the windscreen.
