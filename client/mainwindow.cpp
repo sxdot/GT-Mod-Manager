@@ -1575,8 +1575,8 @@ private:
             QStringLiteral("Android asks you to choose the folder GT Mod Manager may change.\n\nOn the next screen, "
                            "open \"%1\" and tap \"Use this folder\", then \"Allow\".").arg(QString(game.label).replace(u'-', u' ')));
         const QJniObject intent = QJniObject::callStaticMethod<jobject>("org/gtmods/manager/GameFolders", "pickIntent",
-            "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
-            QJniObject::fromString(package).object<jstring>(), QJniObject::fromString(game.androidRoot).object<jstring>());
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            androidContext().object(), QJniObject::fromString(package).object<jstring>(), QJniObject::fromString(game.androidRoot).object<jstring>());
         QEventLoop wait;
         QString picked;
         QtAndroidPrivate::startActivity(intent, 1, [&](int, int resultCode, const QJniObject &data) {

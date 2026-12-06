@@ -48,13 +48,30 @@ public final class GameFolders {
         }
     }
 
-    /** The folder picker, opened at the game's folder. */
-    public static Intent pickIntent(String gamePackage, String root) {
+    // Android's own folder pickers (Google's build, and AOSP's): some phones' ROMs (Realme's for China, for one) send
+    // the folder request to a file manager of their own, which neither opens at the game's folder nor lists other
+    // apps' documents providers, so the game's folder cannot be chosen there.
+    private static final String[] SYSTEM_PICKERS = {"com.google.android.documentsui", "com.android.documentsui"};
+
+    /** The folder picker, opened at the game's folder: Android's own when the phone has it, else the phone's default. */
+    public static Intent pickIntent(Context c, String gamePackage, String root) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         if (Build.VERSION.SDK_INT >= 26)
             i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(authority(gamePackage), root));
+        // (Only a picker that answers this request: a disabled or missing one leaves the phone's default.)
+        for (String pkg : SYSTEM_PICKERS) {
+            Intent own = new Intent(i).setPackage(pkg);
+            try {
+                if (own.resolveActivity(c.getPackageManager()) != null) {
+                    Log.i(TAG, "Folder picker: " + pkg);
+                    return own;
+                }
+            } catch (RuntimeException e) {
+                Log.i(TAG, "Folder picker " + pkg + " not usable: " + e);
+            }
+        }
         return i;
     }
 
