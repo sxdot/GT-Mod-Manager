@@ -183,12 +183,33 @@ private:
         return url.isValid() && url.toString().startsWith(downloads_);
     }
 
+    // Whether version `a` is newer than `b`: their numbers first, then a release candidate ("1.0rc2": rc 2) before the
+    // release itself ("1.0"), so 1.0rc1 < 1.0rc2 < 1.0. False when either is no version.
+    static bool newer(const QString &a, const QString &b)
+    {
+        int ai = 0, bi = 0;
+        const QVersionNumber va = QVersionNumber::fromString(a, &ai), vb = QVersionNumber::fromString(b, &bi);
+        if (va.isNull() || vb.isNull())
+            return false;
+        if (const int c = QVersionNumber::compare(va, vb); c != 0)
+            return c > 0;
+        auto rc = [](const QString &suffix) { // the candidate's number; a release counts as past every candidate
+            const QString s = suffix.trimmed().toLower();
+            if (s.isEmpty())
+                return 1 << 30;
+            bool ok = false;
+            const int n = s.startsWith(QStringLiteral("rc")) ? s.mid(2).toInt(&ok) : 0;
+            return ok ? n : -1;
+        };
+        return rc(a.mid(ai)) > rc(b.mid(bi));
+    }
+
     void offer(const QJsonObject &release)
     {
         tag_ = release.value(QStringLiteral("tag_name")).toString();
-        const QVersionNumber latest = QVersionNumber::fromString(tag_.mid(tag_.startsWith(u'v') ? 1 : 0));
-        const QVersionNumber current = QVersionNumber::fromString(QCoreApplication::applicationVersion());
-        if (latest.isNull() || current.isNull() || latest <= current || release.value(QStringLiteral("draft")).toBool() ||
+        const QString latestText = tag_.mid(tag_.startsWith(u'v') ? 1 : 0);
+        const QString currentText = QCoreApplication::applicationVersion();
+        if (!newer(latestText, currentText) || release.value(QStringLiteral("draft")).toBool() ||
             release.value(QStringLiteral("prerelease")).toBool() || QSettings().value(skippedKey).toString() == tag_ ||
             !window_)
             return;
@@ -219,7 +240,7 @@ private:
         box.setIcon(QMessageBox::Information);
         box.setWindowTitle(QStringLiteral("Update available"));
         box.setText(QStringLiteral("GT Mod Manager %1 is available. You have %2.")
-                        .arg(latest.toString(), current.toString()));
+                        .arg(latestText, currentText));
         QString how;
         if (mode_ != Mode::Notify)
             how = QStringLiteral("Update now downloads it, replaces this copy and restarts GT Mod Manager.");
