@@ -733,6 +733,8 @@ bool port_car(Port& p, const data::Car& c) {
 int list_gt3_cars(const std::string& gt3_disc) {
     Gt3Disc d;
     if (!open_gt3(d, gt3_disc)) return 1;
+    // First the disc itself (its serial, so its cars install as a set of their own, and its name).
+    std::printf("#disc\t%s\t%s\n", d.disc->info().serial.c_str(), d.disc->info().description.c_str());
     for (const data::Car& c : d.db.cars()) {
         if (!listed(c)) continue;
         const std::string name = d.text(c.latin_name.empty() ? c.name : c.latin_name);

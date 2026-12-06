@@ -157,8 +157,16 @@ func discFile(image, game string) (string, error) {
 // carLabel is a car of a disc's database as the converter takes it.
 var carLabel = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 
-// DiscCarsFolder is the mods folder that holds the cars of the other game's disc, for the game of key.
+// discCarsSlug is the slug of a set of disc cars: gt3-disc-cars or gt4-disc-cars, then the source disc's serial
+// (one set per disc, so cars of several discs install side by side; without a serial, the set from before 1.0.1).
+var discCarsSlug = regexp.MustCompile(`^gt[34]-disc-cars(-[a-z0-9]{1,20})?$`)
+
+// DiscCarsFolder is the mods folder that holds the cars of the other game's disc, for the game of key:
+// gt3_disc_cars_<serial> for key gt4r-gt3-disc-cars-<serial>.
 func DiscCarsFolder(key string) string {
+	if _, slug, ok := strings.Cut(key, "-"); ok && discCarsSlug.MatchString(slug) {
+		return strings.ReplaceAll(slug, "-", "_")
+	}
 	if strings.HasPrefix(key, "gt4r-") {
 		return "gt3_disc_cars"
 	}

@@ -1537,6 +1537,7 @@ int list_gt4_cars(const std::string& gt4_disc) {
             return e ? std::optional<Bytes>(vol->read(*e)) : std::nullopt;
         },
         [vol](const std::string& dir) { return vol->list_dir(dir); }, "american");
+    std::printf("#disc\t%s\t%s\n", disc->info().serial.c_str(), disc->info().description.c_str());
     for (const db::CarEntry& c : sdb.cars()) {
         std::string name = c.name;
         for (char& ch : name)
