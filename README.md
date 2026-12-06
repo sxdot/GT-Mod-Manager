@@ -16,6 +16,9 @@
 
 <p align="center">
   <a href="https://www.buymeacoffee.com/sxdot"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=%E2%98%95&slug=sxdot&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a coffee" height="50"></a>
+  <a href="https://cash.app/$DylanHarkleroad4"><img src="https://img.shields.io/badge/Cash_App-$DylanHarkleroad4-00D64F?style=for-the-badge&logo=cashapp&logoColor=white" alt="Cash App" height="50"></a>
+  <a href="https://venmo.com/u/DHarkleroad"><img src="https://img.shields.io/badge/Venmo-@DHarkleroad-008CFF?style=for-the-badge&logo=venmo&logoColor=white" alt="Venmo" height="50"></a>
+  <a href="https://x.com/PunjabiLobby"><img src="https://img.shields.io/badge/X_Money-@PunjabiLobby-000000?style=for-the-badge&logo=x&logoColor=white" alt="X Money" height="50"></a>
 </p>
 
 # GT Mod Manager
@@ -64,9 +67,12 @@ See [client/README.md](client/README.md) for build instructions and [Revisited m
 
 ## Support the project
 
-If you find GT Mod Manager useful, you can support the project through Buy Me a Coffee. Contributions help cover hosting costs for the mod repository and support continued development of the desktop app and website.
+If you find GT Mod Manager useful, you can support the project through Buy Me a Coffee, Cash App, Venmo or X Money. Contributions help cover hosting costs for the mod repository and support continued development of the desktop app and website.
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-Support_the_project-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000)](https://www.buymeacoffee.com/sxdot)
+[![Cash App](https://img.shields.io/badge/Cash_App-$DylanHarkleroad4-00D64F?style=for-the-badge&logo=cashapp&logoColor=white)](https://cash.app/$DylanHarkleroad4)
+[![Venmo](https://img.shields.io/badge/Venmo-@DHarkleroad-008CFF?style=for-the-badge&logo=venmo&logoColor=white)](https://venmo.com/u/DHarkleroad)
+[![X Money](https://img.shields.io/badge/X_Money-@PunjabiLobby-000000?style=for-the-badge&logo=x&logoColor=white)](https://x.com/PunjabiLobby)
 
 ## License
 
