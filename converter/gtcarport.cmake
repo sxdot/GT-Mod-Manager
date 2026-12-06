@@ -1,6 +1,7 @@
 # Loaded into GT4 Revisited's own CMake project (CMAKE_PROJECT_GT4Revisited_INCLUDE): adds the gtcarport program,
 # linked with GT4 Revisited's engine library, once the project's own targets exist.
-set(GTCARPORT_SOURCE ${CMAKE_CURRENT_LIST_DIR}/gtcarport.cpp ${CMAKE_CURRENT_LIST_DIR}/gt3togt4.cpp ${CMAKE_CURRENT_LIST_DIR}/render.cpp)
+set(GTCARPORT_SOURCE ${CMAKE_CURRENT_LIST_DIR}/gtcarport.cpp ${CMAKE_CURRENT_LIST_DIR}/gt3togt4.cpp ${CMAKE_CURRENT_LIST_DIR}/render.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/pcsx2.cpp)
 function(gtcarport_add)
   if(ANDROID)
     # Android runs no programs of an app's own: there the converter is a library (libgtcarport.so) the app calls

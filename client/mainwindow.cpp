@@ -825,9 +825,7 @@ private:
             text.append(description_);
         if (release) {
             if (release->pcsx2)
-                text.append(phone ? QStringLiteral("PCSX2 texture pack. It is converted with the Revisited game's own converter, "
-                                                   "which runs on a computer only: install it with GT Mod Manager on Windows or Linux.") :
-                            release->includesDumps ? QStringLiteral("PCSX2 texture pack. Converts locally with your game disc. Includes dumps.") :
+                text.append(release->includesDumps ? QStringLiteral("PCSX2 texture pack. Converts locally with your game disc. Includes dumps.") :
                     QStringLiteral("PCSX2 texture pack. Converts locally with your game disc and matching PCSX2 dumps when needed."));
             if (!release->changelog.isEmpty())
                 text.append(QStringLiteral("Changelog\n") + release->changelog);
@@ -895,11 +893,9 @@ private:
             install_->setText(QStringLiteral("Installed"));
         if (release && release->pcsx2 && release->version != installedVersion_)
             install_->setText(QStringLiteral("Convert and install"));
-        // A PCSX2 texture pack is converted by the game's gt3tool / gt4tool, which a phone cannot run.
-        const bool phonePcsx2 = phone && release && release->pcsx2;
-        if (phonePcsx2 && release->version != installedVersion_)
-            install_->setText(QStringLiteral("Needs a computer"));
-        install_->setEnabled(release && release->canDownload() && installer_.available() && !phonePcsx2 &&
+        // A PCSX2 texture pack is converted by the bundled converter (or the game's gt3tool / gt4tool on a computer).
+        const bool noConverter = release && release->pcsx2 && phone && installer_.carPortProgram().isEmpty();
+        install_->setEnabled(release && release->canDownload() && installer_.available() && !noConverter &&
             !busy && !checkingInstalled_ && release->version != installedVersion_);
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
@@ -1137,16 +1133,19 @@ private:
         const QString tool = game == QStringLiteral("gt3r") ? QStringLiteral("gt3tool") : QStringLiteral("gt4tool");
         QSettings settings;
         const QString prefix = QStringLiteral("pcsx2/") + game + u'/';
-        request.converter = settings.value(prefix + QStringLiteral("tool")).toString();
-        if (!QFileInfo(request.converter).isExecutable())
+        // The converter GT Mod Manager bundles converts packs as gt3tool and gt4tool do (on Android, where the app runs
+        // no programs, it is the only one); the game's own tool when it is missing.
+        const bool bundled = !installer_.carPortProgram().isEmpty();
+        request.converter = bundled ? installer_.carPortProgram() : settings.value(prefix + QStringLiteral("tool")).toString();
+        if (!bundled && !QFileInfo(request.converter).isExecutable())
             request.converter = QStandardPaths::findExecutable(tool);
-        if (!QFileInfo(request.converter).isExecutable()) {
+        if (!bundled && !QFileInfo(request.converter).isExecutable()) {
             request.converter = QFileDialog::getOpenFileName(this,
                 QStringLiteral("Choose %1 from your Revisited installation").arg(tool));
         }
         if (request.converter.isEmpty())
             return false;
-        if (QFileInfo(request.converter).completeBaseName().compare(tool, Qt::CaseInsensitive) != 0) {
+        if (!bundled && QFileInfo(request.converter).completeBaseName().compare(tool, Qt::CaseInsensitive) != 0) {
             statusBar()->showMessage(QStringLiteral("Choose %1 from your Revisited installation.").arg(tool));
             settings.remove(prefix + QStringLiteral("tool"));
             return false;
@@ -1154,7 +1153,8 @@ private:
         request.disc = discImage(game, prefix + QStringLiteral("disc"), QStringLiteral("Choose the matching game disc image"));
         if (request.disc.isEmpty())
             return false;
-        if (!request.entry.includesDumps) {
+        // (Dumps are a local folder the installer copies; a phone's folders are documents it cannot read so.)
+        if (!request.entry.includesDumps && !phone) {
             if (confirmModChange(QStringLiteral("PCSX2 texture dumps"),
                 QStringLiteral("This ZIP has no dumps folder. Add your matching PCSX2 dumps to improve conversion?"))) {
                 request.dumps = QFileDialog::getExistingDirectory(this,
@@ -1165,7 +1165,8 @@ private:
                 settings.setValue(prefix + QStringLiteral("dumps"), request.dumps);
             }
         }
-        settings.setValue(prefix + QStringLiteral("tool"), request.converter);
+        if (!bundled)
+            settings.setValue(prefix + QStringLiteral("tool"), request.converter);
         settings.setValue(prefix + QStringLiteral("disc"), request.disc);
         return true;
     }
@@ -1176,8 +1177,6 @@ private:
         if (!selected || !selected->canDownload() || installerBusy_ || downloadReply_)
             return;
         const auto release = *selected;
-        if (phone && release.pcsx2)
-            return; // (the button says it needs a computer)
         const QString folder = gameFolder(release.game, true);
         if (folder.isEmpty())
             return;

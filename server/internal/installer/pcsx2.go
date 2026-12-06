@@ -17,6 +17,11 @@ import (
 	"gtmodmanager/server/internal/pcsx2"
 )
 
+// bundledConverter reports whether a PCSX2 pack is converted by GT Mod Manager's own converter (gtcarport).
+func bundledConverter(opts Options) bool {
+	return opts.Converter != "" && strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(opts.Converter)), ".exe"), CarPortProgram)
+}
+
 func importPCSX2(ctx context.Context, reader *zip.ReadCloser, opts Options, work string) ([]folder, error) {
 	pack, err := pcsx2.Inspect(reader.File)
 	if err != nil {
@@ -26,21 +31,31 @@ func importPCSX2(ctx context.Context, reader *zip.ReadCloser, opts Options, work
 	if strings.HasPrefix(opts.Key, "gt4r-") {
 		program, command = "gt4tool", "pcsx2-pack"
 	}
-	converter, err := filepath.Abs(opts.Converter)
-	if err != nil || !strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(converter)), ".exe"), program) {
-		return nil, fmt.Errorf("select the %s executable from your game installation", program)
+	// The converter: GT Mod Manager's own (gtcarport, which converts packs as gt3tool and gt4tool do; on Android the
+	// app runs it), else the game's gt3tool or gt4tool the player chose.
+	bundled := bundledConverter(opts)
+	if bundled && opts.RunCarPort == nil {
+		opts.CarPort = opts.Converter // the program beside the installer (on Android the app runs it: RunCarPort)
 	}
-	info, err := os.Stat(converter)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("converter executable is unavailable")
+	var converter string
+	if bundled {
+		if err := checkCarPort(opts); err != nil {
+			return nil, err
+		}
+		program = CarPortProgram
+	} else {
+		converter, err = filepath.Abs(opts.Converter)
+		if err != nil || !strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(converter)), ".exe"), program) {
+			return nil, fmt.Errorf("select the %s executable from your game installation", program)
+		}
+		info, err := os.Stat(converter)
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("converter executable is unavailable")
+		}
 	}
-	disc, err := filepath.Abs(opts.DiscImage)
-	if err != nil || opts.DiscImage == "" {
-		return nil, fmt.Errorf("choose your matching game disc image")
-	}
-	info, err = os.Stat(disc)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("game disc image is unavailable")
+	disc, err := discFile(opts.DiscImage, "matching game")
+	if err != nil {
+		return nil, err
 	}
 	stage, err := openLocalFS(work)
 	if err != nil {
@@ -75,18 +90,27 @@ func importPCSX2(ctx context.Context, reader *zip.ReadCloser, opts Options, work
 		return nil, err
 	}
 
-	conversion, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(conversion, converter, command, disc, filepath.Join(work, "pcsx2-pack"), output)
-	cmd.Dir = filepath.Dir(converter)
-	cmd.WaitDelay = 5 * time.Second
+	args := []string{command, disc, filepath.Join(work, "pcsx2-pack"), output}
 	log := &conversionLog{}
-	cmd.Stdout, cmd.Stderr = log, log
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%s failed: %w. %s", program, err, strings.TrimSpace(string(log.data)))
+	if bundled {
+		report, err := runCarPort(ctx, opts, args, 60*time.Minute)
+		log.data = []byte(report)
+		if err != nil {
+			return nil, fmt.Errorf("the conversion failed: %w. %s", err, report)
+		}
+	} else {
+		conversion, cancel := context.WithTimeout(ctx, 30*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(conversion, converter, args...)
+		cmd.Dir = filepath.Dir(converter)
+		cmd.WaitDelay = 5 * time.Second
+		cmd.Stdout, cmd.Stderr = log, log
+		if err := cmd.Run(); err != nil {
+			return nil, fmt.Errorf("%s failed: %w. %s", program, err, strings.TrimSpace(string(log.data)))
+		}
 	}
 
-	info, err = os.Lstat(filepath.Join(output, "mod.ini"))
+	info, err := os.Lstat(filepath.Join(output, "mod.ini"))
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s did not produce a Revisited mod", program)
 	}

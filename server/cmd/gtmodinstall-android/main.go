@@ -58,6 +58,8 @@ type request struct {
 	DiscCars  bool   `json:"disc-cars"`
 	OtherDisc string `json:"other-disc"`
 	Cars      string `json:"cars"`
+	// A PCSX2 texture pack: converted by the converter in the app too (pcsx2-converter "gtcarport").
+	Converter string `json:"pcsx2-converter"`
 }
 
 type response struct {
@@ -87,6 +89,9 @@ func GtmmRun(requestJSON *C.char, docs *C.GtmmDocuments) *C.char {
 		}
 		if req.CarPort != "" && C.has_carport(docs) != 0 {
 			opts.CarPort, opts.RunCarPort = installer.CarPortProgram, documents{docs}.runCarPort
+		}
+		if req.Converter == installer.CarPortProgram && C.has_carport(docs) != 0 {
+			opts.Converter, opts.RunCarPort = installer.CarPortProgram, documents{docs}.runCarPort
 		}
 		result, err := installer.Run(context.Background(), opts)
 		if err == nil || errors.Is(err, installer.ErrOverlap) {

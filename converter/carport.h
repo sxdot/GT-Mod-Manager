@@ -50,5 +50,9 @@ std::string rim_label(const std::string& prefix, const std::string& car);
 // The modes (gt3togt4.cpp).
 int list_gt3_cars(const std::string& gt3_disc);
 int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const std::string& out, const std::vector<std::string>& labels);
+// PCSX2 texture packs converted with the game's disc (pcsx2.cpp): GT4 Revisited's `gt4tool pcsx2-pack` and GT3 Revisited's
+// `gt3tool tex-pcsx2`, with the same arguments.
+int pcsx2_gt4(const std::string& disc, const std::string& pack, const std::string& mod);
+int pcsx2_gt3(const std::string& disc, const std::string& pack, const std::string& mod);
 
 } // namespace gt4r::tool
