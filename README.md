@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.svg" alt="GT Mod Manager" width="100%">
+  <img src="docs/images/banner.webp" alt="GT Mod Manager" width="100%">
 </p>
 
 <p align="center">
