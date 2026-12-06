@@ -46,6 +46,7 @@ func (r *Reminder) Run(ctx context.Context) {
 	r.calendarJobs(ctx)
 	r.tick(ctx)
 	r.backfillScheduledEvents(ctx)
+	r.syncInterested(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -55,6 +56,7 @@ func (r *Reminder) Run(ctx context.Context) {
 		case <-ticker.C:
 			r.tick(ctx)
 			r.backfillScheduledEvents(ctx)
+			r.syncInterested(ctx)
 		}
 	}
 }

@@ -75,6 +75,16 @@ func MigrateRaces(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	// discord_interest marks signups the bot added from a Discord event's Interested list.
+	if err := db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('race_signups') WHERE name = 'discord_interest'`).Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE race_signups ADD COLUMN discord_interest INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
