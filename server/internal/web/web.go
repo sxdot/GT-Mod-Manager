@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"gtmodmanager/server/internal/database"
 )
@@ -68,6 +69,13 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	racesVersion := fmt.Sprintf("%x", sha256.Sum256(racesScript))
 	stylesVersion := fmt.Sprintf("%x", sha256.Sum256(styles))
 	scriptVersion := fmt.Sprintf("%x", sha256.Sum256(script))
+
+	coffeeSVG, err := fs.ReadFile(staticFiles, "images/buymeacoffee.svg")
+	if err != nil {
+		return err
+	}
+	mux.Handle("GET /coffee.svg", &coffeeBadge{svg: coffeeSVG, page: "https://buymeacoffee.com/sxdot",
+		client: &http.Client{Timeout: 5 * time.Second}})
 
 	mux.Handle(
 		"GET /static/",
