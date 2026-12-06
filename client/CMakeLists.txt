@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(GTModManager VERSION 0.3.0 LANGUAGES CXX)
+project(GTModManager VERSION 1.0.0 LANGUAGES CXX)
+set(GTMM_DISPLAY_VERSION "1.0rc1")
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 get_filename_component(repository_root ".." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -11,7 +12,7 @@ target_include_directories(gtmodmanager_ui PUBLIC .)
 
 qt_add_executable(gtmodmanager WIN32 main.cpp)
 target_link_libraries(gtmodmanager PRIVATE gtmodmanager_ui)
-target_compile_definitions(gtmodmanager PRIVATE GTMODMANAGER_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(gtmodmanager PRIVATE GTMODMANAGER_VERSION="${GTMM_DISPLAY_VERSION}")
 
 if(ANDROID)
     # The mod installer runs in the app as a library (server/cmd/gtmodinstall-android), built by Go with the NDK's
@@ -58,8 +59,8 @@ if(ANDROID)
         QT_ANDROID_EXTRA_LIBS "${android_installer};${_OPENSSL_EXTRA_LIBS_PATHS}"
         QT_ANDROID_PACKAGE_NAME org.gtmods.manager
         QT_ANDROID_APP_NAME "GT Mod Manager"
-        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
-        QT_ANDROID_VERSION_CODE 300
+        QT_ANDROID_VERSION_NAME "${GTMM_DISPLAY_VERSION}"
+        QT_ANDROID_VERSION_CODE 1000
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_TARGET_SDK_VERSION 36)
 endif()
@@ -98,7 +99,7 @@ endif()
 # GTMM_GT4R_SOURCE: a GT4 Revisited checkout with its engine/gt3r submodule; otherwise the tested commit is fetched.
 option(GTMM_BUILD_CARPORT "Build the gtcarport car converter" ON)
 set(GTMM_GT4R_SOURCE "" CACHE PATH "GT4 Revisited checkout for gtcarport (empty: fetch the tested commit)")
-set(GTMM_GT4R_COMMIT 3a2c9c1d10e81a04f49e978b7206038d38d68534 CACHE STRING "GT4 Revisited commit gtcarport is tested with")
+set(GTMM_GT4R_COMMIT c585973db3ef380f4fd7601e31c3b1e1567192fc CACHE STRING "GT4 Revisited commit gtcarport is tested with")
 if(GTMM_BUILD_CARPORT)
     include(ExternalProject)
     set(carport_dir "${repository_root}/converter")
