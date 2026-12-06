@@ -196,13 +196,24 @@ std::vector<bool> paint_texels(const gt3r::scene::Texture& a, const gt3r::scene:
 }
 
 // GT3 draws a car's colour into its body's pictures (one set per paint). `white` is the body with a computed white paint;
-// `p0` and `p1` the same body in its first two paints. Each triangle on texels that change between those two is paint:
+// `p0` the same body in its first paint, `others` in each of its other paints. Each triangle on texels that change between
+// the first paint and any other is paint (two paints alike in one place, white and silver say, still differ from a third):
 // its primitive is split, the paint part marked tintable (the glTF's "paint", which GT4 Revisited colours as [paints] says)
 // and drawn white, the rest as it is.
-void mark_paint(gt3r::scene::Model& white, const gt3r::scene::Model& p0, const gt3r::scene::Model& p1) {
-    if (white.textures.size() != p0.textures.size() || p0.textures.size() != p1.textures.size()) return;
+void mark_paint(gt3r::scene::Model& white, const gt3r::scene::Model& p0, const std::vector<gt3r::scene::Model>& others) {
+    if (white.textures.size() != p0.textures.size()) return;
     std::map<int, std::vector<bool>> masks;
-    for (size_t t = 0; t < p0.textures.size(); ++t) masks[int(t)] = paint_texels(p0.textures[t], p1.textures[t]);
+    for (size_t t = 0; t < p0.textures.size(); ++t) {
+        std::vector<bool>& mask = masks[int(t)];
+        for (const gt3r::scene::Model& pk : others) {
+            if (pk.textures.size() != p0.textures.size()) continue;
+            const std::vector<bool> d = paint_texels(p0.textures[t], pk.textures[t]);
+            if (d.empty()) continue;
+            if (mask.empty()) mask = d;
+            else
+                for (size_t i = 0; i < mask.size() && i < d.size(); ++i) mask[i] = mask[i] || d[i];
+        }
+    }
     // The rest of a split primitive keeps the first paint's picture (the computed white also changes texels the two paints
     // share): a copy of it, added once.
     std::map<int, int> first_paint;
@@ -458,8 +469,11 @@ bool port_car(Port& p, const data::Car& c) {
             o.brake_body = nullptr;
             if (paints.size() >= 2) {
                 gt3r::scene::Model p0 = body;
-                o.paint = 1;
-                const gt3r::scene::Model p1 = gt3r::load_car_model(*file, o, model);
+                std::vector<gt3r::scene::Model> others;
+                for (u32 k = 1; k < paints.size() && k < 32; ++k) {
+                    o.paint = k;
+                    others.push_back(gt3r::load_car_model(*file, o, model));
+                }
                 gt3r::gtm1::ComputedPaint white;
                 white.rgb = 0xFFFFFF, white.finish = 0;
                 for (const auto& [n, rgb] : paints) white.paint_rgb.push_back(rgb), (void)n;
@@ -467,7 +481,7 @@ bool port_car(Port& p, const data::Car& c) {
                 o.computed_paint = white;
                 body = gt3r::load_car_model(*file, o, model);
                 o.computed_paint.reset();
-                mark_paint(body, p0, p1);
+                mark_paint(body, p0, others);
             }
             tag_lamps(body, lit, true);
 
