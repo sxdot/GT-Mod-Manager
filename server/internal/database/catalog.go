@@ -60,3 +60,27 @@ func Catalog(ctx context.Context, db *sql.DB, game, category, search string, bef
 	}
 	return mods, next, nil
 }
+
+// PublicModCounts returns how many mods each game shows publicly: approved, not hidden,
+// with at least one approved version (the same rule the catalog uses).
+func PublicModCounts(ctx context.Context, db *sql.DB) (map[string]int, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT m.game, COUNT(*) FROM mods m
+		WHERE m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)
+		  AND EXISTS(SELECT 1 FROM mod_versions v WHERE v.mod_id=m.id AND v.status='approved')
+		GROUP BY m.game`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	counts := map[string]int{}
+	for rows.Next() {
+		var game string
+		var n int
+		if err := rows.Scan(&game, &n); err != nil {
+			return nil, err
+		}
+		counts[game] = n
+	}
+	return counts, rows.Err()
+}

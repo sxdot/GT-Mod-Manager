@@ -23,6 +23,7 @@ type homePage struct {
 	Catalog       []database.CatalogVersion
 	CatalogError  bool
 	CatalogNext   int64
+	ModCounts     map[string]int
 	StylesVersion string
 	ScriptVersion string
 }
@@ -36,6 +37,12 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 			return "GT4-Revisited"
 		},
 		"archiveSize": archiveSize,
+		"modCount": func(n int) string {
+			if n == 1 {
+				return "1 Mod"
+			}
+			return strconv.Itoa(n) + " Mods"
+		},
 	}).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return err
@@ -92,6 +99,9 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		}
 		page := homePage{Categories: categories, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
 			StylesVersion: stylesVersion, ScriptVersion: scriptVersion}
+		if page.ModCounts, err = database.PublicModCounts(r.Context(), db); err != nil {
+			log.Printf("Count public mods: %v", err)
+		}
 		if err := templates.ExecuteTemplate(w, "index.html", page); err != nil {
 			log.Printf("Render home page: %v", err)
 		}
