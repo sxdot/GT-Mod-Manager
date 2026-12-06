@@ -984,125 +984,135 @@ bool port_car(Port& p, const std::string& file) {
         if (carf) {
             try {
                 // The body in one of its paints, as GT3 Revisited loads it.
-                auto body_in = [&](u32 paint) {
+                // `lit`: also the body with its lamps' lenses lit as GT4 draws the car in a night race (the same pictures).
+                auto body_in = [&](u32 paint, gt3r::scene::Model* lit = nullptr) {
                     gt3r::scene::Model m = build_body(*carf, pat, model_name, false, 0, -1, paint);
                     add_open_wheel_parts(m, *carf, pat, model_name, *ch, tire_radius, ride_front, ride_rear, paint);
                     // The lamps: the lenses that change with the brake on, then with the lamps on.
                     {
                         gt3r::scene::Model brake = build_body(*carf, pat, model_name, true, 0, -1, paint);
-                        gt3r::scene::Model night = build_body(*carf, pat, model_name, false, 1, -1, paint);
                         tag_lamps(m, brake, true);
-                        tag_lamps(m, night, false);
                     }
-                    // The wheel faces some bodies draw themselves (flat shapes in the plane of the tires' outer faces, inside the
-                    // wheels, which the game textures with the wheel set's picture): GT3 Revisited draws wheels of its own there.
-                    for (int axle = 0; axle < 2; ++axle) {
-                        const float half = ch->outer_width_mm[axle] * 0.0005f;
-                        const float hub_z = (axle == 0 ? -1.0f : 1.0f) * ch->wheelbase_mm * 0.0005f;
-                        const float radius = tire_radius[axle], hub_y = radius - (axle == 0 ? ride_front : ride_rear);
-                        if (half <= 0 || radius <= 0) continue;
-                        // Whole shapes only: a shape with any vertex outside the wheel's disc is bodywork (the arches).
-                        for (gt3r::scene::Mesh& mesh : m.meshes) {
-                            bool inside = !mesh.indices.empty();
-                            for (size_t i = 0; i < mesh.indices.size() && inside; ++i) {
-                                const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i]];
-                                inside = std::fabs(std::fabs(v.pos[0]) - half) < 0.03f &&
-                                         std::hypot(v.pos[1] - hub_y, v.pos[2] - hub_z) < 1.1f * radius;
-                            }
-                            if (inside) {
-                                mesh.indices.clear();
-                                continue;
-                            }
-                            // A single shape of a mesh too (a panel the game cuts with its picture's holes, a strip of it left
-                            // across the opening's lower half): flat in that plane, inside the wheel's outline from front to back
-                            // and below the tire's top. Arch bodywork in that plane reaches over the tire.
-                            std::erase_if(mesh.primitives, [&](const gt3r::scene::Primitive& prim) {
-                                if (prim.index_count < 3 || size_t(prim.first_index) + prim.index_count > mesh.indices.size()) return false;
-                                for (u32 i = prim.first_index; i < prim.first_index + prim.index_count; ++i) {
+                    if (lit) {
+                        gt3r::scene::Model night = build_body(*carf, pat, model_name, false, 1, -1, paint);
+                        add_open_wheel_parts(night, *carf, pat, model_name, *ch, tire_radius, ride_front, ride_rear, paint);
+                        *lit = m;
+                        tag_lamps(*lit, night, false);
+                    }
+                    auto strip_wheel_faces = [&](gt3r::scene::Model& m) {
+                        // The wheel faces some bodies draw themselves (flat shapes in the plane of the tires' outer faces, inside the
+                        // wheels, which the game textures with the wheel set's picture): GT3 Revisited draws wheels of its own there.
+                        for (int axle = 0; axle < 2; ++axle) {
+                            const float half = ch->outer_width_mm[axle] * 0.0005f;
+                            const float hub_z = (axle == 0 ? -1.0f : 1.0f) * ch->wheelbase_mm * 0.0005f;
+                            const float radius = tire_radius[axle], hub_y = radius - (axle == 0 ? ride_front : ride_rear);
+                            if (half <= 0 || radius <= 0) continue;
+                            // Whole shapes only: a shape with any vertex outside the wheel's disc is bodywork (the arches).
+                            for (gt3r::scene::Mesh& mesh : m.meshes) {
+                                bool inside = !mesh.indices.empty();
+                                for (size_t i = 0; i < mesh.indices.size() && inside; ++i) {
                                     const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i]];
-                                    if (std::fabs(std::fabs(v.pos[0]) - half) >= 0.03f || std::fabs(v.pos[2] - hub_z) >= 1.25f * radius ||
-                                        v.pos[1] >= hub_y + 0.9f * radius)
-                                        return false;
+                                    inside = std::fabs(std::fabs(v.pos[0]) - half) < 0.03f &&
+                                             std::hypot(v.pos[1] - hub_y, v.pos[2] - hub_z) < 1.1f * radius;
                                 }
-                                return true;
-                            });
-                            // And single triangles of a shape that is bodywork too (a cut-out panel sharing its shape with the
-                            // sills): flat in that plane, inside the wheel's outline from front to back and below the hub, where
-                            // only the tire is. Made empty (all three corners one point) so the shapes' ranges stay as they are.
-                            for (const gt3r::scene::Primitive& prim : mesh.primitives)
-                                for (u32 i = prim.first_index; i + 2 < prim.first_index + prim.index_count && i + 2 < mesh.indices.size(); i += 3) {
-                                    bool wheel = true;
-                                    for (u32 k = 0; k < 3 && wheel; ++k) {
-                                        const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i + k]];
-                                        wheel = std::fabs(std::fabs(v.pos[0]) - half) < 0.03f && std::fabs(v.pos[2] - hub_z) < 1.25f * radius &&
-                                                v.pos[1] < hub_y + 0.1f * radius;
-                                    }
-                                    if (wheel) mesh.indices[i + 1] = mesh.indices[i + 2] = mesh.indices[i];
+                                if (inside) {
+                                    mesh.indices.clear();
+                                    continue;
                                 }
-                            // The arches' cut-out panels in that plane, whose lower edge (at the hub's height) reads past their
-                            // clamped picture's last row: GT4 draws that row's empty part there, while GT3 Revisited's smaller
-                            // mip levels spread the row's painted part along the edge, a line across the wheel. Their corners
-                            // are held one and a half texels inside the picture (corners outside it that no other shape shares).
-                            {
-                                std::vector<int> owner(mesh.vertices.size(), -1); // the primitive using a vertex; -2 for several
-                                for (size_t q = 0; q < mesh.primitives.size(); ++q)
-                                    for (u32 i = mesh.primitives[q].first_index; i < mesh.primitives[q].first_index + mesh.primitives[q].index_count && i < mesh.indices.size(); ++i) {
-                                        int& o = owner[mesh.indices[i]];
-                                        o = o == -1 || o == int(q) ? int(q) : -2;
+                                // A single shape of a mesh too (a panel the game cuts with its picture's holes, a strip of it left
+                                // across the opening's lower half): flat in that plane, inside the wheel's outline from front to back
+                                // and below the tire's top. Arch bodywork in that plane reaches over the tire.
+                                std::erase_if(mesh.primitives, [&](const gt3r::scene::Primitive& prim) {
+                                    if (prim.index_count < 3 || size_t(prim.first_index) + prim.index_count > mesh.indices.size()) return false;
+                                    for (u32 i = prim.first_index; i < prim.first_index + prim.index_count; ++i) {
+                                        const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i]];
+                                        if (std::fabs(std::fabs(v.pos[0]) - half) >= 0.03f || std::fabs(v.pos[2] - hub_z) >= 1.25f * radius ||
+                                            v.pos[1] >= hub_y + 0.9f * radius)
+                                            return false;
                                     }
-                                for (size_t q = 0; q < mesh.primitives.size(); ++q) {
-                                    const gt3r::scene::Primitive& prim = mesh.primitives[q];
-                                    if (!(prim.flags & gt3r::scene::kAlphaTest) || prim.texture < 0 || size_t(prim.texture) >= m.textures.size()) continue;
-                                    const gt3r::scene::Texture& tx = m.textures[size_t(prim.texture)];
-                                    if (!tx.clamp_u && !tx.clamp_v) continue;
-                                    for (u32 i = prim.first_index; i < prim.first_index + prim.index_count && i < mesh.indices.size(); ++i) {
-                                        gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i]];
-                                        if (owner[mesh.indices[i]] != int(q) || std::fabs(std::fabs(v.pos[0]) - half) >= 0.03f ||
-                                            std::fabs(v.pos[2] - hub_z) >= 1.25f * radius || v.pos[1] >= hub_y + 0.25f * radius)
-                                            continue;
-                                        const float mu = 1.5f / float(std::max<u32>(tx.width, 1)), mv = 1.5f / float(std::max<u32>(tx.height, 1));
-                                        if (tx.clamp_u && (v.uv[0] < 0 || v.uv[0] > 1)) v.uv[0] = std::clamp(v.uv[0], mu, 1 - mu);
-                                        if (tx.clamp_v && (v.uv[1] < 0 || v.uv[1] > 1)) v.uv[1] = std::clamp(v.uv[1], mv, 1 - mv);
+                                    return true;
+                                });
+                                // And single triangles of a shape that is bodywork too (a cut-out panel sharing its shape with the
+                                // sills): flat in that plane, inside the wheel's outline from front to back and below the hub, where
+                                // only the tire is. Made empty (all three corners one point) so the shapes' ranges stay as they are.
+                                for (const gt3r::scene::Primitive& prim : mesh.primitives)
+                                    for (u32 i = prim.first_index; i + 2 < prim.first_index + prim.index_count && i + 2 < mesh.indices.size(); i += 3) {
+                                        bool wheel = true;
+                                        for (u32 k = 0; k < 3 && wheel; ++k) {
+                                            const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i + k]];
+                                            wheel = std::fabs(std::fabs(v.pos[0]) - half) < 0.03f && std::fabs(v.pos[2] - hub_z) < 1.25f * radius &&
+                                                    v.pos[1] < hub_y + 0.1f * radius;
+                                        }
+                                        if (wheel) mesh.indices[i + 1] = mesh.indices[i + 2] = mesh.indices[i];
+                                    }
+                                // The arches' cut-out panels in that plane, whose lower edge (at the hub's height) reads past their
+                                // clamped picture's last row: GT4 draws that row's empty part there, while GT3 Revisited's smaller
+                                // mip levels spread the row's painted part along the edge, a line across the wheel. Their corners
+                                // are held one and a half texels inside the picture (corners outside it that no other shape shares).
+                                {
+                                    std::vector<int> owner(mesh.vertices.size(), -1); // the primitive using a vertex; -2 for several
+                                    for (size_t q = 0; q < mesh.primitives.size(); ++q)
+                                        for (u32 i = mesh.primitives[q].first_index; i < mesh.primitives[q].first_index + mesh.primitives[q].index_count && i < mesh.indices.size(); ++i) {
+                                            int& o = owner[mesh.indices[i]];
+                                            o = o == -1 || o == int(q) ? int(q) : -2;
+                                        }
+                                    for (size_t q = 0; q < mesh.primitives.size(); ++q) {
+                                        const gt3r::scene::Primitive& prim = mesh.primitives[q];
+                                        if (!(prim.flags & gt3r::scene::kAlphaTest) || prim.texture < 0 || size_t(prim.texture) >= m.textures.size()) continue;
+                                        const gt3r::scene::Texture& tx = m.textures[size_t(prim.texture)];
+                                        if (!tx.clamp_u && !tx.clamp_v) continue;
+                                        for (u32 i = prim.first_index; i < prim.first_index + prim.index_count && i < mesh.indices.size(); ++i) {
+                                            gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i]];
+                                            if (owner[mesh.indices[i]] != int(q) || std::fabs(std::fabs(v.pos[0]) - half) >= 0.03f ||
+                                                std::fabs(v.pos[2] - hub_z) >= 1.25f * radius || v.pos[1] >= hub_y + 0.25f * radius)
+                                                continue;
+                                            const float mu = 1.5f / float(std::max<u32>(tx.width, 1)), mv = 1.5f / float(std::max<u32>(tx.height, 1));
+                                            if (tx.clamp_u && (v.uv[0] < 0 || v.uv[0] > 1)) v.uv[0] = std::clamp(v.uv[0], mu, 1 - mu);
+                                            if (tx.clamp_v && (v.uv[1] < 0 || v.uv[1] > 1)) v.uv[1] = std::clamp(v.uv[1], mv, 1 - mv);
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    // The body's frame has y = 0 at the ride height (the body's underside above the road, the front at -z); a glTF
-                    // body has its origin on the ground: lifted by the stock ride heights, front axle to rear axle.
-                    const float half_wb = ch->wheelbase_mm * 0.0005f;
-                    for (gt3r::scene::Mesh& mesh : m.meshes)
-                        for (gt3r::scene::Vertex& v : mesh.vertices) {
-                            const float t = half_wb > 0 ? (v.pos[2] + half_wb) / (2 * half_wb) : 0.5f; // 0 front axle, 1 rear
-                            v.pos[1] += ride_front + (ride_rear - ride_front) * t;
-                        }
-                    float lo = 1e9f, hi = -1e9f;
-                    for (const gt3r::scene::Mesh& mesh : m.meshes)
-                        if (mesh.lod == 0)
-                            for (const gt3r::scene::Vertex& v : mesh.vertices) {
-                                const auto& t = mesh.transform;
-                                const float x = t[0] * v.pos[0] + t[4] * v.pos[1] + t[8] * v.pos[2] + t[12];
-                                lo = std::min(lo, x), hi = std::max(hi, x);
+                        // The body's frame has y = 0 at the ride height (the body's underside above the road, the front at -z); a glTF
+                        // body has its origin on the ground: lifted by the stock ride heights, front axle to rear axle.
+                        const float half_wb = ch->wheelbase_mm * 0.0005f;
+                        for (gt3r::scene::Mesh& mesh : m.meshes)
+                            for (gt3r::scene::Vertex& v : mesh.vertices) {
+                                const float t = half_wb > 0 ? (v.pos[2] + half_wb) / (2 * half_wb) : 0.5f; // 0 front axle, 1 rear
+                                v.pos[1] += ride_front + (ride_rear - ride_front) * t;
                             }
-                    if (hi > lo) body_width = (hi - lo) * 1000.0f;
-                    mark_reflective(m);
-                    bake_reflection(m);
-                    // Vertex colours are the PS2's, 0x80 = 1.0 (docs/formats/model.md); a glTF's 255 = 1.0.
-                    for (gt3r::scene::Mesh& mesh : m.meshes)
-                        for (gt3r::scene::Vertex& v : mesh.vertices) {
-                            u32 c = v.color & 0xFF000000u;
-                            for (int k = 0; k < 3; ++k) c |= std::min<u32>(255, ((v.color >> (8 * k)) & 0xFF) * 2) << (8 * k);
-                            v.color = c;
-                        }
+                        float lo = 1e9f, hi = -1e9f;
+                        for (const gt3r::scene::Mesh& mesh : m.meshes)
+                            if (mesh.lod == 0)
+                                for (const gt3r::scene::Vertex& v : mesh.vertices) {
+                                    const auto& t = mesh.transform;
+                                    const float x = t[0] * v.pos[0] + t[4] * v.pos[1] + t[8] * v.pos[2] + t[12];
+                                    lo = std::min(lo, x), hi = std::max(hi, x);
+                                }
+                        if (hi > lo) body_width = (hi - lo) * 1000.0f;
+                        mark_reflective(m);
+                        bake_reflection(m);
+                        // Vertex colours are the PS2's, 0x80 = 1.0 (docs/formats/model.md); a glTF's 255 = 1.0.
+                        for (gt3r::scene::Mesh& mesh : m.meshes)
+                            for (gt3r::scene::Vertex& v : mesh.vertices) {
+                                u32 c = v.color & 0xFF000000u;
+                                for (int k = 0; k < 3; ++k) c |= std::min<u32>(255, ((v.color >> (8 * k)) & 0xFF) * 2) << (8 * k);
+                                v.color = c;
+                            }
+                    };
+                    strip_wheel_faces(m);
+                    if (lit) strip_wheel_faces(*lit);
                     return m;
                 };
-                gt3r::scene::Model m = body_in(0);
+                gt3r::scene::Model lit_body;
+                gt3r::scene::Model m = body_in(0, &lit_body);
                 // GT3 Revisited swaps a livery's picture in by the key of the picture it replaces, so two pictures alike in
                 // the first paint would take one picture in every other paint, though a paint may colour them apart (a body
                 // panel and a trim of the same colour). Each gets a key of its own: one texel's lowest blue bit, unseen.
-                {
+                auto unique_keys = [](gt3r::scene::Model& model) {
                     std::set<u64> keys;
-                    for (gt3r::scene::Texture& t : m.textures) {
+                    for (gt3r::scene::Texture& t : model.textures) {
                         const size_t n = size_t(t.width) * t.height;
                         if (!n || t.rgba.size() < n) continue;
                         u64 key = gt3r::texture_pack::key_of(t.width, t.height, t.rgba.data());
@@ -1111,12 +1121,16 @@ bool port_car(Port& p, const std::string& file) {
                             key = gt3r::texture_pack::key_of(t.width, t.height, t.rgba.data());
                         }
                     }
-                }
+                };
+                unique_keys(m);
                 const float half_wb = ch->wheelbase_mm * 0.0005f;
                 const Bytes glb = gt3r::export_glb(m);
                 model_file = "models/" + label + ".glb";
                 if (!gt3r::write_host_file(p.out + "/" + model_file, glb)) return fail("could not write " + model_file);
-                if (const Bytes lit = with_lit_tails(glb); !lit.empty()) {
+                // Evening and night: the lamps lit, the tail lamps too (GT3 Revisited draws a body of a mod's own the same
+                // braking or not, so the brake lamps' lenses glow all the time then, as tail lamps).
+                unique_keys(lit_body);
+                if (const Bytes lit = with_lit_tails(gt3r::export_glb(lit_body)); !lit.empty()) {
                     night_file = "models/" + label + "_night.glb";
                     if (!gt3r::write_host_file(p.out + "/" + night_file, lit)) night_file.clear();
                 }
@@ -1543,6 +1557,8 @@ int gt3port_main(int argc, char** argv) {
             return gt3_to_gt4(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
         if (mode == "gt4-to-gt3" && rest.size() >= 4)
             return gt4_to_gt3(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
+        if (mode == "pcsx2-pack" && rest.size() == 3) return pcsx2_gt4(rest[0], rest[1], rest[2]);
+        if (mode == "tex-pcsx2" && rest.size() == 3) return pcsx2_gt3(rest[0], rest[1], rest[2]);
         if (mode == "render" && rest.size() >= 2) { // (a glTF body as GT3 Revisited loads it, drawn: for checking a conversion)
             const std::optional<Bytes> glb = read_file(rest[0]);
             if (!glb) throw std::runtime_error(rest[0] + " not read");
@@ -1561,7 +1577,10 @@ int gt3port_main(int argc, char** argv) {
                          "       gtcarport gt3-to-gt4 <GT3 disc> <GT4 disc> <out folder> <label>... | all\n"
                          "         Gran Turismo 3 cars as a car mod of GT4 Revisited\n"
                          "       gtcarport gt4-to-gt3 <GT4 disc> <GT3 disc> <out folder> <label>... | all\n"
-                         "         Gran Turismo 4 cars as a car mod of GT3 Revisited\n");
+                         "         Gran Turismo 4 cars as a car mod of GT3 Revisited\n"
+                         "       gtcarport pcsx2-pack <GT4 disc> <PCSX2 pack folder> <mod folder>\n"
+                         "       gtcarport tex-pcsx2 <GT3 disc> <PCSX2 pack folder> <mod folder>\n"
+                         "         a PCSX2 texture pack as a mod of GT4 / GT3 Revisited (as gt4tool / gt3tool convert it)\n");
     return 2;
 }
 
