@@ -81,7 +81,71 @@ struct Gt4Car {
     std::set<std::string> words;
     float ps = 0, kg = 0;
     int drive = -1;
+    std::string model;               // its files: car/lod/<model>
+    float length = 0, wheelbase = 0; // m
 };
+
+// A car's lamps by list (head: lit with the lights, tail, brake), their places in the body's frame (m).
+using LampPlaces = std::array<std::vector<std::array<float, 3>>, 3>;
+
+// A GT4 car file's lamps (its info block +0x18: three lists of 0x70-byte records, the place at +0x30).
+LampPlaces gt4_lamp_places(ByteSpan f) {
+    LampPlaces out;
+    if (f.size() < 0x20) return out;
+    const u32 info = rd32(f, 0x10);
+    if (info == 0 || u64(info) + 0x30 > f.size()) return out;
+    for (size_t l = 0; l < 3; ++l) {
+        const u32 n = rd32(f, info + 0x18 + 8 * l), at = rd32(f, info + 0x1C + 8 * l);
+        if (n > 32 || u64(at) + 0x70ull * n > f.size()) continue;
+        for (u32 i = 0; i < n; ++i) {
+            std::array<float, 3> v;
+            std::memcpy(v.data(), f.data() + at + 0x70 * size_t(i) + 0x30, 12);
+            out[l].push_back(v);
+        }
+    }
+    return out;
+}
+
+// A GT3 car file's lamps (its GTCI section, the file's second: +0x40 three lists of 0x80-byte records, the place at +0x30).
+LampPlaces gt3_lamp_places(ByteSpan f) {
+    LampPlaces out;
+    if (f.size() < 0x18) return out;
+    const u32 g = rd32(f, 4), end = rd32(f, 8);
+    if (g + 0x58 > f.size() || end < g + 0x58 || end > f.size() || std::memcmp(f.data() + g, "GTCI", 4) != 0) return out;
+    for (size_t l = 0; l < 3; ++l) {
+        const u32 n = rd32(f, g + 0x40 + 8 * l), at = rd32(f, g + 0x44 + 8 * l);
+        if (n > 32 || u64(g) + at + 0x80ull * n > end) continue;
+        for (u32 i = 0; i < n; ++i) {
+            std::array<float, 3> v;
+            std::memcpy(v.data(), f.data() + g + at + 0x80 * size_t(i) + 0x30, 12);
+            out[l].push_back(v);
+        }
+    }
+    return out;
+}
+
+// How far one car's lamps are from another's (m): for each list, every lamp's distance to the other car's nearest lamp of
+// that list, averaged both ways; a list one car has and the other lacks counts 1 m.
+float lamp_mismatch(const LampPlaces& a, const LampPlaces& b) {
+    float sum = 0;
+    int lists = 0;
+    auto one_way = [](const std::vector<std::array<float, 3>>& x, const std::vector<std::array<float, 3>>& y) {
+        float t = 0;
+        for (const auto& p : x) {
+            float best = 1e9f;
+            for (const auto& q : y)
+                best = std::min(best, std::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2])));
+            t += best;
+        }
+        return t / float(x.size());
+    };
+    for (size_t l = 0; l < 3; ++l) {
+        if (a[l].empty() && b[l].empty()) continue;
+        ++lists;
+        sum += a[l].empty() || b[l].empty() ? 1.0f : 0.5f * (one_way(a[l], b[l]) + one_way(b[l], a[l]));
+    }
+    return lists ? sum / float(lists) : 1.0f;
+}
 
 std::vector<Gt4Car> gt4_cars(db::SpecDb& sdb) {
     std::vector<Gt4Car> out;
@@ -95,7 +159,8 @@ std::vector<Gt4Car> gt4_cars(db::SpecDb& sdb) {
         const auto en = db::Engine::read(row(c.label, db::PartTable::Engine));
         const auto dt = db::Drivetrain::read(row(c.label, db::PartTable::Drivetrain));
         if (!ch || !en || !dt || !ch->weight_kg) continue;
-        Gt4Car g{c.label, c.name, words(c.name), en->peak().ps, float(ch->weight_kg), dt->drive};
+        Gt4Car g{c.label, c.name, words(c.name), en->peak().ps, float(ch->weight_kg), dt->drive, c.model, ch->length_mm * 0.001f,
+                 ch->wheelbase_mm * 0.001f};
         if (g.ps > 0) out.push_back(std::move(g));
     }
     return out;
@@ -311,6 +376,8 @@ struct Port {
     std::map<std::string, std::string> gt4_makers; // maker_key -> the GT4 program's key
     std::set<std::string> gt4_tuners;              // maker_key of the program's tuners (Nismo, Mugen, Spoon ...)
     std::map<std::string, std::string> new_makers; // maker_key -> the name of a maker GT4 lacks (makers/<key>.ini)
+    gt3r::Volume* gt4_vol = nullptr;
+    std::map<std::string, LampPlaces> gt4_lamps; // GT4 car label -> its lamps (read once, on the first car that asks)
 };
 
 // The car's [car] maker for GT4 Revisited: GT4's own maker where it has it, else a maker of the mod's own (its file is
@@ -446,7 +513,7 @@ bool port_car(Port& p, const data::Car& c) {
 
     // ---- the body ----
     IniDocument out;
-    std::string model_file, night_file, rim, picture, thumb;
+    std::string model_file, night_file, rim, picture, thumb, body_note;
     const std::optional<Bytes> file = p.gt3->read("menu/cars/" + model);
     const std::vector<u32>* paint_ids = p.gt3->colors.ids(model);
     std::vector<std::pair<std::string, u32>> paints;
@@ -557,6 +624,38 @@ bool port_car(Port& p, const data::Car& c) {
     const u8 category = c.bytes.size() > 0xF1 ? c.bytes[0xF1] : 0; // 0 production, 1 race, 2 rally
     out.set("car", "category", category ? "racing" : "normal");
     out.set("car", "donor", donor->label);
+    // The body car: whose wheels, lamps (their glows), shadow and camera places GT4 Revisited gives a body of its own. The
+    // same car's where GT4 has it; else the GT4 car whose lamps are nearest this car's own and whose size is nearest, so
+    // the glows sit on its lamps and its wheels in its arches (the donor is chosen for how it drives).
+    if (!model_file.empty() && !same && p.gt4_vol) {
+        const std::optional<Bytes> day = p.gt3->read("cars/day/" + model);
+        const LampPlaces mine_lamps = day ? gt3_lamp_places(*day) : LampPlaces{};
+        if (!mine_lamps[0].empty() || !mine_lamps[1].empty()) {
+            if (p.gt4_lamps.empty())
+                for (const Gt4Car& g : *p.gt4)
+                    if (const gt3r::Volume::Entry* e = p.gt4_vol->find("car/lod/" + g.model))
+                        p.gt4_lamps[g.label] = gt4_lamp_places(p.gt4_vol->read(*e));
+            const float len = ch->length_mm * 0.001f, wb = ch->wheelbase_mm * 0.001f;
+            const Gt4Car* body = nullptr;
+            float best = 1e9f, donor_score = 1e9f;
+            for (const Gt4Car& g : *p.gt4) {
+                const auto it = p.gt4_lamps.find(g.label);
+                if (it == p.gt4_lamps.end()) continue;
+                const float score = lamp_mismatch(mine_lamps, it->second) + 2.0f * std::fabs(g.wheelbase - wb) + 0.5f * std::fabs(g.length - len);
+                if (&g == donor) donor_score = score;
+                if (score < best) best = score, body = &g;
+            }
+            const auto lamps_off = [&](const Gt4Car* g) {
+                const auto it = g ? p.gt4_lamps.find(g->label) : p.gt4_lamps.end();
+                return it == p.gt4_lamps.end() ? -1 : int(std::lround(100 * lamp_mismatch(mine_lamps, it->second)));
+            };
+            if (body && body != donor && best < donor_score - 0.02f) {
+                out.set("car", "model", body->label);
+                body_note = body->label + " (lamps " + std::to_string(lamps_off(body)) + " cm off; the donor's " +
+                            std::to_string(lamps_off(donor)) + " cm)";
+            }
+        }
+    }
     if (!model_file.empty()) out.set("car", "fit_body", "no");
 
     out.set("body", "weight_kg", std::to_string(ch->weight_kg));
@@ -622,8 +721,9 @@ bool port_car(Port& p, const data::Car& c) {
     const std::string text = header + out.serialize();
     if (!gt3r::write_host_file(p.out + "/cars/" + label + ".ini", ByteSpan(reinterpret_cast<const u8*>(text.data()), text.size())))
         return fail("could not write the car file");
-    std::printf("  %-34s donor %-30s%s %4d PS %5d kg %s%s\n", label.c_str(), donor->label.c_str(), same ? " (same car)" : "", int(en->power_ps),
-                int(ch->weight_kg), kDrive[drive], model_file.empty() ? "  (donor's body)" : "");
+    std::printf("  %-34s donor %-30s%s %4d PS %5d kg %s%s%s\n", label.c_str(), donor->label.c_str(), same ? " (same car)" : "", int(en->power_ps),
+                int(ch->weight_kg), kDrive[drive], model_file.empty() ? "  (donor's body)" : "",
+                body_note.empty() ? "" : ("  lamps and wheels of " + body_note).c_str());
     ++p.ported;
     return true;
 }
@@ -666,6 +766,7 @@ int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const s
     m.save(out + "/mod.ini");
 
     Port p{&d, &gt4, out};
+    p.gt4_vol = vol;
     // The GT4 program's makers and tuners by name: a car names GT4's maker where it has one.
     try {
         if (const std::shared_ptr<const gt3r::CoreImage> image = disc4->program_image()) {
