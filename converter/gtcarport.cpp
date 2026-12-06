@@ -1558,6 +1558,9 @@ int gt3port_main(int argc, char** argv) {
             return gt3_to_gt4(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
         if (mode == "gt4-to-gt3" && rest.size() >= 4)
             return gt4_to_gt3(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
+        if (mode == "list-courses" && rest.size() == 1) return list_gt4_courses(rest[0]);
+        if (mode == "gt4-courses" && rest.size() >= 4)
+            return gt4_courses(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
         if (mode == "pcsx2-pack" && rest.size() == 3) return pcsx2_gt4(rest[0], rest[1], rest[2]);
         if (mode == "tex-pcsx2" && rest.size() == 3) return pcsx2_gt3(rest[0], rest[1], rest[2]);
         if (mode == "render" && rest.size() >= 2) { // (a glTF body as GT3 Revisited loads it, drawn: for checking a conversion)
@@ -1566,7 +1569,7 @@ int gt3port_main(int argc, char** argv) {
             const gt3r::scene::Model m = gt3r::load_glb(*glb, {}, "body");
             return write_png(rest[1], render_car(m, 960, 600, rest.size() > 2 ? std::stof(rest[2]) : 35.0f)) ? 0 : 1;
         }
-        if (argc == 4 && mode != "list" && mode != "gt3-to-gt4" && mode != "gt4-to-gt3" && mode != "render") return run(argv[1], argv[2], argv[3]);
+        if (argc == 4 && mode != "list" && mode != "gt3-to-gt4" && mode != "gt4-to-gt3" && mode != "gt4-courses" && mode != "render") return run(argv[1], argv[2], argv[3]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
@@ -1579,6 +1582,10 @@ int gt3port_main(int argc, char** argv) {
                          "         Gran Turismo 3 cars as a car mod of GT4 Revisited\n"
                          "       gtcarport gt4-to-gt3 <GT4 disc> <GT3 disc> <out folder> <label>... | all\n"
                          "         Gran Turismo 4 cars as a car mod of GT3 Revisited\n"
+                         "       gtcarport list-courses <GT4 disc>\n"
+                         "         the disc's circuits: label, name, surface (tab-separated)\n"
+                         "       gtcarport gt4-courses <GT4 disc> <GT3 disc> <out folder> <label>... | all\n"
+                         "         Gran Turismo 4 circuits as a course mod of GT3 Revisited\n"
                          "       gtcarport pcsx2-pack <GT4 disc> <PCSX2 pack folder> <mod folder>\n"
                          "       gtcarport tex-pcsx2 <GT3 disc> <PCSX2 pack folder> <mod folder>\n"
                          "         a PCSX2 texture pack as a mod of GT4 / GT3 Revisited (as gt4tool / gt3tool convert it)\n");

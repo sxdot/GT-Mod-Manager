@@ -28,7 +28,7 @@ func main() {
 	flag.StringVar(&opts.TextureDumps, "dumps", "", "optional local PCSX2 dumps directory")
 	flag.BoolVar(&opts.DiscCars, "disc-cars", false, "install: cars of the other game's disc (-other-disc), converted by -car-port")
 	flag.StringVar(&opts.OtherDisc, "other-disc", "", "disc-cars: the other game's disc image (Gran Turismo 3 for GT4 Revisited, 4 for GT3 Revisited)")
-	cars := flag.String("cars", "", "disc-cars: comma-separated car labels of the other disc, or all")
+	cars := flag.String("cars", "", "disc-cars: comma-separated car labels (course labels for a disc-courses key) of the other disc, or all")
 	dest := flag.String("dest", "", "extract-update: the new folder to unpack a GT Mod Manager release ZIP into")
 	flag.Parse()
 	for _, label := range strings.Split(*cars, ",") {

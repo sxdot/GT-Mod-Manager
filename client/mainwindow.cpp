@@ -150,6 +150,7 @@ struct InstallRequest {
     QString carPort;
     // Cars of the other game's disc (gtcarport's labels), converted with this game's disc (`disc`) for donors.
     QStringList discCars;
+    bool discCourses = false; // discCars are courses
     QString otherDisc;
 };
 
@@ -361,6 +362,11 @@ private:
             connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
             filters->addWidget(button);
         }
+        filters->addWidget(label(QStringLiteral("DISC COURSES"), "sectionLabel", sidebar));
+        auto *courses = new QPushButton(QStringLiteral("GT4 courses for GT3R"), sidebar);
+        courses->setToolTip(QStringLiteral("Choose courses from your Gran Turismo 4 disc and install them in GT3 Revisited"));
+        connect(courses, &QPushButton::clicked, this, [this] { chooseDiscCars(QStringLiteral("gt3r"), true); });
+        filters->addWidget(courses);
         filters->addWidget(discButton(QStringLiteral("Change disc…"), sidebar));
 
         // The developer's support page, opened in the player's browser.
@@ -437,6 +443,13 @@ private:
         }
         cars->addWidget(discButton(QStringLiteral("Disc…"), parent));
         rows->addLayout(cars);
+        auto *courses = new QHBoxLayout();
+        courses->addWidget(label(QStringLiteral("Disc courses"), "muted", parent));
+        auto *button = new QPushButton(QStringLiteral("GT4 → GT3R"), parent);
+        button->setAccessibleName(QStringLiteral("GT4 courses for GT3R"));
+        connect(button, &QPushButton::clicked, this, [this] { chooseDiscCars(QStringLiteral("gt3r"), true); });
+        courses->addWidget(button, 1);
+        rows->addLayout(courses);
         return rows;
     }
 
@@ -1245,7 +1258,8 @@ private:
     // chosen from that disc's list and converted by the bundled gtcarport with this game's disc for the cars they borrow
     // from. Each disc's cars install as one managed mod (key <game>-gt3-disc-cars-<serial> or -gt4-disc-cars-<serial>), so
     // cars of several discs (other regions') sit side by side; choosing again from the same disc replaces its set.
-    void chooseDiscCars(const QString &game)
+    // courses: the Gran Turismo 4 disc's courses for GT3 Revisited instead (key gt3r-gt4-disc-courses-<serial>).
+    void chooseDiscCars(const QString &game, bool courses = false)
     {
         if (installerBusy_ || downloadReply_)
             return;
@@ -1261,21 +1275,25 @@ private:
             return;
         const QString otherDisc = discImage(other, toGt4 ? QStringLiteral("carport/gt3disc") : QStringLiteral("carport/gt4disc"),
             toGt4 ? QStringLiteral("Choose your Gran Turismo 3 disc image (the cars to convert)") :
-                    QStringLiteral("Choose your Gran Turismo 4 disc image (the cars to convert)"));
+                    (courses ? QStringLiteral("Choose your Gran Turismo 4 disc image (the courses to convert)") :
+                               QStringLiteral("Choose your Gran Turismo 4 disc image (the cars to convert)")));
         if (otherDisc.isEmpty())
             return;
         const QString ownDisc = discImage(game, toGt4 ? QStringLiteral("carport/gt4disc") : QStringLiteral("carport/gt3disc"),
             toGt4 ? QStringLiteral("Choose your Gran Turismo 4 disc image (the cars they borrow from)") :
-                    QStringLiteral("Choose your Gran Turismo 3 disc image (the cars they borrow from)"));
+                    (courses ? QStringLiteral("Choose your Gran Turismo 3 disc image (it lends the tire smoke)") :
+                               QStringLiteral("Choose your Gran Turismo 3 disc image (the cars they borrow from)")));
         if (ownDisc.isEmpty())
             return;
 
-        // The other disc's cars: label, name, maker, year per line.
+        // The other disc's cars: label, name, maker, year per line (courses: label, name, surface).
+        const QString what = courses ? QStringLiteral("courses") : QStringLiteral("cars");
         installerBusy_ = true;
         updateDownloadActions();
-        statusBar()->showMessage(QStringLiteral("Reading the cars of %1…").arg(discName(otherDisc)));
-        installer_.runCarPort({QStringLiteral("list"), toGt4 ? QStringLiteral("gt3") : QStringLiteral("gt4"), otherDisc},
-            [this, game, toGt4, folder, converter, ownDisc, otherDisc](int code, const QString &output, const QString &errors) {
+        statusBar()->showMessage(QStringLiteral("Reading the %1 of %2…").arg(what, discName(otherDisc)));
+        installer_.runCarPort(courses ? QStringList{QStringLiteral("list-courses"), otherDisc} :
+                QStringList{QStringLiteral("list"), toGt4 ? QStringLiteral("gt3") : QStringLiteral("gt4"), otherDisc},
+            [this, game, courses, what, toGt4, folder, converter, ownDisc, otherDisc](int code, const QString &output, const QString &errors) {
                 installerBusy_ = false;
                 updateDownloadActions();
                 QList<QStringList> cars;
@@ -1295,9 +1313,9 @@ private:
                 }
                 if (code != 0 || cars.isEmpty()) {
                     forgetDisc(otherDisc);
-                    QMessageBox warning(QMessageBox::Warning, QStringLiteral("Disc cars"),
-                        QStringLiteral("Could not read the cars of %1.\n\n%2\n\nNext time you will be asked to choose the disc "
-                                       "image again.").arg(discName(otherDisc), errors.trimmed()),
+                    QMessageBox warning(QMessageBox::Warning, QStringLiteral("Disc %1").arg(what),
+                        QStringLiteral("Could not read the %1 of %2.\n\n%3\n\nNext time you will be asked to choose the disc "
+                                       "image again.").arg(what, discName(otherDisc), errors.trimmed()),
                         QMessageBox::Ok, this);
                     warning.setTextFormat(Qt::PlainText);
                     warning.exec();
@@ -1305,20 +1323,21 @@ private:
                     return;
                 }
                 statusBar()->clearMessage();
-                pickDiscCars(game, toGt4, folder, converter, ownDisc, otherDisc, serial, cars);
+                pickDiscCars(game, toGt4, folder, converter, ownDisc, otherDisc, serial, cars, courses);
             });
     }
 
     void pickDiscCars(const QString &game, bool toGt4, const QString &folder, const QString &converter, const QString &ownDisc,
-        const QString &otherDisc, const QString &serial, const QList<QStringList> &cars)
+        const QString &otherDisc, const QString &serial, const QList<QStringList> &cars, bool courses)
     {
+        const QString what = courses ? QStringLiteral("courses") : QStringLiteral("cars");
         // This disc's set: gt3_disc_cars_<serial> (gt3_disc_cars, the one set before 1.0.1, when the disc has no serial).
         QString suffix;
         for (const QChar c : serial.toLower())
             if ((c >= u'a' && c <= u'z') || (c >= u'0' && c <= u'9'))
                 suffix += c;
         suffix.truncate(20);
-        const QString base = toGt4 ? QStringLiteral("gt3_disc_cars") : QStringLiteral("gt4_disc_cars");
+        const QString base = courses ? QStringLiteral("gt4_disc_courses") : toGt4 ? QStringLiteral("gt3_disc_cars") : QStringLiteral("gt4_disc_cars");
         const QString own = suffix.isEmpty() ? base : base + u'_' + suffix;
         // The mods folder's entries under sub ("d name" or "f name" per line).
         auto entries = [&](const QString &sub) {
@@ -1338,32 +1357,40 @@ private:
         };
         auto carStems = [&](const QString &set) {
             QSet<QString> found;
-            for (const QString &line : entries(set + QStringLiteral("/cars")))
+            for (const QString &line : entries(set + u'/' + what))
                 if (line.startsWith(QStringLiteral("f ")) && line.endsWith(QStringLiteral(".ini")))
                     found.insert(line.mid(2).chopped(4));
             return found;
         };
-        // A converted car's file stem back to its label on the disc: <label>_gt3, or <label>_<GT4 disc serial>.
-        auto labelOf = [toGt4](const QString &stem) {
+        // A converted car's file stem back to its label on the disc: <label>_gt3, or <label>_<GT4 disc serial>; a course's is
+        // gt4_<label>.
+        auto labelOf = [toGt4, courses](const QString &stem) {
+            if (courses)
+                return stem.startsWith(QStringLiteral("gt4_")) ? stem.mid(4) : QString();
             if (toGt4)
                 return stem.endsWith(QStringLiteral("_gt3")) ? stem.chopped(4) : stem;
             const qsizetype cut = stem.lastIndexOf(u'_');
             return cut > 0 ? stem.left(cut) : stem;
         };
-        // Cars another disc's set already installs: left out here, so a car is never in the game twice.
+        // Cars another disc's set already installs: left out here, so a car is never in the game twice. Courses: any mod's
+        // (the game lists a label once).
         QHash<QString, QString> elsewhere;
         for (const QString &line : entries(QString())) {
             const QString set = line.mid(2);
-            if (!line.startsWith(QStringLiteral("d ")) || set == own || (set != base && !set.startsWith(base + u'_')))
+            const bool ours = set == base || set.startsWith(base + u'_');
+            if (!line.startsWith(QStringLiteral("d ")) || set == own || set.startsWith(u'.') || (!ours && !courses))
                 continue;
             for (const QString &stem : carStems(set))
-                elsewhere.insert(labelOf(stem), set == base ? QStringLiteral("an earlier set") : set.mid(base.size() + 1).toUpper());
+                elsewhere.insert(labelOf(stem), !ours ? QStringLiteral("mod ") + set :
+                    set == base ? QStringLiteral("an earlier set") : QStringLiteral("disc ") + set.mid(base.size() + 1).toUpper());
         }
 
         // This disc's cars installed before start chosen.
         const QSet<QString> stems = carStems(own);
         const bool installed = !stems.isEmpty();
         auto wasInstalled = [&](const QString &label) {
+            if (courses)
+                return stems.contains(QStringLiteral("gt4_") + label);
             if (toGt4)
                 return stems.contains(label + QStringLiteral("_gt3"));
             const QRegularExpression own(QStringLiteral("^") + QRegularExpression::escape(label) + QStringLiteral("_[a-z0-9]+$"));
@@ -1374,12 +1401,14 @@ private:
         };
 
         QDialog dialog(this);
-        dialog.setWindowTitle(toGt4 ? QStringLiteral("Gran Turismo 3 cars for GT4 Revisited") : QStringLiteral("Gran Turismo 4 cars for GT3 Revisited"));
+        dialog.setWindowTitle(courses ? QStringLiteral("Gran Turismo 4 courses for GT3 Revisited") : toGt4 ? QStringLiteral("Gran Turismo 3 cars for GT4 Revisited") : QStringLiteral("Gran Turismo 4 cars for GT3 Revisited"));
         dialog.resize(560, 640);
         if (phone)
             dialog.setWindowState(Qt::WindowMaximized); // a phone screen: the list fills it
         auto *layout = new QVBoxLayout(&dialog);
-        auto *intro = new QLabel(toGt4 ?
+        auto *intro = new QLabel(courses ?
+            QStringLiteral("Choose the courses of your Gran Turismo 4 disc to race on in GT3 Revisited. They appear in custom races and "
+                           "the Event creator. GT3 Revisited 0.9.4 and older do not show added courses.") : toGt4 ?
             QStringLiteral("Choose the cars of your Gran Turismo 3 disc to drive in GT4 Revisited. Each keeps its own body, "
                            "colors, wheels, power, gearing and tires; the most similar Gran Turismo 4 car lends its lamps and driver.") :
             QStringLiteral("Choose the cars of your Gran Turismo 4 disc to drive in GT3 Revisited. Each keeps its own body, "
@@ -1388,19 +1417,22 @@ private:
         intro->setTextFormat(Qt::PlainText);
         layout->addWidget(intro);
         auto *search = new QLineEdit(&dialog);
-        search->setPlaceholderText(QStringLiteral("Search cars"));
-        search->setAccessibleName(QStringLiteral("Search cars"));
+        search->setPlaceholderText(QStringLiteral("Search %1").arg(what));
+        search->setAccessibleName(QStringLiteral("Search %1").arg(what));
         search->setClearButtonEnabled(true);
         layout->addWidget(search);
         auto *list = new QListWidget(&dialog);
-        list->setAccessibleName(QStringLiteral("Disc cars"));
+        list->setAccessibleName(QStringLiteral("Disc %1").arg(what));
         list->setUniformItemSizes(true);
         // Shown by name (with its maker and year), sorted; cars of the same name also show their labels.
         QList<QPair<QString, QString>> rows;
         QMap<QString, int> names;
         for (const QStringList &car : cars) {
             QString text = car[1].trimmed().isEmpty() ? car[0] : car[1].trimmed();
-            if (!car[2].trimmed().isEmpty() && !text.startsWith(car[2].trimmed(), Qt::CaseInsensitive))
+            if (courses) {
+                if (!car[2].trimmed().isEmpty())
+                    text += QStringLiteral(" (%1)").arg(car[2].trimmed());
+            } else if (!car[2].trimmed().isEmpty() && !text.startsWith(car[2].trimmed(), Qt::CaseInsensitive))
                 text = car[2].trimmed() + u' ' + text;
             if (car[3].trimmed().toInt() > 0)
                 text += QStringLiteral(" (%1)").arg(car[3].trimmed());
@@ -1421,7 +1453,7 @@ private:
                 row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
             row->setCheckState(wasInstalled(car[0]) ? Qt::Checked : Qt::Unchecked);
             if (elsewhere.contains(car[0]) && !wasInstalled(car[0])) {
-                row->setText(text + QStringLiteral(" — installed from disc %1").arg(elsewhere.value(car[0])));
+                row->setText(text + QStringLiteral(" — installed from %1").arg(elsewhere.value(car[0])));
                 row->setFlags(row->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable));
             }
         }
@@ -1486,12 +1518,12 @@ private:
         CatalogEntry entry;
         entry.game = game;
         entry.slug = QString(own).replace(u'_', u'-');
-        entry.name = (toGt4 ? QStringLiteral("Gran Turismo 3 cars") : QStringLiteral("Gran Turismo 4 cars")) +
+        entry.name = (courses ? QStringLiteral("Gran Turismo 4 courses") : toGt4 ? QStringLiteral("Gran Turismo 3 cars") : QStringLiteral("Gran Turismo 4 cars")) +
                      (serial.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(serial));
         entry.version = QStringLiteral("1");
         const GameProfile &profile = gameProfile(game);
         if (labels.isEmpty()) {
-            if (confirmModChange(QStringLiteral("Remove disc cars"),
+            if (confirmModChange(QStringLiteral("Remove disc %1").arg(what),
                 QStringLiteral("Remove all the converted %1 from %2? Close the game before changing mods.").arg(entry.name, profile.label)))
                 runInstallOperation(InstallRequest{folder, QStringLiteral("uninstall"), entry, {}});
             return;
@@ -1499,18 +1531,19 @@ private:
         if (labels.size() == list->count())
             labels = {QStringLiteral("all")};
         const qsizetype n = labels == QStringList{QStringLiteral("all")} ? list->count() : labels.size();
-        if (!confirmModChange(QStringLiteral("Install disc cars"),
-            QStringLiteral("Convert %1 %2 and install %3 in %4?\n\nThey replace the cars installed before from this disc; cars from your other discs stay. Converting can "
-                           "take a few minutes for many cars.\n\nMods folder: %5\n%6: %7\n%8: %9\n\nClose the game before changing mods.")
-                .arg(n).arg(n == 1 ? QStringLiteral("car") : QStringLiteral("cars"), n == 1 ? QStringLiteral("it") : QStringLiteral("them"),
+        if (!confirmModChange(QStringLiteral("Install disc %1").arg(what),
+            QStringLiteral("Convert %1 %2 and install %3 in %4?\n\nThey replace the %10 installed before from this disc; %10 from your other discs stay. Converting can "
+                           "take a few minutes for many %10.\n\nMods folder: %5\n%6: %7\n%8: %9\n\nClose the game before changing mods.")
+                .arg(n).arg(n == 1 ? what.chopped(1) : what, n == 1 ? QStringLiteral("it") : QStringLiteral("them"),
                      profile.label, phone ? profile.label + QStringLiteral(" › mods") : QDir::toNativeSeparators(folder),
                      toGt4 ? QStringLiteral("Gran Turismo 3 disc") : QStringLiteral("Gran Turismo 4 disc"), discName(otherDisc),
                      toGt4 ? QStringLiteral("Gran Turismo 4 disc") : QStringLiteral("Gran Turismo 3 disc"))
-                .arg(discName(ownDisc))))
+                .arg(discName(ownDisc), what)))
             return;
         InstallRequest request{folder, QStringLiteral("install"), entry, {}};
         request.carPort = converter;
         request.disc = ownDisc;
+        request.discCourses = courses;
         request.otherDisc = otherDisc;
         request.discCars = labels;
         runInstallOperation(request);
@@ -1559,7 +1592,8 @@ private:
         installerBusy_ = true;
         ++installationRequest_;
         updateDownloadActions();
-        statusBar()->showMessage(!request.discCars.isEmpty() ? QStringLiteral("Converting disc cars for %1 and applying mod changes… (this can take a while)").arg(game.label) :
+        statusBar()->showMessage(!request.discCars.isEmpty() ? QStringLiteral("Converting disc %1 for %2 and applying mod changes… (this can take a while)")
+                .arg(request.discCourses ? QStringLiteral("courses") : QStringLiteral("cars"), game.label) :
             !request.carPort.isEmpty() ? QStringLiteral("Converting cars for GT3 Revisited and applying mod changes…") :
             request.entry.pcsx2 && request.archive ?
             QStringLiteral("Converting PCSX2 textures and applying mod changes…") : QStringLiteral("Applying mod changes…"));
@@ -1610,7 +1644,8 @@ private:
                 warning.exec();
                 statusBar()->showMessage(error);
             } else {
-                statusBar()->showMessage(!request.discCars.isEmpty() ? QStringLiteral("Disc cars installed for %1.").arg(gameProfile(request.entry.game).label) :
+                statusBar()->showMessage(!request.discCars.isEmpty() ? QStringLiteral("Disc %1 installed for %2.")
+                        .arg(request.discCourses ? QStringLiteral("courses") : QStringLiteral("cars"), gameProfile(request.entry.game).label) :
                     !request.carPort.isEmpty() ?
                     QStringLiteral("Cars installed for GT3 Revisited. Find them under Installed mods.") : QStringLiteral("Mod changes applied."));
             }
@@ -1628,9 +1663,10 @@ private:
     // leaves in each installed folder (car-conversion-log.txt).
     void showCarsInstalled(const InstallRequest &request, const QJsonObject &result)
     {
+        const QString what = request.discCourses ? QStringLiteral("courses") : QStringLiteral("cars");
         int converted = 0, failed = 0;
         bool counted = false;
-        const QRegularExpression summary(QStringLiteral("(\\d+) cars converted, (\\d+) not"));
+        const QRegularExpression summary(QStringLiteral("(\\d+) (?:cars|courses) converted, (\\d+) not"));
         for (const auto item : result.value(QStringLiteral("installed")).toArray()) {
             if (item.toObject().value(QStringLiteral("key")).toString() != (request.discCars.isEmpty() ? QStringLiteral("gt3r-") + request.entry.slug : installKey(request.entry)))
                 continue;
@@ -1645,12 +1681,13 @@ private:
             }
         }
         const GameProfile &game = gameProfile(request.discCars.isEmpty() ? QStringLiteral("gt3r") : request.entry.game);
-        QString text = !request.discCars.isEmpty() ? QStringLiteral("Your chosen cars have been converted and installed in %1.").arg(game.label) :
+        QString text = !request.discCars.isEmpty() ? QStringLiteral("Your chosen %1 have been converted and installed in %2.").arg(what, game.label) :
             QStringLiteral("%1 %2 has been converted and installed in GT3 Revisited.").arg(request.entry.name, request.entry.version);
         if (counted)
-            text += failed ? QStringLiteral("\n\n%1 cars converted, %2 could not be converted.").arg(converted).arg(failed)
-                           : QStringLiteral("\n\n%1 cars converted.").arg(converted);
-        text += QStringLiteral("\n\nStart %1 to find the cars at their makers' dealers.").arg(game.label);
+            text += failed ? QStringLiteral("\n\n%1 %2 converted, %3 could not be converted.").arg(converted).arg(what).arg(failed)
+                           : QStringLiteral("\n\n%1 %2 converted.").arg(converted).arg(what);
+        text += (request.discCourses ? QStringLiteral("\n\nStart %1 to find them in custom races and the Event creator. Version 0.9.4 and older do not show added courses.") :
+            QStringLiteral("\n\nStart %1 to find the cars at their makers' dealers.")).arg(game.label);
         QMessageBox done(QMessageBox::Information, QStringLiteral("Install complete"), text, QMessageBox::Ok, this);
         done.setTextFormat(Qt::PlainText);
         done.exec();

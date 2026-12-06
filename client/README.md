@@ -24,7 +24,7 @@ library (`server/cmd/gtmodinstall-android`). It does the same verified install, 
 provider (`client/android/src/org/gtmods/manager/GameFolders.java`). Phones get a single-column layout.
 
 Car conversions work on Android too: **Install for GT3 Revisited** and the **Disc cars** buttons (GT3 → GT4R,
-GT4 → GT3R). The converter is built from GT4 Revisited's source as `libgtcarport.so` and runs inside the app. The
+GT4 → GT3R), and **Disc courses**. The converter is built from GT4 Revisited's source as `libgtcarport.so` and runs inside the app. The
 player picks each disc image once with the system file picker, and the app keeps read access. The converter cannot
 open those documents by path, so the app passes `/gtmm-content/<percent-encoded URI>` and opens them itself; the library
 defines its own hidden `fopen64` for that (`converter/gtcarport.cpp`). Conversions run in the app's cache folder and are
@@ -76,6 +76,6 @@ packages, and its asset names must end in `-linux-x86_64.AppImage` and `-windows
 
 The `v0.3.0` GitHub release provides a Linux x86-64 AppImage, a Windows x64 standalone ZIP, and `SHA256SUMS`. Make the AppImage executable before running it. On Windows, extract the entire ZIP and keep the helpers (`gtmodinstall.exe`, `gtcarport.exe`), DLLs, and plugin directories alongside `gtmodmanager.exe`. Run `gtmodmanager --version` to check the desktop version.
 
-Both packages bundle `gtcarport`, which installs GT4 Revisited car packs into GT3 Revisited with the player's own Gran Turismo 3 disc image, and converts the cars of the player's own discs between the games: Gran Turismo 3's for GT4 Revisited and Gran Turismo 4's for GT3 Revisited (**DISC CARS** in the sidebar; see `docs/revisited-compatibility.md`).
+Both packages bundle `gtcarport`, which installs GT4 Revisited car packs into GT3 Revisited with the player's own Gran Turismo 3 disc image, and converts the cars of the player's own discs between the games: Gran Turismo 3's for GT4 Revisited and Gran Turismo 4's for GT3 Revisited (**DISC CARS** in the sidebar; see `docs/revisited-compatibility.md`). **DISC COURSES** installs the courses of the player's Gran Turismo 4 disc in GT3 Revisited the same way.
 
 PCSX2 conversion uses a separately installed matching Revisited converter (`gt3tool` or `gt4tool`) and the player's own disc image. Neither converters nor game assets are bundled.

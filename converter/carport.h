@@ -23,6 +23,8 @@ u32 rd32(ByteSpan b, size_t o);
 std::string upper(std::string s);
 std::string fmt(double v, int decimals = 0);
 
+// A texture set's first picture; none when the file is missing or not a set.
+std::optional<Picture> tex1_picture(const std::optional<Bytes>& f);
 std::optional<Picture> read_tex1(const std::string& path);
 std::optional<Picture> read_png(const std::string& path);
 // The picture fitted into w x h (its proportions kept, centred) over `fill`, bilinear.
@@ -50,6 +52,9 @@ std::string rim_label(const std::string& prefix, const std::string& car);
 // The modes (gt3togt4.cpp).
 int list_gt3_cars(const std::string& gt3_disc);
 int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const std::string& out, const std::vector<std::string>& labels);
+// Circuits of a GT4 disc for GT3 Revisited (courses.cpp).
+int list_gt4_courses(const std::string& gt4_disc);
+int gt4_courses(const std::string& gt4_disc, const std::string& gt3_disc, const std::string& out, const std::vector<std::string>& labels);
 // PCSX2 texture packs converted with the game's disc (pcsx2.cpp): GT4 Revisited's `gt4tool pcsx2-pack` and GT3 Revisited's
 // `gt3tool tex-pcsx2`, with the same arguments.
 int pcsx2_gt4(const std::string& disc, const std::string& pack, const std::string& mod);

@@ -161,3 +161,24 @@ limits (the oldest cars' narrow tires on tall rims) become the nearest size with
 
 `gtcarport gt4-to-gt3` exports each chosen car as GT4 Revisited's Car database export does (`db::export_car`, with the
 GT4 program's maker names) into a scratch folder, then converts it as a downloaded GT4 Revisited car pack (above).
+
+## Gran Turismo 4 courses in GT3 Revisited (`converter/courses.cpp`)
+
+**DISC COURSES**, **GT4 courses for GT3R**, lists the circuits of the player's Gran Turismo 4 disc
+(`gtcarport list-courses <disc>`) the way Disc cars lists cars. **Install** runs the installer helper with `-disc-cars`
+under the key `gt3r-gt4-disc-courses-<serial>`, which calls `gtcarport gt4-courses` into `gt4_disc_courses_<serial>`.
+Choosing again replaces that disc's set. A course another mod already adds is shown but cannot be chosen, since the game
+lists a label once. The converted courses hold the player's disc data and are only for their own use.
+
+The game side is GT3 Revisited's `courses/<label>.ini` (its `docs/MODDING.md`, "Adding courses"): the courses appear in
+custom races and the Event creator. GT3 Revisited 0.9.4 and older ignore them.
+
+- **Course file.** `files/courses/US/gt4_<label>`, a genuine GT3 course file: scenery, sky and backdrop models, the road
+  with its walls, gates, grid and lookup grids, the AI's lines, replay cameras, environment, visibility lists, billboards,
+  lamp glows and map. A GT3 course (Trial Mountain, Smokey Mountain on dirt and snow) lends the tire smoke.
+- **Left out.** The road's reflections, cones, moving scenery (a still pose), night road lamps and the start's camera shots.
+- **Surface.** GT4's dirt and snow courses are `dirt`, dry and wet ones `tarmac`.
+- **Name and pictures.** The disc's menu name without accents; logo, tile and map from `piece/crs_logo` and `crs_map`, the
+  still from `mpeg/main/course.ipic`. A reversed course uses the forward course's where it has none.
+- **Not listed.** Photo locations, gymkhana pads, the drag strip, the test course's license sections, the Fuji slalom and
+  Sarthe's separate 24-hour files.

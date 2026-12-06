@@ -157,14 +157,17 @@ func discFile(image, game string) (string, error) {
 // carLabel is a car of a disc's database as the converter takes it.
 var carLabel = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
 
+// discCoursesSlug is the slug of a Gran Turismo 4 disc's courses for GT3 Revisited, with that disc's serial.
+var discCoursesSlug = regexp.MustCompile(`^gt4-disc-courses(-[a-z0-9]{1,20})?$`)
+
 // discCarsSlug is the slug of a set of disc cars: gt3-disc-cars or gt4-disc-cars, then the source disc's serial
 // (one set per disc, so cars of several discs install side by side; without a serial, the set from before 1.0.1).
 var discCarsSlug = regexp.MustCompile(`^gt[34]-disc-cars(-[a-z0-9]{1,20})?$`)
 
 // DiscCarsFolder is the mods folder that holds the cars of the other game's disc, for the game of key:
-// gt3_disc_cars_<serial> for key gt4r-gt3-disc-cars-<serial>.
+// gt3_disc_cars_<serial> for key gt4r-gt3-disc-cars-<serial>; gt4_disc_courses_<serial> for its courses.
 func DiscCarsFolder(key string) string {
-	if _, slug, ok := strings.Cut(key, "-"); ok && discCarsSlug.MatchString(slug) {
+	if _, slug, ok := strings.Cut(key, "-"); ok && (discCarsSlug.MatchString(slug) || discCoursesSlug.MatchString(slug)) {
 		return strings.ReplaceAll(slug, "-", "_")
 	}
 	if strings.HasPrefix(key, "gt4r-") {
@@ -183,6 +186,13 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 	if strings.HasPrefix(opts.Key, "gt4r-") {
 		mode, from, to = "gt3-to-gt4", "Gran Turismo 3", "Gran Turismo 4"
 	}
+	what := "car"
+	if game, slug, _ := strings.Cut(opts.Key, "-"); discCoursesSlug.MatchString(slug) {
+		if game != "gt3r" {
+			return nil, fmt.Errorf("disc courses install into GT3 Revisited only")
+		}
+		mode, what = "gt4-courses", "course"
+	}
 	source, err := discFile(opts.OtherDisc, from)
 	if err != nil {
 		return nil, err
@@ -192,7 +202,7 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 		return nil, err
 	}
 	if len(opts.Cars) > 4000 {
-		return nil, fmt.Errorf("too many cars chosen")
+		return nil, fmt.Errorf("too many %ss chosen", what)
 	}
 	seen := make(map[string]bool)
 	args := []string{mode, source, donors, ""}
@@ -202,7 +212,7 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 			break
 		}
 		if !carLabel.MatchString(label) {
-			return nil, fmt.Errorf("invalid car label %q", label)
+			return nil, fmt.Errorf("invalid %s label %q", what, label)
 		}
 		if !seen[label] {
 			seen[label] = true
@@ -220,7 +230,7 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 		if runErr != nil {
 			return nil, fmt.Errorf("%s failed: %w. %s", CarPortProgram, runErr, summary)
 		}
-		return nil, fmt.Errorf("%s converted none of the cars. %s", CarPortProgram, summary)
+		return nil, fmt.Errorf("%s converted none of the %ss. %s", CarPortProgram, what, summary)
 	}
 	// (Some cars not converted still installs the rest: the report names them.)
 	if summary != "" {

@@ -1,5 +1,21 @@
 # Development status
 
+## December 6, 2026: Gran Turismo 4 courses for GT3 Revisited
+
+Added **DISC COURSES** (sidebar and phone layout): the app lists the 81 circuits of the player's Gran Turismo 4 disc, and
+the bundled converter (`converter/courses.cpp`, modes `list-courses` and `gt4-courses`) installs the chosen ones in GT3
+Revisited with their names and pictures, as one managed mod per disc. See docs/revisited-compatibility.md.
+
+GT3 Revisited needs mod course support (https://github.com/matt-pulsipher/GT3-revisited/pull/651); 0.9.4 and older ignore
+the courses. Do not release the app with this before a GT3 Revisited release has it, or say so in the notes.
+
+Verified: installer Go tests; the Linux and Windows builds (the converter code alone compiled for Android, no APK built or
+run); the dialog's choose, install, choose again and remove with real US discs in an offscreen run; every course converted
+(about a minute, 1.2 GB) and driven by GT3 Revisited's autopilot.
+
+Known: the autopilot's Skyline snags on the fence at Swiss Alps and on a wall at Route 5 Reverse and Clubman Stage Route 5
+Reverse, so computer opponents may lose time there. Tokyo R246 has no still picture.
+
 ## December 5, 2026: Calendar CMS, bot synchronization and admin navigation
 
 Added a CMS Calendar tab for past/upcoming event search, creation, metadata edits, rescheduling

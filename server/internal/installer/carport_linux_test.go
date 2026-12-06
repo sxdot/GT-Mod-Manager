@@ -166,6 +166,47 @@ printf "%d cars converted, 0 not\n" $#
 	}
 }
 
+// TestDiscCourses: a disc-courses key converts the GT4 disc's courses, for GT3 Revisited only.
+func TestDiscCourses(t *testing.T) {
+	root := t.TempDir()
+	mods := filepath.Join(root, "mods")
+	if err := os.Mkdir(mods, 0700); err != nil {
+		t.Fatal(err)
+	}
+	gt3, gt4 := filepath.Join(root, "gt3.iso"), filepath.Join(root, "gt4.iso")
+	for _, disc := range []string{gt3, gt4} {
+		if err := os.WriteFile(disc, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(ctx context.Context, args []string, out io.Writer) error {
+		if args[0] != "gt4-courses" || args[1] != gt4 || args[2] != gt3 {
+			return fmt.Errorf("unexpected arguments %q", args)
+		}
+		if err := os.MkdirAll(filepath.Join(args[3], "courses"), 0700); err != nil {
+			return err
+		}
+		for _, label := range args[4:] {
+			os.WriteFile(filepath.Join(args[3], "courses", "gt4_"+label+".ini"), []byte("[course]\n"), 0600)
+		}
+		return os.WriteFile(filepath.Join(args[3], "mod.ini"), []byte("[mod]\n"), 0600)
+	}
+	opts := Options{Command: "install", ModsDir: mods, Key: "gt3r-gt4-disc-courses-scus97328", Version: "1", CarPort: CarPortProgram,
+		RunCarPort: run, DiscImage: gt3, OtherDisc: gt4, DiscCars: true, Cars: []string{"r_tsukuba", "nurburgring"}}
+	if _, err := Run(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range opts.Cars {
+		if _, err := os.Stat(filepath.Join(mods, "gt4_disc_courses_scus97328", "courses", "gt4_"+label+".ini")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts.Key = "gt4r-gt4-disc-courses-scus97328"
+	if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "GT3 Revisited only") {
+		t.Fatalf("courses for GT4 Revisited were accepted: %v", err)
+	}
+}
+
 // TestDiscCarsDocuments converts with an in-process converter into a folder with no real path (Android).
 func TestDiscCarsDocuments(t *testing.T) {
 	root := t.TempDir()
