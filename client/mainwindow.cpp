@@ -361,9 +361,26 @@ private:
             connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
             filters->addWidget(button);
         }
-        // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
-        auto *discs = new QPushButton(QStringLiteral("Change disc…"), sidebar);
+        filters->addWidget(discButton(QStringLiteral("Change disc…"), sidebar));
+
+        // The developer's support page, opened in the player's browser.
+        filters->addSpacing(8);
+        auto *support = new QPushButton(QStringLiteral("Support This App"), sidebar);
+        support->setToolTip(QStringLiteral("Buy the developer a coffee (opens buymeacoffee.com in your browser)"));
+        connect(support, &QPushButton::clicked, this, [this] {
+            if (!QDesktopServices::openUrl(QUrl(QStringLiteral("https://buymeacoffee.com/sxdot"))))
+                statusBar()->showMessage(QStringLiteral("Could not open https://buymeacoffee.com/sxdot"));
+        });
+        filters->addWidget(support);
+        return sidebar;
+    }
+
+    // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
+    QPushButton *discButton(const QString &text, QWidget *parent)
+    {
+        auto *discs = new QPushButton(text, parent);
         discs->setToolTip(QStringLiteral("Choose another Gran Turismo 3 or 4 disc image, such as another region's"));
+        discs->setAccessibleName(QStringLiteral("Change disc"));
         auto *discMenu = new QMenu(discs);
         for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
             const QString game = key == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") : QStringLiteral("Gran Turismo 4");
@@ -379,18 +396,7 @@ private:
         askEach->setChecked(QSettings().value(QStringLiteral("discs/askEveryTime"), false).toBool());
         connect(askEach, &QAction::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("discs/askEveryTime"), on); });
         discs->setMenu(discMenu);
-        filters->addWidget(discs);
-
-        // The developer's support page, opened in the player's browser.
-        filters->addSpacing(8);
-        auto *support = new QPushButton(QStringLiteral("Support This App"), sidebar);
-        support->setToolTip(QStringLiteral("Buy the developer a coffee (opens buymeacoffee.com in your browser)"));
-        connect(support, &QPushButton::clicked, this, [this] {
-            if (!QDesktopServices::openUrl(QUrl(QStringLiteral("https://buymeacoffee.com/sxdot"))))
-                statusBar()->showMessage(QStringLiteral("Could not open https://buymeacoffee.com/sxdot"));
-        });
-        filters->addWidget(support);
-        return sidebar;
+        return discs;
     }
 
     // Phones: the sidebar's game and category lists as drop-down lists (the lists stay, hidden, as the filters' state),
@@ -429,6 +435,7 @@ private:
             connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
             cars->addWidget(button, 1);
         }
+        cars->addWidget(discButton(QStringLiteral("Disc…"), parent));
         rows->addLayout(cars);
         return rows;
     }
