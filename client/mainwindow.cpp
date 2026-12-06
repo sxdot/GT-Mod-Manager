@@ -285,7 +285,7 @@ public:
         connect(searchTimer, &QTimer::timeout, this, [this] { loadCatalog(); });
         connect(game_, &QListWidget::currentRowChanged, this, [this] { loadCatalog(); });
         connect(category_, &QListWidget::currentRowChanged, this, [this] { loadCatalog(); });
-        connect(refresh, &QPushButton::clicked, this, [this] { loadCatalog(); });
+        connect(refresh, &QPushButton::clicked, this, [this] { loadCategories(); loadCatalog(); });
         connect(more_, &QPushButton::clicked, this, [this] { loadCatalog(true); });
         connect(list_, &QListWidget::currentRowChanged, this, [this] { selectMod(); });
         connect(versions_, &QComboBox::currentIndexChanged, this, [this] { showRelease(); });
@@ -303,6 +303,7 @@ public:
         more_->hide();
         showRelease();
         loadCatalog();
+        loadCategories();
     }
 
 protected:
@@ -339,12 +340,9 @@ private:
         category_ = new QListWidget(sidebar);
         category_->setObjectName(QStringLiteral("filters"));
         category_->setAccessibleName(QStringLiteral("Category filter"));
-        addFilter(category_, QStringLiteral("All categories"));
-        for (const char *category : {"Textures", "Liveries", "Cars", "Tracks", "Audio", "Gameplay", "Utilities", "Extras"}) {
-            const QString name = QString::fromLatin1(category);
-            addFilter(category_, name, name.toLower());
-        }
-        category_->setCurrentRow(0);
+        // The site's categories, as last fetched (loadCategories), so the list shows them before the site answers and
+        // offline; the built-in ones before the first fetch.
+        setCategories(QJsonDocument::fromJson(QSettings().value(QStringLiteral("catalog/categories")).toByteArray()).array());
         filters->addWidget(category_, 1);
 
         filters->addWidget(label(QStringLiteral("MOD FOLDERS"), "sectionLabel", sidebar));
@@ -527,6 +525,59 @@ private:
             if (reply->error() == QNetworkReply::NoError)
                 read();
             finish(reply, *data);
+        });
+    }
+
+    // Fills the category filter from the site's /api/v1/categories list (active ones, in the site's order), keeping
+    // the chosen category when it is still there. An empty list gives the built-in categories.
+    void setCategories(QJsonArray categories)
+    {
+        QList<std::pair<QString, QString>> rows; // label, slug
+        static const QRegularExpression slug(QStringLiteral("^[a-z0-9][a-z0-9-]{0,79}$"));
+        for (const auto &value : categories) {
+            const auto object = value.toObject();
+            const QString key = object.value(QStringLiteral("slug")).toString();
+            const QString title = object.value(QStringLiteral("label")).toString().trimmed();
+            if (object.value(QStringLiteral("active")).toBool(true) && slug.match(key).hasMatch())
+                rows.append({title.isEmpty() ? key : title, key});
+        }
+        if (rows.isEmpty()) {
+            for (const char *name : {"Textures", "Liveries", "Cars", "Tracks", "Audio", "Gameplay", "Utilities", "Extras"})
+                rows.append({QString::fromLatin1(name), QString::fromLatin1(name).toLower()});
+        }
+        const QString chosen = filterValue(category_);
+        int row = 0;
+        {
+            const QSignalBlocker block(category_);
+            category_->clear();
+            addFilter(category_, QStringLiteral("All categories"));
+            for (const auto &[title, key] : rows) {
+                addFilter(category_, title, key);
+                if (key == chosen)
+                    row = category_->count() - 1;
+            }
+            category_->setCurrentRow(row);
+        }
+        if (phoneCategory_) {
+            const QSignalBlocker block(phoneCategory_);
+            phoneCategory_->clear();
+            for (int i = 0; i < category_->count(); ++i)
+                phoneCategory_->addItem(category_->item(i)->text());
+            phoneCategory_->setCurrentIndex(row);
+        }
+        if (row == 0 && !chosen.isEmpty())
+            loadCatalog(); // the chosen category is gone: show them all
+    }
+
+    void loadCategories()
+    {
+        readResponse(get(endpoint(QStringLiteral("/api/v1/categories"))), 256 * 1024,
+                     [this](QNetworkReply *reply, const QByteArray &data) {
+            const auto json = QJsonDocument::fromJson(data);
+            if (reply->error() != QNetworkReply::NoError || !json.isArray() || json.array().isEmpty())
+                return; // keep the last known list
+            QSettings().setValue(QStringLiteral("catalog/categories"), json.toJson(QJsonDocument::Compact));
+            setCategories(json.array());
         });
     }
 
