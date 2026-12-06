@@ -4,6 +4,7 @@
 #include "theme.h"
 
 #include <QComboBox>
+#include <QMenu>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QProcess>
@@ -362,6 +363,25 @@ private:
             connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
             filters->addWidget(button);
         }
+        // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
+        auto *discs = new QPushButton(QStringLiteral("Change disc…"), sidebar);
+        discs->setToolTip(QStringLiteral("Choose another Gran Turismo 3 or 4 disc image, such as another region's"));
+        auto *discMenu = new QMenu(discs);
+        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+            const QString game = key == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") : QStringLiteral("Gran Turismo 4");
+            discMenu->addAction(game + QStringLiteral(" disc…"), this, [this, key, game] {
+                const QString chosen = chooseDisc(key, QStringLiteral("Choose your %1 disc image").arg(game));
+                if (!chosen.isEmpty())
+                    statusBar()->showMessage(QStringLiteral("%1 disc: %2").arg(game, discName(chosen)));
+            });
+        }
+        discMenu->addSeparator();
+        QAction *askEach = discMenu->addAction(QStringLiteral("Ask for the disc every time"));
+        askEach->setCheckable(true);
+        askEach->setChecked(QSettings().value(QStringLiteral("discs/askEveryTime"), false).toBool());
+        connect(askEach, &QAction::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("discs/askEveryTime"), on); });
+        discs->setMenu(discMenu);
+        filters->addWidget(discs);
 
         // The developer's support page, opened in the player's browser.
         filters->addSpacing(8);
@@ -960,52 +980,97 @@ private:
         return QDir::toNativeSeparators(disc);
     }
 
+    // The settings that keep a game's disc image: the PCSX2 converter's and the car converter's.
+    static QStringList discSettings(const QString &game)
+    {
+        return game == QStringLiteral("gt3r") ?
+            QStringList{QStringLiteral("pcsx2/gt3r/disc"), QStringLiteral("carport/gt3disc")} :
+            QStringList{QStringLiteral("pcsx2/gt4r/disc"), QStringLiteral("carport/gt4disc")};
+    }
+
     // A game's disc image: the one chosen before while it is still there, else the one the game itself last opened (its
     // config.ini beside the mods folder, [game] disc), else the player chooses one. The choice is kept under `setting`.
+    // With "Ask for the disc every time" on, the player always chooses (starting where the last one was), so discs of
+    // different regions can take turns; a disc that was rejected is never taken again without the player choosing it.
     QString discImage(const QString &game, const QString &setting, const QString &title)
     {
         QSettings settings;
+        const QString saved = settings.value(setting).toString();
+        const QStringList rejected = settings.value(QStringLiteral("discs/rejected")).toStringList();
+        const bool ask = settings.value(QStringLiteral("discs/askEveryTime"), false).toBool();
 #ifdef Q_OS_ANDROID
         // A content URI the player picked once, readable for good (GameFolders.keepDisc).
         Q_UNUSED(game);
-        const QString kept = settings.value(setting).toString();
-        if (!kept.isEmpty() && QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "discUsable",
+        Q_UNUSED(rejected);
+        if (!ask && !saved.isEmpty() && QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "discUsable",
                 "(Landroid/content/Context;Ljava/lang/String;)Z", androidContext().object(),
-                QJniObject::fromString(kept).object<jstring>()))
-            return kept;
+                QJniObject::fromString(saved).object<jstring>()))
+            return saved;
+#else
+        if (!ask && !saved.isEmpty() && QFileInfo(saved).isFile())
+            return saved;
+        const QString mods = ask ? QString() : gameFolder(game, false);
+        if (!mods.isEmpty()) {
+            const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
+            const QString used = config.value(QStringLiteral("game/disc")).toString();
+            if (!used.isEmpty() && QFileInfo(used).isFile() && !rejected.contains(used)) {
+                settings.setValue(setting, used);
+                return used;
+            }
+        }
+#endif
+        return chooseDisc(game, title, saved);
+    }
+
+    // The player chooses `game`'s disc image; kept for every converter that uses that game's disc. Empty: canceled.
+    QString chooseDisc(const QString &game, const QString &title, QString near = QString())
+    {
+        QSettings settings;
+        for (const QString &key : discSettings(game))
+            if (near.isEmpty())
+                near = settings.value(key).toString();
+#ifdef Q_OS_ANDROID
+        Q_UNUSED(near);
         QMessageBox::information(this, QStringLiteral("Disc image"), title + QStringLiteral(" (.iso or .chd)."));
         QEventLoop wait;
-        QString picked;
+        QString chosen;
         QtAndroidPrivate::startActivity(QJniObject::callStaticMethod<jobject>("org/gtmods/manager/GameFolders",
             "discIntent", "()Landroid/content/Intent;"), 2, [&](int, int resultCode, const QJniObject &data) {
             if (resultCode == -1 /* RESULT_OK */)
-                picked = QJniObject::callStaticMethod<jstring>("org/gtmods/manager/GameFolders", "keepDisc",
+                chosen = QJniObject::callStaticMethod<jstring>("org/gtmods/manager/GameFolders", "keepDisc",
                     "(Landroid/content/Context;Landroid/content/Intent;)Ljava/lang/String;", androidContext().object(),
                     data.object()).toString();
             QMetaObject::invokeMethod(&wait, &QEventLoop::quit, Qt::QueuedConnection);
         });
         wait.exec();
-        if (!picked.isEmpty())
-            settings.setValue(setting, picked);
-        return picked;
-#endif
-        const QString saved = settings.value(setting).toString();
-        if (!saved.isEmpty() && QFileInfo(saved).isFile())
-            return saved;
-        const QString mods = gameFolder(game, false);
-        if (!mods.isEmpty()) {
-            const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
-            const QString used = config.value(QStringLiteral("game/disc")).toString();
-            if (!used.isEmpty() && QFileInfo(used).isFile()) {
-                settings.setValue(setting, used);
-                return used;
-            }
-        }
-        const QString start = saved.isEmpty() ? QString() : QFileInfo(saved).absolutePath();
+#else
+        const QString start = near.isEmpty() ? QString() : QFileInfo(near).absolutePath();
         const QString chosen = QFileDialog::getOpenFileName(this, title, start, QStringLiteral("Game disc images (*.iso *.chd)"));
-        if (!chosen.isEmpty())
-            settings.setValue(setting, chosen);
+#endif
+        if (chosen.isEmpty())
+            return chosen;
+        for (const QString &key : discSettings(game))
+            settings.setValue(key, chosen);
+        QStringList rejected = settings.value(QStringLiteral("discs/rejected")).toStringList();
+        rejected.removeAll(chosen);
+        settings.setValue(QStringLiteral("discs/rejected"), rejected);
         return chosen;
+    }
+
+    // A disc image a converter rejected (or an operation with it failed): forgotten, so the next attempt asks for one.
+    void forgetDisc(const QString &disc)
+    {
+        if (disc.isEmpty())
+            return;
+        QSettings settings;
+        for (const QString &game : {QStringLiteral("gt3r"), QStringLiteral("gt4r")})
+            for (const QString &key : discSettings(game))
+                if (settings.value(key).toString() == disc)
+                    settings.remove(key);
+        QStringList rejected = settings.value(QStringLiteral("discs/rejected")).toStringList();
+        if (!rejected.contains(disc))
+            rejected.append(disc);
+        settings.setValue(QStringLiteral("discs/rejected"), rejected);
     }
 
     bool selectConversionInputs(InstallRequest &request)
@@ -1157,8 +1222,10 @@ private:
                     }
                 }
                 if (code != 0 || cars.isEmpty()) {
+                    forgetDisc(otherDisc);
                     QMessageBox warning(QMessageBox::Warning, QStringLiteral("Disc cars"),
-                        QStringLiteral("Could not read the cars of %1.\n\n%2").arg(discName(otherDisc), errors.trimmed()),
+                        QStringLiteral("Could not read the cars of %1.\n\n%2\n\nNext time you will be asked to choose the disc "
+                                       "image again.").arg(discName(otherDisc), errors.trimmed()),
                         QMessageBox::Ok, this);
                     warning.setTextFormat(Qt::PlainText);
                     warning.exec();
@@ -1421,7 +1488,13 @@ private:
                 }
                 statusBar()->showMessage(QStringLiteral("Mod changes canceled."));
             } else if (code != 0) {
-                QMessageBox warning(QMessageBox::Warning, QStringLiteral("Mod change failed"), error, QMessageBox::Ok, this);
+                // (A conversion that failed forgets its discs: the next attempt asks for them, a wrong region's for one.)
+                QString text = error;
+                if (!request.disc.isEmpty() || !request.otherDisc.isEmpty()) {
+                    forgetDisc(request.disc), forgetDisc(request.otherDisc);
+                    text += QStringLiteral("\n\nNext time you will be asked to choose the disc image again.");
+                }
+                QMessageBox warning(QMessageBox::Warning, QStringLiteral("Mod change failed"), text, QMessageBox::Ok, this);
                 warning.setTextFormat(Qt::PlainText);
                 warning.exec();
                 statusBar()->showMessage(error);
