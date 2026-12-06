@@ -272,5 +272,5 @@ func (r *Reminder) deliverCalendar(ctx context.Context, j calendarJob) error {
 			return err
 		}
 	}
-	return nil
+	return r.syncScheduledEvent(ctx, event, deleted)
 }

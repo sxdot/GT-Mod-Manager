@@ -30,6 +30,8 @@ type Reminder struct {
 
 	AnnounceChannelID string // optional channel told about newly scheduled races
 	AnnounceRoleID    string // optional role pinged by announcements
+
+	eventFailed map[int64]time.Time // races whose Discord event Discord refused, by when
 }
 
 // Run checks for due reminders every minute until ctx ends.
@@ -43,6 +45,7 @@ func (r *Reminder) Run(ctx context.Context) {
 	defer jobs.Stop()
 	r.calendarJobs(ctx)
 	r.tick(ctx)
+	r.backfillScheduledEvents(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -51,6 +54,7 @@ func (r *Reminder) Run(ctx context.Context) {
 			r.calendarJobs(ctx)
 		case <-ticker.C:
 			r.tick(ctx)
+			r.backfillScheduledEvents(ctx)
 		}
 	}
 }

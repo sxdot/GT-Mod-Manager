@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS race_discord_jobs (
  notice_id TEXT NOT NULL DEFAULT '',last_error TEXT NOT NULL DEFAULT '',
  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,completed_at DATETIME
 );
+CREATE TABLE IF NOT EXISTS race_scheduled_events (
+ event_id INTEGER PRIMARY KEY, guild_id TEXT NOT NULL, scheduled_id TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_race_discord_pending ON race_discord_jobs(status,next_attempt,id);
 CREATE INDEX IF NOT EXISTS idx_race_discord_event ON race_discord_jobs(event_id,id);
 `
