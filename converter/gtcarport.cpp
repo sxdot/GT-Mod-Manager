@@ -40,6 +40,9 @@
 #include "gt4r/disc/disc.h"
 #include "gt4r/formats/db/specdb.h"
 #include "gt4r/menu/program_tables.h"
+#include "gt4r/sim/car_spec.h"
+#include "gt4r/sim/equipment.h"
+#include "gt4r/sim/program.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -206,6 +209,11 @@ bool turbo(const std::string& aspiration) {
     return a.find("TURBO") != std::string::npos || a.find("SUPER") != std::string::npos || a.find("SC") == 0;
 }
 
+// GT3's formula cars (its fictional F1 cars, named by the real ones they are).
+bool gt3_formula(const std::string& label) {
+    return label.rfind("mclaren_mp4_", 0) == 0 || label.rfind("williams_fw", 0) == 0;
+}
+
 std::vector<Gt3Car> gt3_cars(const gt3r::data::CarDatabase& db) {
     using gt3r::data::TableId;
     std::vector<Gt3Car> out;
@@ -216,6 +224,9 @@ std::vector<Gt3Car> gt3_cars(const gt3r::data::CarDatabase& db) {
             if (t == int(TableId::Engine))
                 if (auto e = db.engine(c.parts[i])) {
                     g.ps = float(e->power_ps);
+                    // (GT3's formula cars list no power: theirs is their torque curve's peak.)
+                    for (size_t k = 0; !e->power_ps && k < e->rpm.size() && k < e->torque.size(); ++k)
+                        g.ps = std::max(g.ps, e->torque[k] * float(e->rpm[k]) / 716.2f);
                     g.layout = e->layout, g.aspiration = e->aspiration, g.cc = cc_of(e->displacement), g.sound = e->sound_id;
                 }
             if (t == int(TableId::Chassis))
@@ -549,6 +560,10 @@ struct Port {
     struct Priced { std::string maker; int year; int price; };
     std::vector<Priced> priced; // the source's cars that have prices
     bool disc_cars = false; // GT4's own cars, which the player chose: all on sale
+    // A computed gearbox's ratios (GT4 makes them from the gearbox's slider when the car is bought, so its GEAR row holds
+    // none), by the car's label: forward gears, final drive and reverse, as the game makes them for the car as sold.
+    struct Gears { std::vector<double> forward; double final_drive = 0, reverse = 0; };
+    std::map<std::string, Gears> computed_gears;
     int ported = 0, failed = 0;
 };
 using Priced = Port::Priced;
@@ -894,14 +909,26 @@ bool port_car(Port& p, const std::string& file) {
     for (const Gt3Car& g : *p.gt3)
         if (g.label == base) donor = &g;
     const float kg = float(ch->weight_kg);
+    // A formula car borrows from GT3's formula cars only: their tyres, aero and gearing are what such a car needs, and no
+    // sports prototype has them. It is mid-engined and lighter than 1 kg a horsepower beyond what any prototype is (the
+    // Formula GT: 1.64 PS/kg), or its car model has suspension links (open wheels) and it is light and strong.
+    const float ps_per_kg = peak.ps / std::max(1.0f, kg);
+    bool formula = drive == 3 && ps_per_kg > 1.3f;
+    if (!model_name.empty())
+        if (const std::optional<Bytes> cf = gt3r::read_host_file(p.src + "/files/car/lod/" + model_name); cf && cf->size() >= 0x20) {
+            const u32 info = rd32(*cf, 0x10);
+            if (info && u64(info) + 0x50 <= cf->size()) formula = formula || (rd32(*cf, info + 0x48) > 0 && ps_per_kg > 0.6f);
+        }
     if (!donor) {
         float best = 1e9f;
         for (const Gt3Car& g : *p.gt3) {
+            if (formula != gt3_formula(g.label)) continue; // (formula cars from formula cars only, and only they from them)
             const float score = std::fabs(std::log(g.ps / std::max(1.0f, peak.ps))) + std::fabs(std::log(g.kg / std::max(1.0f, kg))) + (g.drive == drive ? 0 : 10);
             if (score < best) best = score, donor = &g;
         }
     }
     if (!donor) return fail("no GT3 car to borrow from");
+    const bool formula_donor = formula && gt3_formula(donor->label);
 
     // The maker: GT3's own spelling when GT3 has it, else a maker file.
     std::string maker = get("car", "maker");
@@ -1132,7 +1159,7 @@ bool port_car(Port& p, const std::string& file) {
     // The engine sound: the same car's on the GT3 disc (the donor's), else the GT3 engine most like this one (its layout
     // and cylinders, its aspiration, then the nearest displacement), so a V8 does not sound like a four.
     std::string sound_from;
-    if (donor->label != base) {
+    if (donor->label != base && !formula_donor) { // (a formula donor's engine is a formula engine: its sound is kept)
         const std::string kind = engine_kind(text(0x04));
         const bool boosted = turbo(text(0x0C));
         const float cc = cc_of(text(0x00));
@@ -1163,6 +1190,12 @@ bool port_car(Port& p, const std::string& file) {
         out.set("drivetrain", "gears", g);
         if (ge->final_drive) out.set("drivetrain", "final_drive", fmt(ge->final_drive / 1000.0, 3));
         if (ge->reverse) out.set("drivetrain", "reverse", fmt(ge->reverse / 1000.0, 3));
+    } else if (const auto cg = p.computed_gears.find(base); ge && ge->computed && cg != p.computed_gears.end()) {
+        std::string g;
+        for (size_t i = 0; i < cg->second.forward.size(); ++i) g += (i ? " " : "") + fmt(cg->second.forward[i], 3);
+        out.set("drivetrain", "gears", g);
+        if (cg->second.final_drive > 0) out.set("drivetrain", "final_drive", fmt(cg->second.final_drive, 3));
+        if (cg->second.reverse > 0) out.set("drivetrain", "reverse", fmt(cg->second.reverse, 3));
     } else {
         gears_kept = true;
     }
@@ -1203,7 +1236,8 @@ bool port_car(Port& p, const std::string& file) {
     return true;
 }
 
-int run(const std::string& gt3_disc, std::string src, std::string out, bool disc_cars = false) {
+int run(const std::string& gt3_disc, std::string src, std::string out, bool disc_cars = false,
+        std::map<std::string, Port::Gears> computed_gears = {}) {
     while (src.size() > 1 && (src.back() == '/' || src.back() == '\\')) src.pop_back();
     while (out.size() > 1 && (out.back() == '/' || out.back() == '\\')) out.pop_back();
     const std::optional<IniDocument> mod = load_ini(src + "/mod.ini");
@@ -1219,7 +1253,7 @@ int run(const std::string& gt3_disc, std::string src, std::string out, bool disc
     }
     const std::vector<Gt3Car> cars = gt3_cars(db);
     Port p;
-    p.src = src, p.out = out, p.gt3 = &cars, p.vol = &disc->volume(), p.disc_cars = disc_cars;
+    p.src = src, p.out = out, p.gt3 = &cars, p.vol = &disc->volume(), p.disc_cars = disc_cars, p.computed_gears = std::move(computed_gears);
     // The disc's makers, every car's (race cars that lend nothing included), by their names as a car file spells them:
     // GT3 Revisited matches a car's maker by name, case aside ("Citroën" finds the disc's).
     gt3r::text::JisTable jis;
@@ -1331,7 +1365,22 @@ int gt4_to_gt3(const std::string& gt4_disc, const std::string& gt3_disc, const s
     }
     int code = 1;
     if (gt3r::host_path_exists(src + "/mod.ini")) {
-        code = run(gt3_disc, src, out, true);
+        // A computed gearbox's ratios, as GT4 makes them for the car as sold (GT4 Revisited's 0x443240).
+        std::map<std::string, Port::Gears> gears;
+        const sim::Program program = sim::Program::load(*disc);
+        for (const std::string& l : chosen) {
+            sim::Equipment e;
+            if (!sim::stock_car(sdb, program, l, e)) continue;
+            const std::optional<db::Gear> g = db::Gear::read(db::part_row(sdb, e.part(sim::Equipment::Gear)));
+            if (!g || !g->computed) continue;
+            Port::Gears pg;
+            for (int i = 1; i <= g->gears && i <= 7; ++i)
+                if (const u16 r = e.h(sim::Equipment::GearRatios + 2 * u32(i)); r) pg.forward.push_back(r / 1000.0);
+            pg.reverse = std::abs(int16_t(e.h(sim::Equipment::GearRatios))) / 1000.0;
+            pg.final_drive = e.h(sim::Equipment::FinalDrive) / 1000.0;
+            if (int(pg.forward.size()) == g->gears) gears[l] = std::move(pg);
+        }
+        code = run(gt3_disc, src, out, true, std::move(gears));
         IniDocument m;
         m.set("mod", "name", "Gran Turismo 4 cars");
         m.set("mod", "version", "1");
