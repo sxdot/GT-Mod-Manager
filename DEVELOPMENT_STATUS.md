@@ -1,5 +1,21 @@
 # Development status
 
+## December 7, 2026: 1.0.2 published and desktop update discovery verified
+
+Published https://github.com/sxdot/GT-Mod-Manager/releases/tag/v1.0.2 as the latest
+stable release, tagged at c43b062. Uploaded the Linux AppImage, Windows ZIP, signed
+Android arm64 APK and SHA256SUMS. All four GitHub asset digests matched the local
+files before publication; the public checksum download matches the local copy.
+
+The unauthenticated releases/latest endpoint returns v1.0.2, with draft/prerelease
+both false and all four expected assets. The unchanged desktop updater, exercised
+with version 1.0.1 and isolated settings, displayed the 1.0.2 update offer with
+Update now available; the test chose Later without installing anything.
+Desktop users receive the offer on the next app start unless checks are disabled
+or this version was skipped. Existing Android apps skip release checks and cannot
+be notified retroactively: install the APK manually; its release signer matches 1.0.1.
+No game files, real account credentials, or production service configuration changed.
+
 ## December 7, 2026: 1.0.2 package validation complete
 
 Built Linux x86-64 AppImage, Windows x64 ZIP and Android arm64 APK in the existing
