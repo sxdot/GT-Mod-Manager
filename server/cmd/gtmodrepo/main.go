@@ -134,7 +134,7 @@ func main() {
 	mux := http.NewServeMux()
 	authAPI, err := api.NewAuthAPI(
 		db,
-		env("PUBLIC_URL", "https://gtmods.privatedns.org"),
+		env("PUBLIC_URL", "https://www.gtmods.site"),
 	)
 
 	if err != nil {

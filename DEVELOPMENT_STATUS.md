@@ -1,5 +1,15 @@
 # Development status
 
+## December 7, 2026: New public domain
+
+Updated the app repository default, server PUBLIC_URL fallback, README links,
+and analytics test URLs to https://www.gtmods.site. The old domain remains
+served by Caddy for existing app versions. No app release or production
+service deployment is included in this repository change.
+
+Validation: complete server tests, vet, and memory-limited server build;
+tracked-file scan confirms no old-domain references remain.
+
 ## December 6, 2026: Gran Turismo 4 courses for GT3 Revisited
 
 Added **DISC COURSES** (sidebar and phone layout): the app lists the 81 circuits of the player's Gran Turismo 4 disc, and
@@ -147,7 +157,7 @@ Added GitHub funding configuration and a README support button for Buy Me a Coff
 
 ## December 3, 2026
 
-Browser uploads are live at https://gtmods.privatedns.org after owner approval. Checked the production HTTPS health endpoint, upload capability (8 GiB), embedded form, and HTTP 401 for an unauthenticated submission. The authenticated end-to-end submission used an isolated database and storage on the VPS. The production SQLite backup passed its integrity check before the restart.
+Browser uploads are live at https://www.gtmods.site after owner approval. Checked the production HTTPS health endpoint, upload capability (8 GiB), embedded form, and HTTP 401 for an unauthenticated submission. The authenticated end-to-end submission used an isolated database and storage on the VPS. The production SQLite backup passed its integrity check before the restart.
 
 The existing Go, SQLite, embedded web frontend, Caddy, account handling, and pending-submission schema are in place.
 

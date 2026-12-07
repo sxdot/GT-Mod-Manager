@@ -10,7 +10,7 @@ Build from the repository source with CMake, a C++17 compiler, Qt 6.4 or later w
     cmake --build build/client --parallel 2
     ctest --test-dir build/client --output-on-failure
 
-Run gtmodmanager from the build output. The default repository is https://gtmods.privatedns.org. Use --repository for an isolated server. Full release history, screenshots, and verified downloads require the current repository API. Older servers provide the catalog description and latest version.
+Run gtmodmanager from the build output. The default repository is https://www.gtmods.site. Use --repository for an isolated server. Full release history, screenshots, and verified downloads require the current repository API. Older servers provide the catalog description and latest version.
 
 Keep gtmodinstall (gtmodinstall.exe on Windows) next to the app when moving a development build.
 

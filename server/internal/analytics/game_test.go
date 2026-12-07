@@ -38,7 +38,7 @@ func TestGameViewsAndSiteBreakdown(t *testing.T) {
 	handler := rec.Middleware(mux)
 	request := func(method, path, ua string, status int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, "https://gtmods.privatedns.org"+path, nil)
+		r := httptest.NewRequest(method, "https://www.gtmods.site"+path, nil)
 		r.RemoteAddr = "127.0.0.1:1234"
 		r.Header.Set("X-Forwarded-For", "203.0.113.7")
 		r.Header.Set("User-Agent", ua)

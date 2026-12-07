@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-1f5fbf?style=flat-square&labelColor=555" alt="platforms">
   <img src="https://img.shields.io/badge/built%20with-Qt%206%20%7C%20Go-1f5fbf?style=flat-square&labelColor=555" alt="Qt 6 and Go">
   <img src="https://img.shields.io/badge/license-LGPL--3.0-1f5fbf?style=flat-square&labelColor=555" alt="license LGPL-3.0">
-  <a href="https://gtmods.privatedns.org"><img src="https://img.shields.io/badge/mods-gtmods.privatedns.org-1f5fbf?style=flat-square&labelColor=555" alt="mod site"></a>
+  <a href="https://www.gtmods.site"><img src="https://img.shields.io/badge/mods-www.gtmods.site-1f5fbf?style=flat-square&labelColor=555" alt="mod site"></a>
 </p>
 <p align="center">
   <a href="https://github.com/sxdot/GT3-revisited"><img src="https://img.shields.io/badge/for-GT3%20Revisited-c0182f?style=flat-square&labelColor=1a1f36" alt="for GT3 Revisited"></a>
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.buymeacoffee.com/sxdot"><img src="https://gtmods.privatedns.org/coffee.svg" alt="Buy me a coffee" height="50"></a>
+  <a href="https://www.buymeacoffee.com/sxdot"><img src="https://www.gtmods.site/coffee.svg" alt="Buy me a coffee" height="50"></a>
   <a href="https://cash.app/$DylanHarkleroad4"><img src="https://img.shields.io/badge/Cash_App-$DylanHarkleroad4-00D64F?style=for-the-badge&logo=cashapp&logoColor=white" alt="Cash App" height="50"></a>
   <a href="https://venmo.com/u/DHarkleroad"><img src="https://img.shields.io/badge/Venmo-@DHarkleroad-008CFF?style=for-the-badge&logo=venmo&logoColor=white" alt="Venmo" height="50"></a>
 </p>
@@ -51,7 +51,7 @@ This project is currently under active development.
 
 ## Website
 
-https://gtmods.privatedns.org
+https://www.gtmods.site
 
 ## Build
 

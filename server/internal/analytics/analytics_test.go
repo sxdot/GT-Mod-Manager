@@ -54,10 +54,10 @@ func TestTrackedPathAndReferrer(t *testing.T) {
 			t.Errorf("trackedPath(%q) != %v", path, want)
 		}
 	}
-	if got := referrerHost("https://www.reddit.com/r/x", "gtmods.privatedns.org"); got != "reddit.com" {
+	if got := referrerHost("https://www.reddit.com/r/x", "www.gtmods.site"); got != "reddit.com" {
 		t.Errorf("referrer = %q", got)
 	}
-	if got := referrerHost("https://gtmods.privatedns.org/races", "gtmods.privatedns.org"); got != "" {
+	if got := referrerHost("https://www.gtmods.site/races", "www.gtmods.site"); got != "" {
 		t.Errorf("own referrer = %q", got)
 	}
 	if isPublic("100.101.1.2") || isPublic("192.168.1.1") || !isPublic("8.8.8.8") {
