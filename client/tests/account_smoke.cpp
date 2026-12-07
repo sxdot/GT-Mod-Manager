@@ -16,9 +16,16 @@
 #include <QTimer>
 #include <QUrl>
 #include <memory>
+#include <cstdio>
 
 // Entirely local: no website credentials, submissions or user profiles are used.
 int main(int argc, char **argv) {
+    qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &message) {
+        const QByteArray line = message.toUtf8() + '\n';
+        std::fwrite(line.constData(), 1, size_t(line.size()), stderr);
+        const QString path = qEnvironmentVariable("GTMM_TEST_LOG");
+        if (!path.isEmpty()) { QFile log(path); if (log.open(QIODevice::WriteOnly | QIODevice::Append)) log.write(line); }
+    });
     QApplication app(argc, argv);
     QCoreApplication::setApplicationVersion(QStringLiteral("test-version"));
     QTemporaryDir temp;
@@ -71,7 +78,7 @@ int main(int argc, char **argv) {
                 for (const auto &line : headers.split('\n'))
                     if (line.toLower().startsWith("x-gtmods-metadata-length:")) metaLength = line.mid(line.indexOf(':') + 1).trimmed().toLongLong();
                 const auto meta = QJsonDocument::fromJson(payload.left(metaLength)).object();
-                if (!headers.contains("fixture_session=local") || !headers.contains("X-GTMods-Upload: 1") ||
+                if (!headers.contains("fixture_session=local") || !headers.toLower().contains("x-gtmods-upload: 1") ||
                     !headers.contains("application/vnd.gtmods.upload") || meta.value("name").toString() != "Fixture car" ||
                     meta.value("slug").toString() != "fixture-car" || meta.value("category").toString() != "cars" ||
                     meta.value("version").toString() != "1.0" || payload.mid(metaLength) != zip) failed = true;

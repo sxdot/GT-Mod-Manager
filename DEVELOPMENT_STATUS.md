@@ -1,5 +1,25 @@
 # Development status
 
+## December 7, 2026: 1.0.2 package validation complete
+
+Built Linux x86-64 AppImage, Windows x64 ZIP and Android arm64 APK in the existing
+build/cache platform folders, sequentially, using the compiler/Go/Gradle caches.
+Builds were limited to four workers and four CPUs. Packages and SHA256SUMS are in
+build/releases/1.0.2/dist on the laptop; no public GitHub release was published.
+
+Linux account/upload and desktop smoke tests pass. Both tests pass under Wine
+with the packaged Windows DLLs and installer. The mock HTTP test now handles
+case-insensitive header names and supports file diagnostics on GUI platforms.
+The AppImage launches with its bundled runtime and reports 1.0.2. Windows ZIP and
+APK archive checks pass. APK manifest reports version 1.0.2, version code 1004,
+arm64-v8a, and its verified release certificate matches the previous APK.
+
+Earlier full VPS Go tests, vet and server build passed. Real-disc repeated imports
+retained both cars without rewriting the first model; fresh converted body, night
+and wheel GLBs passed compact-vertex checks. Native Windows hardware and Android
+devices were not exercised; the original reported race crash is not reproduced.
+Existing unrelated server changes remain outside these commits.
+
 ## December 7, 2026: Settings, website login and uploads (1.0.2)
 
 Added a top-right Settings gear and Upload action. Settings includes website account
