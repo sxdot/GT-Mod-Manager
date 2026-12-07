@@ -1,5 +1,24 @@
 # Development status
 
+## December 7, 2026: Additive disc car imports (1.0.2)
+
+Repeated disc car imports now preserve the existing set and convert only selected cars.
+Installed cars are green, labelled, selectable, and initially unticked: selecting one
+explicitly reinstalls it. Unselected cars and their assets stay installed. Empty
+conversion output is rejected before changing the live set. Disc course selection
+keeps its existing behavior; complete car sets can be removed through Installed mods.
+
+The installer merges preserved files into its verified transaction, retains the
+existing conflict/journal protections, and recalculates the combined fingerprint.
+Desktop files are hard-linked into staging where supported, avoiding unchanged model
+rewrites; document providers use the existing staged-copy approach.
+
+Validation: complete Go tests, vet and server build; regression tests for both import
+directions with desktop and document-provider filesystems, repeated additions,
+explicit reinstalls, partial/empty conversions, preserved models/images, and uninstall.
+Local packages use the established build/cache folders and compiler/Go caches with
+at most four workers. No production service or public release is changed.
+
 ## December 7, 2026: New public domain
 
 Updated the app repository default, server PUBLIC_URL fallback, README links,

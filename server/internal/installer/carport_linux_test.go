@@ -145,13 +145,13 @@ printf "%d cars converted, 0 not\n" $#
 	if data, err := os.ReadFile(filepath.Join(mods, "gt3_disc_cars", "car-conversion-log.txt")); err != nil || !strings.Contains(string(data), "2 cars converted") {
 		t.Fatalf("conversion report: %q %v", data, err)
 	}
-	// Choosing again replaces the cars: one car now.
+	// Reselecting one car reinstalls it without removing the other.
 	opts.Cars = []string{"r34_gtr_v_99"}
 	if _, err := Run(context.Background(), opts); err != nil {
 		t.Fatalf("reconverting failed: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(mods, "gt3_disc_cars", "cars", "impreza_wrx_00_ext_gt3.ini")); err == nil {
-		t.Fatal("a car no longer chosen stayed installed")
+	if _, err := os.Stat(filepath.Join(mods, "gt3_disc_cars", "cars", "impreza_wrx_00_ext_gt3.ini")); err != nil {
+		t.Fatal("an unselected installed car was removed")
 	}
 	opts.Cars = []string{"../escape"}
 	if _, err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "invalid car label") {
@@ -253,5 +253,100 @@ func TestDiscCarsDocuments(t *testing.T) {
 	opts.Command = "uninstall"
 	if _, err := Run(context.Background(), opts); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Exercise both directions and Android's provider semantics, including partial/empty results.
+func TestDiscCarsAdditive(t *testing.T) {
+	for _, documents := range []bool{false, true} {
+		for _, game := range []string{"gt3r", "gt4r"} {
+			t.Run(fmt.Sprintf("%s/documents=%v", game, documents), func(t *testing.T) {
+				root := t.TempDir()
+				os.Mkdir(filepath.Join(root, "mods"), 0700)
+				disc := filepath.Join(root, "disc.iso")
+				os.WriteFile(disc, []byte("fixture"), 0600)
+				local, err := openLocalFS(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer local.Close()
+				var fsys FileSystem = local
+				if documents {
+					fsys = documentsFS{local}
+				}
+				generation := "first"
+				var selected []string
+				run := func(ctx context.Context, args []string, out io.Writer) error {
+					selected = append([]string(nil), args[4:]...)
+					output := args[3]
+					if err := os.MkdirAll(filepath.Join(output, "cars"), 0700); err != nil {
+						return err
+					}
+					os.WriteFile(filepath.Join(output, "mod.ini"), []byte("[mod]\n"), 0600)
+					for _, label := range selected {
+						if label == "broken" {
+							continue
+						}
+						for _, name := range []string{"cars/" + label + ".ini", "files/" + label + "/model.bin", "images/" + label + ".png"} {
+							path := filepath.Join(output, name)
+							if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+								return err
+							}
+							if err := os.WriteFile(path, []byte(generation), 0600); err != nil {
+								return err
+							}
+						}
+					}
+					return nil
+				}
+				source := "gt4"
+				if game == "gt4r" {
+					source = "gt3"
+				}
+				opts := Options{Command: "install", ModsDir: "mods", FS: fsys, TempDir: t.TempDir(), Key: game + "-" + source + "-disc-cars-scus97328", Version: "1", CarPort: CarPortProgram, RunCarPort: run, DiscImage: disc, OtherDisc: disc, DiscCars: true, Cars: []string{"old"}}
+				check := func(label, want string) {
+					t.Helper()
+					for _, name := range []string{"cars/" + label + ".ini", "files/" + label + "/model.bin", "images/" + label + ".png"} {
+						data, err := os.ReadFile(filepath.Join(root, "mods", DiscCarsFolder(opts.Key), name))
+						if err != nil || string(data) != want {
+							t.Fatalf("%s: %q, %v; want %s", name, data, err, want)
+						}
+					}
+				}
+				if _, err := Run(context.Background(), opts); err != nil {
+					t.Fatal(err)
+				}
+				generation = "second"
+				opts.Cars = []string{"new", "broken"}
+				if _, err := Run(context.Background(), opts); err != nil {
+					t.Fatal(err)
+				}
+				if strings.Join(selected, ",") != "new,broken" {
+					t.Fatalf("reconverted unselected cars: %v", selected)
+				}
+				check("old", "first")
+				check("new", "second")
+				generation = "repair"
+				opts.Cars = []string{"old"}
+				if _, err := Run(context.Background(), opts); err != nil {
+					t.Fatal(err)
+				}
+				check("old", "repair")
+				check("new", "second")
+				opts.Cars = []string{"broken"}
+				if _, err := Run(context.Background(), opts); err == nil {
+					t.Fatal("empty conversion accepted")
+				}
+				check("old", "repair")
+				check("new", "second")
+				opts.Command = "uninstall"
+				if _, err := Run(context.Background(), opts); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(filepath.Join(root, "mods", DiscCarsFolder(opts.Key))); !os.IsNotExist(err) {
+					t.Fatalf("uninstall: %v", err)
+				}
+			})
+		}
 	}
 }

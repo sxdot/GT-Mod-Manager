@@ -79,3 +79,5 @@ The `v0.3.0` GitHub release provides a Linux x86-64 AppImage, a Windows x64 stan
 Both packages bundle `gtcarport`, which installs GT4 Revisited car packs into GT3 Revisited with the player's own Gran Turismo 3 disc image, and converts the cars of the player's own discs between the games: Gran Turismo 3's for GT4 Revisited and Gran Turismo 4's for GT3 Revisited (**DISC CARS** in the sidebar; see `docs/revisited-compatibility.md`). **DISC COURSES** installs the courses of the player's Gran Turismo 4 disc in GT3 Revisited the same way.
 
 PCSX2 conversion uses a separately installed matching Revisited converter (`gt3tool` or `gt4tool`) and the player's own disc image. Neither converters nor game assets are bundled.
+
+Disc car imports are additive. Already installed cars are green and unticked; select one to reinstall it. Only selected cars are converted, and other installed cars are preserved. Remove the complete set through Installed mods. Empty conversion results leave the installed set intact.

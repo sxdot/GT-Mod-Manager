@@ -88,10 +88,11 @@ over to the next pack:
 the player's Gran Turismo 3 disc, **GT4 cars for GT3R** from their Gran Turismo 4 disc. The app finds both disc images
 the way the other conversions do (the one chosen before, else the game's own `config.ini` `[game] disc`, else it asks),
 lists the other disc's cars with `gtcarport list gt3|gt4 <disc>` and shows them with a search box and Select all /
-Select none. Cars installed before start ticked. **Install** runs the installer helper with `-disc-cars`, which calls
+Select none. Already installed cars are green and unticked; select one to reinstall it. **Install** runs the installer helper with `-disc-cars`, which calls
 `gtcarport gt3-to-gt4` or `gt4-to-gt3` into one folder, `gt3_disc_cars` (GT4 Revisited) or `gt4_disc_cars`
-(GT3 Revisited), managed under the key `gt4r-gt3-disc-cars` or `gt3r-gt4-disc-cars`. Choosing again replaces that
-folder with the new choice; ticking nothing and choosing **Remove all** uninstalls it. `car-conversion-log.txt` in the
+(GT3 Revisited), managed under the key `gt4r-gt3-disc-cars` or `gt3r-gt4-disc-cars`. Importing again adds the selection to that
+folder, preserving other cars and their assets. Only selected cars are converted. Empty conversions leave the installed
+set intact. Use **Installed mods** to uninstall a complete set. `car-conversion-log.txt` in the
 folder lists each car and its donor. The converted cars hold the player's disc data and are only for their own use.
 
 Converting all 234 GT3 cars takes about a minute; all 722 GT4 cars take about two and a half minutes and 1.9 GB.

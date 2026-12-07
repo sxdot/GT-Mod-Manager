@@ -1385,9 +1385,10 @@ private:
                     set == base ? QStringLiteral("an earlier set") : QStringLiteral("disc ") + set.mid(base.size() + 1).toUpper());
         }
 
-        // This disc's cars installed before start chosen.
+        // Recognize installed cars for highlighting and optional reinstallation.
         const QSet<QString> stems = carStems(own);
         const bool installed = !stems.isEmpty();
+        const bool additive = !courses;
         auto wasInstalled = [&](const QString &label) {
             if (courses)
                 return stems.contains(QStringLiteral("gt4_") + label);
@@ -1413,6 +1414,8 @@ private:
                            "colors, wheels, power, gearing and tires; the most similar Gran Turismo 4 car lends its lamps and driver.") :
             QStringLiteral("Choose the cars of your Gran Turismo 4 disc to drive in GT3 Revisited. Each keeps its own body, "
                            "figures and pictures; a similar Gran Turismo 3 car lends its suspension, brakes, tires and engine sound."), &dialog);
+        if (additive)
+            intro->setText(intro->text() + QStringLiteral("\n\nInstalled cars are green and unticked. Select them only to reinstall. Other installed cars stay."));
         intro->setWordWrap(true);
         intro->setTextFormat(Qt::PlainText);
         layout->addWidget(intro);
@@ -1451,7 +1454,12 @@ private:
             row->setToolTip(car[0]);
             if (!phone)
                 row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
-            row->setCheckState(wasInstalled(car[0]) ? Qt::Checked : Qt::Unchecked);
+            row->setCheckState(!additive && wasInstalled(car[0]) ? Qt::Checked : Qt::Unchecked);
+            if (additive && wasInstalled(car[0])) {
+                row->setText(text + QStringLiteral(" — installed (select to reinstall)"));
+                row->setForeground(QColor(QStringLiteral("#69d5b3")));
+                row->setToolTip(car[0] + QStringLiteral("\nAlready installed. Select to reinstall; leave unticked to keep it."));
+            }
             if (elsewhere.contains(car[0]) && !wasInstalled(car[0])) {
                 row->setText(text + QStringLiteral(" — installed from %1").arg(elsewhere.value(car[0])));
                 row->setFlags(row->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable));
@@ -1484,11 +1492,11 @@ private:
                     labels.append(list->item(i)->data(Qt::UserRole).toString());
             return labels;
         };
-        auto recount = [list, count, buttons, chosen, installed] {
+        auto recount = [list, count, buttons, chosen, installed, additive] {
             const qsizetype n = chosen().size();
             count->setText(QStringLiteral("%1 of %2 chosen").arg(n).arg(list->count()));
-            buttons->button(QDialogButtonBox::Ok)->setText(n == 0 && installed ? QStringLiteral("Remove all") : QStringLiteral("Install"));
-            buttons->button(QDialogButtonBox::Ok)->setEnabled(n > 0 || installed);
+            buttons->button(QDialogButtonBox::Ok)->setText(n == 0 && installed && !additive ? QStringLiteral("Remove all") : QStringLiteral("Install"));
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(n > 0 || (installed && !additive));
         };
         // Select all / none act on the cars the search shows.
         auto mark = [list, recount](Qt::CheckState state) {
@@ -1523,6 +1531,8 @@ private:
         entry.version = QStringLiteral("1");
         const GameProfile &profile = gameProfile(game);
         if (labels.isEmpty()) {
+            if (additive)
+                return;
             if (confirmModChange(QStringLiteral("Remove disc %1").arg(what),
                 QStringLiteral("Remove all the converted %1 from %2? Close the game before changing mods.").arg(entry.name, profile.label)))
                 runInstallOperation(InstallRequest{folder, QStringLiteral("uninstall"), entry, {}});
@@ -1532,13 +1542,13 @@ private:
             labels = {QStringLiteral("all")};
         const qsizetype n = labels == QStringList{QStringLiteral("all")} ? list->count() : labels.size();
         if (!confirmModChange(QStringLiteral("Install disc %1").arg(what),
-            QStringLiteral("Convert %1 %2 and install %3 in %4?\n\nThey replace the %10 installed before from this disc; %10 from your other discs stay. Converting can "
+            QStringLiteral("Convert %1 %2 and install %3 in %4?\n\n%11 Converting can "
                            "take a few minutes for many %10.\n\nMods folder: %5\n%6: %7\n%8: %9\n\nClose the game before changing mods.")
                 .arg(n).arg(n == 1 ? what.chopped(1) : what, n == 1 ? QStringLiteral("it") : QStringLiteral("them"),
                      profile.label, phone ? profile.label + QStringLiteral(" › mods") : QDir::toNativeSeparators(folder),
                      toGt4 ? QStringLiteral("Gran Turismo 3 disc") : QStringLiteral("Gran Turismo 4 disc"), discName(otherDisc),
                      toGt4 ? QStringLiteral("Gran Turismo 4 disc") : QStringLiteral("Gran Turismo 3 disc"))
-                .arg(discName(ownDisc), what)))
+                .arg(discName(ownDisc), what, additive ? QStringLiteral("Only selected cars are converted. Existing cars stay; selected installed cars are reinstalled.") : QStringLiteral("They replace the courses installed before from this disc; courses from your other discs stay."))))
             return;
         InstallRequest request{folder, QStringLiteral("install"), entry, {}};
         request.carPort = converter;

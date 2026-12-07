@@ -294,6 +294,27 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 			if err != nil {
 				return nil, err
 			}
+			// Disc car imports add to the existing set. Only the selected cars were converted;
+			// carry the remaining files into the transaction before replacing the folder.
+			_, slug, _ := strings.Cut(opts.Key, "-")
+			if installed && discCarsSlug.MatchString(slug) {
+				for i := range next.Folders {
+					dir := &next.Folders[i]
+					if managed[strings.ToLower(dir.ID)] {
+						destination := filepath.Join(incoming, dir.ID)
+						if err := preserveDiscFiles(ctx, m.fs, filepath.Join(m.mods, dir.ID), destination); err != nil {
+							return nil, err
+						}
+						dir.Hash, err = fingerprint(m.fs, destination)
+						if err != nil {
+							return nil, err
+						}
+						if err := syncTree(m.fs, destination); err != nil {
+							return nil, err
+						}
+					}
+				}
+			}
 			break
 		}
 		next.Folders, err = stageArchive(ctx, opts, m.fs, workRel)

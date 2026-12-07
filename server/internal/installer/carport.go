@@ -232,6 +232,16 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 		}
 		return nil, fmt.Errorf("%s converted none of the %ss. %s", CarPortProgram, what, summary)
 	}
+	entries, listErr := os.ReadDir(filepath.Join(output, what+"s"))
+	converted := false
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".ini") {
+			converted = true
+		}
+	}
+	if listErr != nil || !converted {
+		return nil, fmt.Errorf("%s converted none of the %ss. %s", CarPortProgram, what, summary)
+	}
 	// (Some cars not converted still installs the rest: the report names them.)
 	if summary != "" {
 		if err := os.WriteFile(filepath.Join(output, "car-conversion-log.txt"), []byte(summary+"\n"), 0644); err != nil {
@@ -300,4 +310,78 @@ func portCars(ctx context.Context, opts Options, work string, folders []folder) 
 		}
 	}
 	return nil
+}
+
+// preserveDiscFiles keeps files the new conversion did not produce. Both trees are
+// inside the locked, verified installer transaction; live files are never modified.
+func preserveDiscFiles(ctx context.Context, fsys FileSystem, source, destination string) error {
+	entries, err := fsys.ReadDir(source)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		from, to := filepath.Join(source, entry.Name()), filepath.Join(destination, entry.Name())
+		info, err := fsys.Lstat(from)
+		if err != nil {
+			return err
+		}
+		existing, statErr := fsys.Lstat(to)
+		if statErr != nil && !os.IsNotExist(statErr) {
+			return statErr
+		}
+		if info.IsDir() {
+			if statErr != nil {
+				if err := fsys.Mkdir(to); err != nil {
+					return err
+				}
+			} else if !existing.IsDir() {
+				return fmt.Errorf("incompatible disc car path: %s", to)
+			}
+			if err := preserveDiscFiles(ctx, fsys, from, to); err != nil {
+				return err
+			}
+		} else {
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("unsupported disc car file: %s", from)
+			}
+			if statErr == nil {
+				continue
+			}
+			if err := preserveDiscFile(fsys, from, to); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func preserveDiscFile(fsys FileSystem, from, to string) error {
+	// A local transaction is on the same filesystem. Link unchanged files instead
+	// of rewriting potentially large car models; rollback still owns its own names.
+	if source, target := fsys.Local(from), fsys.Local(to); source != "" && target != "" {
+		if err := os.Link(source, target); err == nil {
+			return nil
+		}
+	}
+	in, err := fsys.OpenFile(from, os.O_RDONLY)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := fsys.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	if copyErr == nil {
+		copyErr = out.Sync()
+	}
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
