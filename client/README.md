@@ -10,7 +10,7 @@ Build from the repository source with CMake, a C++17 compiler, Qt 6.4 or later w
     cmake --build build/client --parallel 2
     ctest --test-dir build/client --output-on-failure
 
-Run gtmodmanager from the build output. The default repository is https://www.gtmods.site. Use --repository for an isolated server. Full release history, screenshots, and verified downloads require the current repository API. Older servers provide the catalog description and latest version.
+Run gtmodmanager from the build output. The default repository is https://gtmods.site. Use --repository for an isolated server. Full release history, screenshots, and verified downloads require the current repository API. Older servers provide the catalog description and latest version.
 
 Keep gtmodinstall (gtmodinstall.exe on Windows) next to the app when moving a development build.
 
@@ -81,3 +81,29 @@ Both packages bundle `gtcarport`, which installs GT4 Revisited car packs into GT
 PCSX2 conversion uses a separately installed matching Revisited converter (`gt3tool` or `gt4tool`) and the player's own disc image. Neither converters nor game assets are bundled.
 
 Disc car imports are additive. Already installed cars are green and unticked; select one to reinstall it. Only selected cars are converted, and other installed cars are preserved. Remove the complete set through Installed mods. Empty conversion results leave the installed set intact.
+
+## Settings and uploads (1.0.2)
+
+The gear at the top right opens Settings: website login/logout, installed managed-mod
+counts for each game, app version, the website, developer credit, and BuyMeACoffee,
+Cash App and Venmo support links. Accounts use the existing website username/email
+and password. Passwords are never stored, and the session ends when the app closes.
+
+Upload opens Settings if login is needed, then offers the website's complete new-mod
+form: name, URL slug, game, active category, description, version, changelog, package
+format, optional license and screenshot, and ZIP. Categories and upload limits come
+from the site. The app streams the archive, shows progress, supports cancellation,
+and reports pending administrator approval. Website upload permissions still apply.
+Listings, screenshots and mod downloads use https://gtmods.site by default; the
+explicit --repository override remains available for isolated testing.
+
+The converter now gives each glTF primitive only the vertices it uses, addressing
+excessive loaded-model memory in converted cars. Existing cars must be explicitly
+selected for reinstallation to regenerate their models. This addresses the confirmed
+memory defect; the original reported crash has not been reproduced.
+
+New local mock-server coverage is registered as account_smoke. It exercises streamed
+body seeks, login, session cookies, upload metadata/archive bytes and logout without
+contacting the website. The Linux account and desktop smoke tests pass, including
+rendered dark settings and upload panels. Package builds run in the established
+platform cache folders with at most four workers.

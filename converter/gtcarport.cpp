@@ -647,6 +647,34 @@ Bytes with_gt4_lamps(ByteSpan gt3, ByteSpan gt4, const std::function<float(float
 
 } // namespace
 
+// One mesh per part, its vertices in the order the part first draws them; everything else is as export_glb writes it.
+Bytes compact_glb(const gt3r::scene::Model& m) {
+    gt3r::scene::Model out;
+    out.name = m.name;
+    out.textures = m.textures;
+    for (const gt3r::scene::Mesh& mesh : m.meshes)
+        for (const gt3r::scene::Primitive& p : mesh.primitives) {
+            if (p.index_count == 0 || p.first_index + u64(p.index_count) > mesh.indices.size()) continue;
+            gt3r::scene::Mesh part;
+            part.name = mesh.name;
+            part.lod = mesh.lod;
+            part.node = mesh.node;
+            part.transform = mesh.transform;
+            std::map<u32, u32> placed; // the mesh's vertex -> the part's
+            for (u32 i = 0; i < p.index_count; ++i) {
+                const u32 v = mesh.indices[p.first_index + i];
+                const auto [it, fresh] = placed.emplace(v, u32(part.vertices.size()));
+                if (fresh) part.vertices.push_back(mesh.vertices.at(v));
+                part.indices.push_back(it->second);
+            }
+            part.primitives.push_back(p);
+            part.primitives.back().first_index = 0;
+            out.meshes.push_back(std::move(part));
+        }
+    out.compute_bounds();
+    return gt3r::export_glb(out);
+}
+
 // A binary glTF file with its JSON changed by `edit` (false: no change made). Empty when the file is not as expected or
 // nothing changed.
 Bytes with_glb_json(const Bytes& glb, const std::function<bool(std::string&)>& edit) {
@@ -682,7 +710,7 @@ Bytes with_lit_tails(const Bytes& glb) {
 // a rim that draws reflection passes (`shiny`) has its opaque surfaces "chrome_", which the loader gives a shine and
 // reflections of their own.
 Bytes rim_glb(const gt3r::scene::Model& rim, bool shiny) {
-    const Bytes glb = gt3r::export_glb(rim);
+    const Bytes glb = compact_glb(rim);
     Bytes named = with_glb_json(glb, [&](std::string& json) {
         bool changed = false;
         for (size_t at = json.find("\"name\":\"glass_"); at != std::string::npos; at = json.find("\"name\":\"glass_", at))
@@ -1124,13 +1152,13 @@ bool port_car(Port& p, const std::string& file) {
                 };
                 unique_keys(m);
                 const float half_wb = ch->wheelbase_mm * 0.0005f;
-                const Bytes glb = gt3r::export_glb(m);
+                const Bytes glb = compact_glb(m);
                 model_file = "models/" + label + ".glb";
                 if (!gt3r::write_host_file(p.out + "/" + model_file, glb)) return fail("could not write " + model_file);
                 // Evening and night: the lamps lit, the tail lamps too (GT3 Revisited draws a body of a mod's own the same
                 // braking or not, so the brake lamps' lenses glow all the time then, as tail lamps).
                 unique_keys(lit_body);
-                if (const Bytes lit = with_lit_tails(gt3r::export_glb(lit_body)); !lit.empty()) {
+                if (const Bytes lit = with_lit_tails(compact_glb(lit_body)); !lit.empty()) {
                     night_file = "models/" + label + "_night.glb";
                     if (!gt3r::write_host_file(p.out + "/" + night_file, lit)) night_file.clear();
                 }

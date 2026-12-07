@@ -1,5 +1,39 @@
 # Development status
 
+## December 7, 2026: Settings, website login and uploads (1.0.2)
+
+Added a top-right Settings gear and Upload action. Settings includes website account
+login/logout, per-game managed-mod counts, app version, https://gtmods.site, credit
+to Dylan Harkleroad aka sxdot, and the README's BuyMeACoffee, Cash App and Venmo links.
+Sessions use an in-memory cookie jar; passwords are not saved. Upload routes through
+Settings when login is needed, rechecks account permissions, loads active categories
+and size limits, and offers all fields of the website's new-mod form. ZIP data is
+streamed through a seekable device with bounded metadata/screenshot memory. Progress,
+cancellation, server errors and administrator-approval status stay in the app.
+The app's listing, screenshot and download origin is now https://gtmods.site.
+
+Validation: Linux desktop and account/upload smoke tests pass, including login,
+cookie authentication, streamed upload framing, logout and rendered dark panels.
+The requested public API domain responds directly with HTTP 200. VPS full Go tests,
+vet and server build pass. The owner authorized cached packages for all three
+platforms, capped at four workers; package validation is underway.
+
+## December 7, 2026: Converted-car model memory fix (1.0.2)
+
+Preserved and reviewed the prior local trial fix: compact_glb gives each primitive
+only its referenced vertices, remaps its indices, and retains material, texture,
+transform and LOD data. Applied to bodies, night models and wheels in both conversion
+directions. Existing converted cars need explicit reinstallation to regenerate models.
+This fixes confirmed vertex duplication; the user's original crash is not reproduced.
+
+Both converter source files passed syntax checks and the Linux converter rebuilt.
+A real GT4 disc import of the Peugeot 106 followed by an Acura NSX retained both
+cars and preserved the first model without rewriting it (same bytes and inode).
+All six fresh body/night/wheel GLBs passed per-primitive compact-vertex validation.
+The comparison tool also confirmed unchanged indexed geometry/attributes in a prior
+trial model (770,704 loaded vertices reduced to 2,751). New race-crash reproduction
+is not claimed; the original reported crash remains unproven.
+
 ## December 7, 2026: Additive disc car imports (1.0.2)
 
 Repeated disc car imports now preserve the existing set and convert only selected cars.

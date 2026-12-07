@@ -17,7 +17,7 @@ int main(int argc, char **argv)
     parser.addVersionOption();
     const QCommandLineOption repository(
         QStringLiteral("repository"), QStringLiteral("Repository origin"), QStringLiteral("url"),
-        QStringLiteral("https://www.gtmods.site"));
+        QStringLiteral("https://gtmods.site"));
     parser.addOption(repository);
     parser.process(app);
     const QUrl origin(parser.value(repository));

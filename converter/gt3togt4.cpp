@@ -599,10 +599,10 @@ bool port_car(Port& p, const data::Car& c) {
                             prim.texture = reddened(prim.texture);
                             any = true;
                         }
-                if (any && gt3r::write_host_file(p.out + "/models/" + label + "_night.glb", gt3r::export_glb(lit_tails)))
+                if (any && gt3r::write_host_file(p.out + "/models/" + label + "_night.glb", compact_glb(lit_tails)))
                     night_file = "models/" + label + "_night.glb";
             }
-            if (!gt3r::write_host_file(p.out + "/" + model_file, gt3r::export_glb(body)))
+            if (!gt3r::write_host_file(p.out + "/" + model_file, compact_glb(body)))
                 return fail("could not write " + model_file);
             rim = port_rim(p, model, label, maker_name(maker, c.label));
 

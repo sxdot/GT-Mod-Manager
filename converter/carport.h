@@ -39,6 +39,9 @@ void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake)
 // soft ground shadow (render.cpp). `azimuth_deg`: how far round from straight ahead the camera stands.
 Picture render_car(const gt3r::scene::Model& car, u32 w, u32 h, float azimuth_deg = 35);
 
+// The engine's export_glb with each part (primitive) holding only the vertices it draws. export_glb shares one vertex list
+// between a mesh's parts, and the games load that whole list again for each part: a body of 80 parts took 80 times the memory.
+Bytes compact_glb(const gt3r::scene::Model& m);
 // A binary glTF file with its JSON changed by `edit` (which says whether it changed it); empty when not.
 Bytes with_glb_json(const Bytes& glb, const std::function<bool(std::string&)>& edit);
 // A body for dusk and night whose brake lenses (brake_*) also glow as tail lamps; empty when it has none.

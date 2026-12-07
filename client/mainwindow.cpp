@@ -1,4 +1,6 @@
 #include "mainwindow.h"
+#include "accountpanel.h"
+#include <QPointer>
 #include "gameprofiles.h"
 #include "installerclient.h"
 #include "theme.h"
@@ -202,6 +204,21 @@ public:
         connect(discoverTab_, &QPushButton::clicked, this, [this] { changeView(false); });
         connect(installedTab_, &QPushButton::clicked, this, [this] { changeView(true); });
         header->addWidget(refresh);
+        account_ = new AccountPanel(origin_, this);
+        auto stats = [this](QLabel *gt3, QLabel *gt4) { loadSettingsStats(gt3, gt4); };
+        auto *upload = new QPushButton(QStringLiteral("Upload"), topbar);
+        upload->setObjectName(QStringLiteral("uploadButton"));
+        upload->setAccessibleName(QStringLiteral("Upload a mod"));
+        connect(upload, &QPushButton::clicked, this, [this, stats] { account_->showUpload(this, stats); });
+        // On phones, keep the brand row compact and put Upload beside the page tabs.
+        tabs->addWidget(upload);
+        auto *settings = new QPushButton(QStringLiteral("⚙"), topbar);
+        settings->setObjectName(QStringLiteral("settingsButton"));
+        settings->setAccessibleName(QStringLiteral("Settings"));
+        settings->setToolTip(QStringLiteral("Settings, website account and support"));
+        settings->setFixedWidth(42);
+        header->addWidget(settings);
+        connect(settings, &QPushButton::clicked, this, [this, stats] { account_->showSettings(this, stats); });
         layout->addWidget(topbar);
         if (phone) {
             header->setContentsMargins(14, 8, 14, 8);
@@ -319,6 +336,26 @@ protected:
     }
 
 private:
+    void loadSettingsStats(QLabel *gt3, QLabel *gt4)
+    {
+        for (const auto &row : {qMakePair(QStringLiteral("gt3r"), QPointer<QLabel>(gt3)),
+                                qMakePair(QStringLiteral("gt4r"), QPointer<QLabel>(gt4))}) {
+            const auto label = row.second;
+            const auto game = row.first;
+            const QString folder = gameFolder(game, false);
+            if (folder.isEmpty()) { label->setText(QStringLiteral("0 (game folder not set)")); continue; }
+            if (!installer_.available() || installerBusy_) { label->setText(QStringLiteral("Unavailable while installer is busy")); continue; }
+            installer_.run(folder, {}, [label, game](int code, const QJsonObject &result, const QString &) {
+                if (!label) return;
+                if (code != 0) { label->setText(QStringLiteral("Could not read installed mods")); return; }
+                int count = 0;
+                for (const auto &value : result.value(QStringLiteral("installed")).toArray())
+                    if (value.toObject().value(QStringLiteral("key")).toString().startsWith(game + u'-')) ++count;
+                label->setText(QString::number(count));
+            });
+        }
+    }
+
     QWidget *buildSidebar(QWidget *parent)
     {
         auto *sidebar = new QWidget(parent);
@@ -1872,6 +1909,7 @@ private:
     }
 #endif
 
+    AccountPanel *account_ = nullptr;
     QUrl origin_;
     QNetworkAccessManager network_;
     InstallerClient installer_;
