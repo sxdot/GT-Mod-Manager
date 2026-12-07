@@ -763,3 +763,39 @@ dialog .checkbox-label input {
     width: auto;
     margin: 0;
 }
+
+.hero-home {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 270px);
+    align-items: center;
+    gap: 32px;
+}
+
+.hero-copy { min-width: 0; }
+.hero-copy p { margin-bottom: 0; }
+.hero-donors {
+    border-left: 1px solid var(--border);
+    padding-left: 28px;
+}
+.hero-donors h2 {
+    font-size: 15px;
+    margin: 0 0 14px;
+    color: #8cb7ff;
+}
+.hero-donors ul { list-style: none; padding: 0; margin: 0; }
+.hero-donors li {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 9px 0;
+}
+.hero-donors li + li { border-top: 1px solid var(--border); }
+.hero-donors strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) {
+    .hero-home { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .hero-donors {
+        border-left: 0;
+        border-top: 1px solid var(--border);
+        padding: 20px 0 0;
+    }
+}

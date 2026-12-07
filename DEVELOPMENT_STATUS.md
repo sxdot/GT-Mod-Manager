@@ -1,5 +1,16 @@
 # Development status
 
+## December 7, 2026: Homepage donors
+
+Added a donor list on the right of the homepage introduction: Alexun (€25),
+Alex (R$20, Brazilian reais), and Someone (US$10), in that order. The list
+stacks below the introduction on smaller screens. Amounts are displayed in
+their original currencies. No database or user data changes.
+
+Validation: server tests, vet, build, and live desktop/mobile layout checks.
+Deployment preserves the existing live mod-count updates and excludes unrelated
+Discord reminder edits. The prior server executable is backed up for rollback.
+
 ## December 7, 2026: 1.0.2 published and desktop update discovery verified
 
 Published https://github.com/sxdot/GT-Mod-Manager/releases/tag/v1.0.2 as the latest
