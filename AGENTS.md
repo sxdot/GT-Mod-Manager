@@ -1,14 +1,16 @@
 # GT Mod Manager
 
-Develop through SSH on oracle-vps. The source checkout is /opt/gt-mod-manager on main. Review git status and DEVELOPMENT_STATUS.md at the start of each session. Preserve pre-existing edits and tests. Keep production SQLite, credentials, runtime configuration, and user files outside Git.
+Develop in the laptop checkout, ~/Projects/GT-Mod-Manager/source on main, whose origin is https://github.com/sxdot/GT-Mod-Manager. Push every commit to GitHub as it is made. The VPS (ssh oracle-vps, passwordless sudo) holds no Git checkout: it runs only the deployed server binary. Review git status and DEVELOPMENT_STATUS.md at the start of each session. Preserve pre-existing edits and tests. Keep production SQLite, credentials, runtime configuration, and user files outside Git.
 
-Use the Go server, SQLite, and embedded web frontend. The VPS has about 1 GiB of RAM. Run the server checks sequentially from the remote source checkout. Build and exercise Qt previews on the laptop rather than compiling Qt on the VPS.
+Use the Go server, SQLite, and embedded web frontend; templates and static files are compiled into the binary, so the binary is the whole deployment. Run server checks and builds on the laptop in the podman container, at most 4 jobs, through ../build/cache/dev-build.sh:
 
-    gofmt -w server/
-    GOMAXPROCS=2 go test -p 1 -count=1 ./server/...
-    GOMAXPROCS=2 go vet ./server/...
-    GOMAXPROCS=2 go build -p 1 -trimpath -o bin/gtmodrepo ./server/cmd/gtmodrepo
+    gofmt -l server/
+    go test -p 1 -count=1 ./server/...
+    go vet ./server/...
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/gtmodrepo ./server/cmd/gtmodrepo
 
-Use temporary SQLite and storage for upload tests. Keep archives streamed to disk. Preserve pending moderation for new uploads and validate archives before storage. Maintain DEVELOPMENT_STATUS.md and commit and push tested work. The owner uses local build and test workflows, with GitHub Actions disabled for the repository.
+Build releases from a clean tree containing only the work being deployed. To deploy, copy the binary to the VPS, back up /usr/local/bin/gtmodrepo and /etc/gt-mod-repo/config.env under /var/backups, install the new binary as root with mode 0755, restart gt-mod-repo.service, and check health and the journal.
+
+Use temporary SQLite and storage for upload tests. Keep archives streamed to disk. Preserve pending moderation for new uploads, except for usernames listed in AUTO_APPROVE_USERS, and validate archives before storage. Maintain DEVELOPMENT_STATUS.md and commit and push tested work. The owner uses local build and test workflows, with GitHub Actions disabled for the repository.
 
 Obtain approval for destructive operations and consequential production changes. Back up SQLite before schema migrations. The service is gt-mod-repo.service with its environment in /etc/gt-mod-repo/config.env. Its health endpoint is /api/v1/health. Limit production work to this project.

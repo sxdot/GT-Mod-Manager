@@ -1,5 +1,24 @@
 # Development status
 
+## December 8, 2026: Trusted uploaders and laptop-only development
+
+`AUTO_APPROVE_USERS` in /etc/gt-mod-repo/config.env takes a comma-separated,
+case-insensitive list of usernames whose new mods and versions are published
+without moderation. It is set to FRR35H (user 10). The website upload form says
+the mod is published; the desktop app still shows its fixed approval message.
+
+Validation: upload integration test for trusted and ordinary users, full server
+tests, vet and build in the podman container. Deployed 88b344c plus the live
+mod-count edits, excluding Discord reminder edits; executable SHA-256
+a1c75e7347ccad6ee5ea28ee9094a2aaf09435e8c1f60b2e36fdbecc2fba20ed. The startup log
+reports one auto-approved user; public health and the served upload script verified.
+Rollback executable and config: /var/backups/gt-mod-repo.autoapprove-20261208T074933Z.
+
+Development moved to the laptop checkout, pushed straight to GitHub. The VPS
+checkout /opt/gt-mod-manager was deleted after confirming GitHub held all its
+commits and the laptop its uncommitted edits; archive:
+/var/backups/gt-mod-manager-repo-20261208T074957Z.tar.gz.
+
 ## December 7, 2026: Homepage donors
 
 Added a donor list on the right of the homepage introduction: Alexun (€25),
