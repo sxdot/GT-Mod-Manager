@@ -83,8 +83,12 @@ func registerUploads(
 	}
 
 	uploads := &api.UploadAPI{
-		Auth:    authAPI,
-		Storage: manager,
+		Auth:        authAPI,
+		Storage:     manager,
+		AutoApprove: api.ParseUsernameList(env("AUTO_APPROVE_USERS", "")),
+	}
+	if len(uploads.AutoApprove) > 0 {
+		log.Printf("Uploads skip moderation for %d user(s)", len(uploads.AutoApprove))
 	}
 
 	uploads.RegisterRoutes(mux)

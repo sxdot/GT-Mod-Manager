@@ -424,7 +424,9 @@ uploadForm.addEventListener("submit", event => {
         if (request.status === 201) {
             uploadForm.reset();
             showArchive(null);
-            uploadStatus.textContent = "Submitted for administrator approval.";
+            uploadStatus.textContent = request.response?.status === "approved" ?
+                "Published. Your mod is now on the website." :
+                "Submitted for administrator approval.";
         } else {
             uploadStatus.textContent = "";
             uploadError.textContent = request.response?.error || "The server could not accept the upload.";

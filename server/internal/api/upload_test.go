@@ -627,4 +627,59 @@ func TestUploadIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("AutoApprovedUser", func(t *testing.T) {
+		trustedID, err := database.CreateUser(ctx, db, "Trusted", "trusted@example.com", "unused-test-password-hash", "contributor")
+		if err != nil {
+			t.Fatal(err)
+		}
+		trustedToken, trustedHash, err := auth.GenerateSessionToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := database.CreateSession(ctx, db, trustedID, trustedHash, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		api.AutoApprove = ParseUsernameList(" trusted ,")
+		defer func() { api.AutoApprove = nil }()
+
+		statuses := func(versionID int64) (string, string) {
+			t.Helper()
+			var modStatus, versionStatus string
+			if err := db.QueryRow(`SELECT m.status, v.status FROM mod_versions v JOIN mods m ON m.id = v.mod_id WHERE v.id = ?`,
+				versionID).Scan(&modStatus, &versionStatus); err != nil {
+				t.Fatal(err)
+			}
+			return modStatus, versionStatus
+		}
+		var result struct {
+			Status    string `json:"status"`
+			ModID     int64  `json:"mod_id"`
+			VersionID int64  `json:"version_id"`
+		}
+
+		status, body := submit("trusted-pack", "gt3r", validZIP, trustedToken, origin, uploadContentType)
+		if status != 201 || json.Unmarshal([]byte(body), &result) != nil || result.Status != "approved" {
+			t.Fatalf("trusted upload got %d: %s", status, body)
+		}
+		if m, v := statuses(result.VersionID); m != "approved" || v != "approved" {
+			t.Fatalf("trusted upload stored as mod=%s version=%s", m, v)
+		}
+
+		status, body = send(fmt.Sprintf("/api/v1/mods/%d/versions", result.ModID),
+			[]byte(`{"version":"2.0.0"}`), validZIP, trustedToken, origin, uploadContentType)
+		if status != 201 || json.Unmarshal([]byte(body), &result) != nil || result.Status != "approved" {
+			t.Fatalf("trusted version upload got %d: %s", status, body)
+		}
+		if m, v := statuses(result.VersionID); m != "approved" || v != "approved" {
+			t.Fatalf("trusted version stored as mod=%s version=%s", m, v)
+		}
+
+		status, body = submit("untrusted-pack", "gt3r", validZIP, token, origin, uploadContentType)
+		if status != 201 || json.Unmarshal([]byte(body), &result) != nil || result.Status != "pending" {
+			t.Fatalf("ordinary upload got %d: %s", status, body)
+		}
+		if m, v := statuses(result.VersionID); m != "pending" || v != "pending" {
+			t.Fatalf("ordinary upload stored as mod=%s version=%s", m, v)
+		}
+	})
 }

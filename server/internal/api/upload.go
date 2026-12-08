@@ -27,6 +27,21 @@ import (
 type UploadAPI struct {
 	Auth    *AuthAPI
 	Storage *storage.Manager
+	// AutoApprove holds lowercase usernames whose uploads are published
+	// without waiting for moderation.
+	AutoApprove map[string]bool
+}
+
+// ParseUsernameList turns a comma-separated list of usernames into a
+// case-insensitive set.
+func ParseUsernameList(list string) map[string]bool {
+	names := map[string]bool{}
+	for _, name := range strings.Split(list, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names[strings.ToLower(name)] = true
+		}
+	}
+	return names
 }
 
 var uploadSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
@@ -308,6 +323,11 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		a.Storage.DataDir, "mods", storageName,
 	)
 
+	status := "pending"
+	if a.AutoApprove[strings.ToLower(user.Username)] {
+		status = "approved"
+	}
+
 	tx, err := a.Auth.DB.BeginTx(r.Context(), nil)
 
 	if err != nil {
@@ -319,22 +339,26 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	if modID == 0 {
 		err = tx.QueryRowContext(r.Context(), `
 			INSERT INTO mods (user_id, name, slug, description, game, category, status)
-			VALUES (?, ?, ?, ?, ?, ?, 'pending')
+			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(game, slug) DO NOTHING
 			RETURNING id
-		`, user.ID, name, slug, description, game, category).Scan(&modID)
+		`, user.ID, name, slug, description, game, category, status).Scan(&modID)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 409, "A mod with this slug already exists")
 			return
 		}
 	} else {
 		// Check ownership again inside the transaction. An approved mod
-		// stays public while its new version awaits a decision.
+		// stays public while its new version awaits a decision. An
+		// auto-approved version publishes the mod right away.
 		err = tx.QueryRowContext(r.Context(), `
-			UPDATE mods SET status = CASE WHEN status = 'rejected' THEN 'pending' ELSE status END
+			UPDATE mods SET status = CASE
+				WHEN ? = 'approved' THEN 'approved'
+				WHEN status = 'rejected' THEN 'pending'
+				ELSE status END
 			WHERE id = ? AND user_id = ?
 			RETURNING name, slug, game
-		`, modID, user.ID).Scan(&name, &slug, &game)
+		`, status, modID, user.ID).Scan(&name, &slug, &game)
 		if errors.Is(err, sql.ErrNoRows) {
 			fail(w, 404, "Mod not found")
 			return
@@ -349,11 +373,11 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	var versionID int64
 	err = tx.QueryRowContext(r.Context(), `
 		INSERT INTO mod_versions (mod_id, version, filename, storage_path, size_bytes, sha256, changelog, status)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(mod_id, version) DO NOTHING
 		RETURNING id
 	`, modID, version, slug+"-"+version+".zip", filepath.Join("mods", storageName),
-		written, checksum, changelog).Scan(&versionID)
+		written, checksum, changelog, status).Scan(&versionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 409, "This version already exists")
 		return
@@ -434,12 +458,12 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	committed = true
 
 	log.Printf(
-		"Mod submitted: id=%d user=%d game=%s size=%d",
-		modID, user.ID, game, written,
+		"Mod submitted: id=%d version=%d user=%d game=%s size=%d status=%s",
+		modID, versionID, user.ID, game, written, status,
 	)
 
 	respond(w, 201, map[string]any{
-		"status":         "pending",
+		"status":         status,
 		"mod_id":         modID,
 		"version_id":     versionID,
 		"name":           name,
