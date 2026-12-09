@@ -24,6 +24,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QInputDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -77,6 +78,7 @@ struct CatalogEntry {
     QString description;
     QString changelog;
     QString license;
+    QString folder; // an installed mod's (first) folder in the mods folder
     bool screenshot = false;
     bool pcsx2 = false;
     bool includesDumps = false;
@@ -313,6 +315,7 @@ public:
         connect(uninstallGt3_, &QPushButton::clicked, this, [this] { uninstallCarsFromGt3(); });
         connect(rollback_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("rollback")); });
         connect(uninstall_, &QPushButton::clicked, this, [this] { changeInstalled(QStringLiteral("uninstall")); });
+        connect(rename_, &QPushButton::clicked, this, [this] { renameSet(); });
         connect(cancel_, &QPushButton::clicked, this, [this] {
             if (downloadReply_) {
                 downloadReply_->abort();
@@ -538,6 +541,10 @@ private:
         install_ = new QPushButton(QStringLiteral("Install version"), panel);
         rollback_ = new QPushButton(QStringLiteral("Roll back"), panel);
         uninstall_ = new QPushButton(QStringLiteral("Uninstall"), panel);
+        rename_ = new QPushButton(QStringLiteral("Rename folder"), panel);
+        rename_->setToolTip(QStringLiteral("Gives this set of disc cars or courses a folder name of your own. It stays installed as its own "
+                                           "group; the next import from the disc starts a new folder."));
+        rename_->setVisible(false);
         installGt3_ = new QPushButton(QStringLiteral("Install for GT3 Revisited"), panel);
         uninstallGt3_ = new QPushButton(QStringLiteral("Uninstall from GT3 Revisited"), panel);
         uninstallGt3_->setToolTip(QStringLiteral("Removes the GT3 Revisited conversion of these cars."));
@@ -546,6 +553,7 @@ private:
         manage->addWidget(install_, phone ? 1 : 0);
         manage->addWidget(rollback_, phone ? 1 : 0);
         manage->addWidget(uninstall_, phone ? 1 : 0);
+        manage->addWidget(rename_, phone ? 1 : 0);
         if (phone) {
             // Rows of their own: the buttons are wide.
             layout->addLayout(manage);
@@ -721,7 +729,11 @@ private:
                     entry.game = key.left(4);
                     entry.slug = key.mid(5);
                     entry.name = entry.slug;
-                    entry.version = item.value(QStringLiteral("current")).toObject().value(QStringLiteral("version")).toString();
+                    const auto current = item.value(QStringLiteral("current")).toObject();
+                    entry.version = current.value(QStringLiteral("version")).toString();
+                    entry.folder = current.value(QStringLiteral("folders")).toArray().first().toObject().value(QStringLiteral("id")).toString();
+                    if (renamableSet(entry) && !entry.folder.isEmpty())
+                        entry.name = entry.folder; // disc sets go by their folder: the name the player gave it
                     if (games.contains(entry.game))
                         local->mods.append(entry);
                 }
@@ -931,6 +943,74 @@ private:
         });
     }
 
+    // A set the app converted from a disc (gt4-disc-cars-<serial>, gt4-disc-courses-<serial>), or one the player renamed
+    // (…-group-<name>): its folder can take a name of the player's.
+    static bool renamableSet(const CatalogEntry &entry)
+    {
+        static const QRegularExpression set(QStringLiteral("^gt[34]-disc-(cars|courses)(-[a-z0-9]{1,20}|-group-[a-z0-9-]+)?$"));
+        return set.match(entry.slug).hasMatch();
+    }
+
+    void renameSet()
+    {
+        const auto *chosen = selection();
+        if (!chosen || !renamableSet(*chosen) || installerBusy_)
+            return;
+        const CatalogEntry entry = *chosen;
+        const GameProfile &profile = gameProfile(entry.game);
+        const QString folder = gameFolder(entry.game, false);
+        if (folder.isEmpty())
+            return;
+        bool ok = false;
+        QString name = QInputDialog::getText(this, QStringLiteral("Rename folder"),
+            QStringLiteral("New name for %1 in the %2 mods folder.\n\nUse letters, numbers, dots, dashes and underscores (spaces become "
+                           "underscores). The set stays installed as its own group, and the next import from this disc starts a new "
+                           "folder.").arg(entry.folder, profile.label), QLineEdit::Normal, entry.folder, &ok).trimmed();
+        if (!ok || name.isEmpty() || name == entry.folder)
+            return;
+        name.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral("_"));
+        static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"));
+        static const QRegularExpression reserved(QStringLiteral("^(gt3_disc_cars|gt4_disc_cars|gt4_disc_courses)(_|$)"),
+            QRegularExpression::CaseInsensitiveOption);
+        QString problem;
+        if (!valid.match(name).hasMatch())
+            problem = QStringLiteral("Use letters, numbers, dots, dashes and underscores, starting with a letter or number (96 at most).");
+        else if (reserved.match(name).hasMatch())
+            problem = QStringLiteral("Names starting with gt3_disc_cars, gt4_disc_cars or gt4_disc_courses are kept for new imports.");
+        if (!problem.isEmpty()) {
+            QMessageBox warning(QMessageBox::Warning, QStringLiteral("Rename folder"), problem, QMessageBox::Ok, this);
+            warning.setTextFormat(Qt::PlainText);
+            warning.exec();
+            return;
+        }
+        if (profile.running()) {
+            QMessageBox warning(QMessageBox::Warning, QStringLiteral("%1 is running").arg(profile.label),
+                QStringLiteral("Close %1 before renaming its mod folders.").arg(profile.label), QMessageBox::Ok, this);
+            warning.setTextFormat(Qt::PlainText);
+            warning.exec();
+            return;
+        }
+        installerBusy_ = true;
+        ++installationRequest_;
+        updateDownloadActions();
+        statusBar()->showMessage(QStringLiteral("Renaming %1…").arg(entry.folder));
+        installer_.run(folder, {QStringLiteral("-operation"), QStringLiteral("rename"), QStringLiteral("-key"), installKey(entry),
+                                QStringLiteral("-name"), name},
+            [this, entry, name](int code, const QJsonObject &, const QString &error) {
+                installerBusy_ = false;
+                if (code != 0) {
+                    QMessageBox warning(QMessageBox::Warning, QStringLiteral("Rename failed"), error, QMessageBox::Ok, this);
+                    warning.setTextFormat(Qt::PlainText);
+                    warning.exec();
+                    statusBar()->showMessage(error);
+                    refreshInstalled();
+                    return;
+                }
+                statusBar()->showMessage(QStringLiteral("%1 renamed to %2.").arg(entry.folder, name));
+                loadCatalog();
+            });
+    }
+
     QString installKey(const CatalogEntry &entry) const
     {
         return entry.game + u'-' + entry.slug;
@@ -956,6 +1036,9 @@ private:
             !busy && !checkingInstalled_ && release->version != installedVersion_);
         rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
+        const auto *chosen = selection();
+        rename_->setVisible(installedOnly_ && chosen && renamableSet(*chosen));
+        rename_->setEnabled(installed && !busy && !checkingInstalled_);
         const bool gt4Cars = release && release->game == QStringLiteral("gt4r") && release->category == QStringLiteral("cars") &&
             !release->pcsx2; // a PCSX2 texture pack is no car to convert
         installGt3_->setVisible(gt4Cars && !installedOnly_);
@@ -1415,11 +1498,15 @@ private:
         for (const QString &line : entries(QString())) {
             const QString set = line.mid(2);
             const bool ours = set == base || set.startsWith(base + u'_');
-            if (!line.startsWith(QStringLiteral("d ")) || set == own || set.startsWith(u'.') || (!ours && !courses))
+            if (!line.startsWith(QStringLiteral("d ")) || set == own || set.startsWith(u'.'))
                 continue;
-            for (const QString &stem : carStems(set))
+            for (const QString &stem : carStems(set)) {
+                // Another folder's cars count when they are this disc's conversions: a set the player renamed.
+                if (!ours && !courses && !(toGt4 ? stem.endsWith(QStringLiteral("_gt3")) : !suffix.isEmpty() && stem.endsWith(u'_' + suffix)))
+                    continue;
                 elsewhere.insert(labelOf(stem), !ours ? QStringLiteral("mod ") + set :
                     set == base ? QStringLiteral("an earlier set") : QStringLiteral("disc ") + set.mid(base.size() + 1).toUpper());
+            }
         }
 
         // Recognize installed cars for highlighting and optional reinstallation.
@@ -1949,6 +2036,7 @@ private:
     QPushButton *install_;
     QPushButton *rollback_;
     QPushButton *uninstall_;
+    QPushButton *rename_;
     QPushButton *installGt3_;
     QPushButton *uninstallGt3_;
     QString gt3InstalledVersion_;

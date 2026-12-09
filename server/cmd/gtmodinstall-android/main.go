@@ -58,6 +58,8 @@ type request struct {
 	DiscCars  bool   `json:"disc-cars"`
 	OtherDisc string `json:"other-disc"`
 	Cars      string `json:"cars"`
+	// rename: a disc set's new folder name.
+	Name string `json:"name"`
 	// A PCSX2 texture pack: converted by the converter in the app too (pcsx2-converter "gtcarport").
 	Converter string `json:"pcsx2-converter"`
 }
@@ -82,7 +84,7 @@ func GtmmRun(requestJSON *C.char, docs *C.GtmmDocuments) *C.char {
 		opts := installer.Options{
 			Command: req.Operation, ModsDir: req.Mods, Key: req.Key, Version: req.Version, Archive: req.Archive,
 			SHA256: req.SHA256, AllowOverlaps: req.AllowOverlaps, TempDir: req.TempDir, FS: documents{docs},
-			DiscImage: req.Disc, DiscCars: req.DiscCars, OtherDisc: req.OtherDisc,
+			DiscImage: req.Disc, DiscCars: req.DiscCars, OtherDisc: req.OtherDisc, Name: req.Name,
 		}
 		if req.Cars != "" {
 			opts.Cars = strings.Split(req.Cars, ",")

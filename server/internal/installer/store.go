@@ -74,6 +74,8 @@ type Options struct {
 	DiscCars  bool
 	OtherDisc string
 	Cars      []string
+	// Name is the new folder name of a disc set (rename).
+	Name string
 }
 
 type Result struct {
@@ -171,6 +173,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	case "install", "rollback", "uninstall":
 		result.Conflicts, err = m.change(ctx, &db, opts)
 		if err != nil {
+			return result, err
+		}
+	case "rename":
+		if err := m.rename(&db, opts); err != nil {
 			return result, err
 		}
 	default:

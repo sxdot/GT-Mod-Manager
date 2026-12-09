@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(GTModManager VERSION 1.0.2 LANGUAGES CXX)
-set(GTMM_DISPLAY_VERSION "1.0.2")
+project(GTModManager VERSION 1.0.3 LANGUAGES CXX)
+set(GTMM_DISPLAY_VERSION "1.0.3rc1")
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 get_filename_component(repository_root ".." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -60,7 +60,7 @@ if(ANDROID)
         QT_ANDROID_PACKAGE_NAME org.gtmods.manager
         QT_ANDROID_APP_NAME "GT Mod Manager"
         QT_ANDROID_VERSION_NAME "${GTMM_DISPLAY_VERSION}"
-        QT_ANDROID_VERSION_CODE 1004
+        QT_ANDROID_VERSION_CODE 1005
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_TARGET_SDK_VERSION 36)
 endif()
