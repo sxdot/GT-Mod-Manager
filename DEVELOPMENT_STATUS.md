@@ -1,5 +1,12 @@
 # Development status
 
+## December 9, 2026: Second trusted uploader
+
+`AUTO_APPROVE_USERS` now lists FRR35H (user 10) and super_bear_arabic (user 13).
+Config change only, no new executable; after the restart the startup log reports
+two auto-approved users and the home page answers 200. Previous config:
+/var/backups/gt-mod-repo-config.env.20261209T073738Z.
+
 ## December 8, 2026: Trusted uploaders and laptop-only development
 
 `AUTO_APPROVE_USERS` in /etc/gt-mod-repo/config.env takes a comma-separated,
