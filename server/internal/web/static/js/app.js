@@ -760,3 +760,32 @@ submissionsMore.addEventListener("click", () => loadSubmissions(true));
 submissionsRefresh.addEventListener("click", () => loadSubmissions());
 
 refreshAccount();
+
+// Keep the server-rendered totals current without a catalog reload.
+let modCountsLoading = false;
+async function refreshModCounts() {
+    if (modCountsLoading || !document.querySelector("[data-mod-count]")) return;
+    modCountsLoading = true;
+    try {
+        const response = await fetch("/api/v1/mod-counts", {
+            cache: "no-store", signal: AbortSignal.timeout(10000)
+        });
+        if (!response.ok) return;
+        const counts = await response.json();
+        if (!["gt3r", "gt4r"].every(game => Number.isSafeInteger(counts[game]) && counts[game] >= 0)) return;
+        document.querySelectorAll("[data-mod-count]").forEach(element => {
+            const count = counts[element.dataset.modCount];
+            element.textContent = `${count} ${count === 1 ? "Mod" : "Mods"}`;
+        });
+    } catch {
+        // Retain the last successful totals and retry on the next interval.
+    } finally {
+        modCountsLoading = false;
+    }
+}
+refreshModCounts();
+setInterval(refreshModCounts, 30000);
+window.addEventListener("pageshow", refreshModCounts);
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshModCounts();
+});

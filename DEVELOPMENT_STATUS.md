@@ -129,6 +129,32 @@ service deployment is included in this repository change.
 Validation: complete server tests, vet, and memory-limited server build;
 tracked-file scan confirms no old-domain references remain.
 
+## December 7, 2026: Live public mod counts
+
+The home page already queried public counts at render time. Added a no-store
+`GET /api/v1/mod-counts` endpoint using that same SQLite query: approved, visible
+mods with at least one approved version, counted once per mod. The home script
+fetches on load and every 30 seconds, and refreshes on visibility/page restoration.
+Requests time out after 10 seconds, do not overlap, bypass browser caching, validate
+both counts, and retain the previous totals on errors. HTML now uses no-store;
+content-versioned scripts deliver the polling update. No schema changes.
+
+Validation: temporary-SQLite HTTP lifecycle coverage for pending/approved mods and
+versions, multiple versions, hide/restore, unapproval, deletion, empty game totals,
+cache headers and database failure. Node polling harness covers initial fetch,
+30-second interval, changed/zero/singular totals, retry, malformed counts and page
+restoration. Full server tests, vet, JavaScript syntax and build passed, including a second
+server check on an isolated release tree excluding unrelated edits.
+Production data is not modified by these checks. Existing Discord reminder edits
+are excluded from this change and its deployment build.
+
+Deployed December 7, 2026; service active, health successful, executable SHA-256
+434cb03d3867095f74d619c64b252c4eea0a955d3734830f49c344c337498e77.
+Public HTTPS counts and HTML matched the read-only database totals (GT3R 14, GT4R 805),
+both returned no-store, and the served versioned script matched the tested source.
+Rollback executable: /var/backups/gt-mod-repo.counts-20261207T184456Z/gtmodrepo.
+Committed and pushed December 9, 2026 after user approval.
+
 ## December 6, 2026: Gran Turismo 4 courses for GT3 Revisited
 
 Added **DISC COURSES** (sidebar and phone layout): the app lists the 81 circuits of the player's Gran Turismo 4 disc, and

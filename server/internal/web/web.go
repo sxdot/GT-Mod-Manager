@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -85,6 +86,19 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		),
 	)
 
+	mux.HandleFunc("GET /api/v1/mod-counts", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		counts, err := database.PublicModCounts(r.Context(), db)
+		if err != nil {
+			log.Printf("Count public mods: %v", err)
+			http.Error(w, "Unable to load mod counts", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]int{"gt3r": counts["gt3r"], "gt4r": counts["gt4r"]})
+	})
+
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		setPageHeaders(w)
 		var before int64
@@ -148,7 +162,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 }
 
 func setPageHeaders(w http.ResponseWriter) {
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
