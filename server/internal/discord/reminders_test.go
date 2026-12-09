@@ -53,3 +53,19 @@ func TestAnnounce(t *testing.T) {
 		t.Fatal("no announcement sent")
 	}
 }
+
+func TestReminderLabel(t *testing.T) {
+	for left, want := range map[time.Duration]string{
+		24*time.Hour - 59*time.Second:   "24-hour reminder",
+		12*time.Hour - 40*time.Second:   "12-hour reminder",
+		90*time.Minute - 59*time.Second: "90-minute reminder",
+		30*time.Minute - 5*time.Second:  "30-minute reminder",
+		135 * time.Minute:               "2-hour 15-minute reminder",
+		4 * time.Minute:                 "4-minute reminder",
+		10 * time.Second:                "Starting now",
+	} {
+		if got := reminderLabel(left); got != want {
+			t.Errorf("reminderLabel(%v) = %q, want %q", left, got, want)
+		}
+	}
+}

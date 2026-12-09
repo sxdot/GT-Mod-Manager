@@ -79,12 +79,32 @@ func gameName(game string) string {
 	return "GT4-Revisited"
 }
 
+// reminderLabel names a reminder by the time left when it is sent, such as "90-minute
+// reminder". The bot checks once a minute, so times are rounded to five minutes.
+func reminderLabel(left time.Duration) string {
+	minutes := int(left.Round(time.Minute) / time.Minute)
+	if minutes >= 10 {
+		minutes = int(left.Round(5*time.Minute) / time.Minute)
+	}
+	switch {
+	case minutes < 1:
+		return "Starting now"
+	case minutes < 120:
+		return fmt.Sprintf("%d-minute reminder", minutes)
+	case minutes%60 == 0:
+		return fmt.Sprintf("%d-hour reminder", minutes/60)
+	}
+	return fmt.Sprintf("%d-hour %d-minute reminder", minutes/60, minutes%60)
+}
+
 func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
 	var currentStart int64
 	if err := r.DB.QueryRowContext(ctx, `SELECT starts_at,title,game FROM race_events WHERE id=?`, event.ID).Scan(&currentStart, &event.Title, &event.Game); err != nil || currentStart != event.StartsAt {
 		return
 	}
-	when := fmt.Sprintf("<t:%d:F> (<t:%d:R>)", event.StartsAt, event.StartsAt)
+	// Discord rounds its live countdown to whole hours, so state the time left ourselves.
+	label := reminderLabel(time.Until(time.Unix(event.StartsAt, 0)))
+	when := fmt.Sprintf("<t:%d:F>", event.StartsAt)
 	link := r.PublicURL + "/races#race-" + fmt.Sprint(event.ID)
 	var mentioned, unmatched, failed []string
 	for _, signup := range event.Signups {
@@ -100,8 +120,8 @@ func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
 			continue
 		}
 		mentioned = append(mentioned, userID)
-		message := fmt.Sprintf("🏁 Reminder: you're signed up for **%s** (%s) starting %s.\n%s",
-			event.Title, gameName(event.Game), when, link)
+		message := fmt.Sprintf("🏁 **%s:** you're signed up for **%s** (%s) starting %s.\n%s",
+			label, event.Title, gameName(event.Game), when, link)
 		if err := r.dm(ctx, userID, message); err != nil {
 			log.Printf("Race %d: DM %q: %v", event.ID, signup.DiscordName, err)
 			failed = append(failed, signup.DiscordName)
@@ -114,7 +134,7 @@ func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "🏁 **%s** (%s) starts %s\n", event.Title, gameName(event.Game), when)
+	fmt.Fprintf(&b, "🏁 **%s: %s** (%s) starts %s\n", label, event.Title, gameName(event.Game), when)
 	for _, id := range mentioned {
 		fmt.Fprintf(&b, "<@%s> ", id)
 	}
