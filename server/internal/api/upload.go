@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"gtmodmanager/server/internal/database"
+	"hash"
 	"io"
 	"log"
 	"net/http"
@@ -299,12 +300,33 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	)
 	defer cancel()
 
-	info, err := archive.VerifyZIP(verifyCtx, tempPath)
+	normalized, err := archive.NormalizeZIP(verifyCtx, tempPath)
+	var info archive.ZipInfo
+	if err == nil {
+		info, err = archive.VerifyZIP(verifyCtx, tempPath)
+	}
 
 	if err != nil {
-		log.Printf("Archive rejected: %v", err)
-		fail(w, 422, "Archive failed security validation")
+		log.Printf("Archive rejected: user=%s game=%s size=%d: %v",
+			user.Username, game, size, err)
+		if rejection, ok := archive.AsRejection(err); ok {
+			fail(w, 422, "Archive failed security validation: "+rejection.Error())
+		} else {
+			fail(w, 422, "Archive failed security validation")
+		}
 		return
+	}
+
+	if normalized {
+		// The archive was rewritten with "/" separators, so the stored
+		// size and checksum must describe the new file.
+		written, hash, err = hashFile(tempPath)
+		if err != nil {
+			fail(w, 500, "Could not read normalized archive")
+			return
+		}
+		log.Printf("Archive normalized: user=%s game=%s size=%d->%d",
+			user.Username, game, size, written)
 	}
 
 	var pack pcsx2.Pack
@@ -473,4 +495,15 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		"files":          info.Files,
 		"expanded_bytes": info.ExpandedBytes,
 	})
+}
+
+func hashFile(filename string) (int64, hash.Hash, error) {
+	file, err := os.Open(filename)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer file.Close()
+	sum := sha256.New()
+	n, err := io.Copy(sum, file)
+	return n, sum, err
 }

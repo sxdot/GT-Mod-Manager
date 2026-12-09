@@ -3,7 +3,6 @@ package archive
 import (
 	"archive/zip"
 	"context"
-	"fmt"
 	"hash/crc32"
 	"io"
 	"path"
@@ -53,9 +52,7 @@ func VerifyZIP(ctx context.Context, filename string) (ZipInfo, error) {
 
 		for parent != "." {
 			if directory, exists := paths[parent]; exists && !directory {
-				return info, fmt.Errorf(
-					"file used as parent directory: %s", parent,
-				)
+				return info, rejectEntry(parent, "is a file but other entries use it as a folder")
 			}
 
 			parent = path.Dir(parent)
@@ -102,10 +99,10 @@ func VerifyZIP(ctx context.Context, filename string) (ZipInfo, error) {
 		closeErr := file.Close()
 
 		if readErr != nil {
-			return info, fmt.Errorf(
-				"archive verification failed for %s: %w",
-				entry.Name, readErr,
-			)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return info, ctxErr
+			}
+			return info, rejectEntry(entry.Name, "could not be unpacked: %v", readErr)
 		}
 
 		if closeErr != nil {
@@ -114,13 +111,11 @@ func VerifyZIP(ctx context.Context, filename string) (ZipInfo, error) {
 
 		if uint64(n) != entry.UncompressedSize64 ||
 			uint64(n) > remaining {
-			return info, fmt.Errorf(
-				"invalid expanded size for %s", entry.Name,
-			)
+			return info, rejectEntry(entry.Name, "unpacked size does not match the size recorded in the archive")
 		}
 
 		if checksum.Sum32() != entry.CRC32 {
-			return info, fmt.Errorf("invalid checksum for %s", entry.Name)
+			return info, rejectEntry(entry.Name, "checksum does not match; the archive is corrupt")
 		}
 
 		expanded += uint64(n)

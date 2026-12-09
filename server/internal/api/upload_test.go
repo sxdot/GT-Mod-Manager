@@ -682,4 +682,66 @@ func TestUploadIntegration(t *testing.T) {
 			t.Fatalf("ordinary upload stored as mod=%s version=%s", m, v)
 		}
 	})
+
+	// Windows PowerShell's Compress-Archive writes "\" between folders,
+	// which used to be rejected as "unsafe archive path" (bmw_m6_gt3.zip).
+	t.Run("BackslashSeparatorsNormalized", func(t *testing.T) {
+		var buffer bytes.Buffer
+		writer := zip.NewWriter(&buffer)
+		for _, name := range []string{"cars\\", "cars\\bmw_m6_gt3_18.ini", "models\\bmw_m6_gt3.glb", "mod.ini"} {
+			entry, err := writer.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasSuffix(name, "\\") {
+				entry.Write([]byte("data for " + name))
+			}
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		status, body := submit("backslash-pack", "gt3r", buffer.Bytes(), token, origin, uploadContentType)
+		if status != 201 {
+			t.Fatalf("backslash ZIP got %d: %s", status, body)
+		}
+		var result struct {
+			VersionID int64 `json:"version_id"`
+		}
+		if err := json.Unmarshal([]byte(body), &result); err != nil {
+			t.Fatal(err)
+		}
+		var checksum, storedPath string
+		var size int64
+		if err := db.QueryRow("SELECT sha256, storage_path, size_bytes FROM mod_versions WHERE id = ?",
+			result.VersionID).Scan(&checksum, &storedPath, &size); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dataDir, storedPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		if checksum != hex.EncodeToString(sum[:]) || size != int64(len(data)) {
+			t.Fatal("stored checksum or size does not describe the normalized archive")
+		}
+		stored, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, f := range stored.File {
+			names = append(names, f.Name)
+		}
+		if got := strings.Join(names, ","); got != "cars/,cars/bmw_m6_gt3_18.ini,models/bmw_m6_gt3.glb,mod.ini" {
+			t.Fatalf("stored names %s", got)
+		}
+	})
+
+	t.Run("RejectionNamesRuleAndEntry", func(t *testing.T) {
+		status, body := submit("traversal-pack", "gt3r", makeUploadZIP(t, "mod\\..\\..\\outside.txt"), token, origin, uploadContentType)
+		if status != 422 || !strings.Contains(body, "outside.txt") || !strings.Contains(body, `\"..\" path component`) {
+			t.Fatalf("traversal got %d: %s", status, body)
+		}
+	})
 }

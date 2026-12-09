@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/binary"
-	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -34,7 +33,7 @@ func preflightZIP(ctx context.Context, filename string) error {
 	size := stat.Size()
 
 	if size < 22 {
-		return fmt.Errorf("archive is too small")
+		return invalid("archive is too small")
 	}
 
 	tailSize := int64(65 * 1024)
@@ -61,7 +60,7 @@ func preflightZIP(ctx context.Context, filename string) error {
 		// Reject ambiguous end records before the standard reader can
 		// interpret a different central directory.
 		if i+22+commentLength != len(tail) {
-			return fmt.Errorf("invalid ZIP end record comment length")
+			return invalid("invalid ZIP end record comment length")
 		}
 
 		record := tail[i:]
@@ -74,7 +73,7 @@ func preflightZIP(ctx context.Context, filename string) error {
 
 		if disk != 0 || cdDisk != 0 ||
 			diskEntries != totalEntries {
-			return fmt.Errorf("multi-disk ZIP archives are unsupported")
+			return invalid("multi-disk ZIP archives are unsupported")
 		}
 
 		entries := uint64(totalEntries)
@@ -96,23 +95,23 @@ func preflightZIP(ctx context.Context, filename string) error {
 		// alone cannot be interpreted consistently by the standard reader.
 		goUsesZIP64 := entries == 0xffff || cdSize == 0xffff || cdOffset == 0xffffffff
 		if hasLocator && !goUsesZIP64 || cdSize == 0xffffffff && !goUsesZIP64 {
-			return fmt.Errorf("unsupported ZIP64 end record")
+			return invalid("unsupported ZIP64 end record")
 		}
 		if !hasLocator && (cdSize == 0xffffffff || cdOffset == 0xffffffff) {
-			return fmt.Errorf("missing ZIP64 locator")
+			return invalid("missing ZIP64 locator")
 		}
 
 		if hasLocator {
 			if binary.LittleEndian.Uint32(locator[4:]) != 0 ||
 				binary.LittleEndian.Uint32(locator[16:]) != 1 {
-				return fmt.Errorf("multi-disk ZIP64 is unsupported")
+				return invalid("multi-disk ZIP64 is unsupported")
 			}
 
 			offset := binary.LittleEndian.Uint64(locator[8:])
 
 			if offset > recordOffset-20 ||
 				recordOffset-20-offset < 56 {
-				return fmt.Errorf("invalid ZIP64 record offset")
+				return invalid("invalid ZIP64 record offset")
 			}
 
 			z64 := make([]byte, 56)
@@ -122,25 +121,25 @@ func preflightZIP(ctx context.Context, filename string) error {
 			}
 
 			if binary.LittleEndian.Uint32(z64) != 0x06064b50 {
-				return fmt.Errorf("invalid ZIP64 record")
+				return invalid("invalid ZIP64 record")
 			}
 
 			recordSize := binary.LittleEndian.Uint64(z64[4:])
 
 			if recordSize < 44 ||
 				recordSize != recordOffset-20-offset-12 {
-				return fmt.Errorf("invalid ZIP64 record size")
+				return invalid("invalid ZIP64 record size")
 			}
 
 			if binary.LittleEndian.Uint32(z64[16:]) != 0 ||
 				binary.LittleEndian.Uint32(z64[20:]) != 0 {
-				return fmt.Errorf("multi-disk ZIP64 is unsupported")
+				return invalid("multi-disk ZIP64 is unsupported")
 			}
 
 			zip64Entries := binary.LittleEndian.Uint64(z64[32:])
 
 			if binary.LittleEndian.Uint64(z64[24:]) != zip64Entries {
-				return fmt.Errorf("inconsistent ZIP64 entry count")
+				return invalid("inconsistent ZIP64 entry count")
 			}
 
 			zip64Size := binary.LittleEndian.Uint64(z64[40:])
@@ -148,23 +147,23 @@ func preflightZIP(ctx context.Context, filename string) error {
 			if entries != 0xffff && entries != zip64Entries ||
 				cdSize != 0xffffffff && cdSize != zip64Size ||
 				cdOffset != 0xffffffff && cdOffset != zip64Offset {
-				return fmt.Errorf("inconsistent ZIP64 directory fields")
+				return invalid("inconsistent ZIP64 directory fields")
 			}
 			entries, cdSize, cdOffset = zip64Entries, zip64Size, zip64Offset
 			directoryEnd = offset
 		}
 
 		if entries == 0 || entries > MaxEntries {
-			return fmt.Errorf("invalid archive entry count")
+			return invalid("invalid archive entry count")
 		}
 
 		if cdSize == 0 || cdSize > MaxCentralDirectoryBytes {
-			return fmt.Errorf("ZIP central directory exceeds limit")
+			return invalid("ZIP central directory exceeds limit")
 		}
 
 		if cdOffset > directoryEnd ||
 			cdSize != directoryEnd-cdOffset {
-			return fmt.Errorf("invalid central directory boundaries")
+			return invalid("invalid central directory boundaries")
 		}
 
 		section := io.NewSectionReader(
@@ -184,7 +183,7 @@ func preflightZIP(ctx context.Context, filename string) error {
 				return err
 			}
 			if cdSize-consumed < 46 {
-				return fmt.Errorf("truncated central directory")
+				return invalid("truncated central directory")
 			}
 
 			if _, err := io.ReadFull(buffer, header); err != nil {
@@ -192,11 +191,11 @@ func preflightZIP(ctx context.Context, filename string) error {
 			}
 
 			if binary.LittleEndian.Uint32(header) != 0x02014b50 {
-				return fmt.Errorf("invalid central directory entry")
+				return invalid("invalid central directory entry")
 			}
 
 			if binary.LittleEndian.Uint16(header[34:]) != 0 {
-				return fmt.Errorf("multi-disk ZIP entry is unsupported")
+				return invalid("multi-disk ZIP entry is unsupported")
 			}
 
 			nameLen := int(binary.LittleEndian.Uint16(header[28:]))
@@ -205,7 +204,7 @@ func preflightZIP(ctx context.Context, filename string) error {
 			variableLen := uint64(nameLen + extraLen + commentLen)
 			consumed += 46
 			if variableLen > cdSize-consumed {
-				return fmt.Errorf("invalid directory entry length")
+				return invalid("invalid directory entry length")
 			}
 			fields := scratch[:nameLen+extraLen]
 			if _, err := io.ReadFull(buffer, fields); err != nil {
@@ -223,12 +222,12 @@ func preflightZIP(ctx context.Context, filename string) error {
 			count++
 
 			if count > MaxEntries || count > entries {
-				return fmt.Errorf("too many central directory entries")
+				return invalid("too many central directory entries")
 			}
 		}
 
 		if count != entries {
-			return fmt.Errorf("inconsistent archive entry count")
+			return invalid("inconsistent archive entry count")
 		}
 
 		slices.SortFunc(spans, func(a, b zipSpan) int {
@@ -236,11 +235,11 @@ func preflightZIP(ctx context.Context, filename string) error {
 		})
 		for i := 1; i < len(spans); i++ {
 			if spans[i-1].end > spans[i].start {
-				return fmt.Errorf("overlapping ZIP entries")
+				return invalid("overlapping ZIP entries")
 			}
 		}
 		return nil
 	}
 
-	return fmt.Errorf("ZIP end-of-directory record not found")
+	return invalid("ZIP end-of-directory record not found")
 }

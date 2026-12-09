@@ -3,7 +3,6 @@ package archive
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
 	"io"
 )
 
@@ -22,7 +21,7 @@ func checkLocalZIPEntry(file io.ReaderAt, directoryOffset uint64, header, name, 
 	}
 	span.start = values[2]
 	if span.start > directoryOffset || directoryOffset-span.start < 30 {
-		return span, fmt.Errorf("invalid ZIP local header offset")
+		return span, invalid("invalid ZIP local header offset")
 	}
 
 	var local [30]byte
@@ -31,19 +30,19 @@ func checkLocalZIPEntry(file io.ReaderAt, directoryOffset uint64, header, name, 
 	}
 	flags := u16(header[8:])
 	if u32(local[:]) != 0x04034b50 || flags != u16(local[6:]) || u16(header[10:]) != u16(local[8:]) {
-		return span, fmt.Errorf("ZIP local header disagrees with central directory")
+		return span, invalid("ZIP local header disagrees with central directory")
 	}
 	nameLen, extraLen := int(u16(local[26:])), int(u16(local[28:]))
 	start := span.start + 30 + uint64(nameLen+extraLen)
 	if nameLen != len(name) || nameLen > 1024 || start > directoryOffset || values[1] > directoryOffset-start {
-		return span, fmt.Errorf("invalid ZIP local entry boundaries")
+		return span, invalid("invalid ZIP local entry boundaries")
 	}
 	var localName [1024]byte
 	if _, err := file.ReadAt(localName[:nameLen], int64(span.start+30)); err != nil {
 		return span, err
 	}
 	if !bytes.Equal(localName[:nameLen], name) {
-		return span, fmt.Errorf("ZIP local filename disagrees with central directory")
+		return span, invalid("ZIP local filename disagrees with central directory")
 	}
 
 	span.end = start + values[1]
@@ -58,7 +57,7 @@ func checkLocalZIPEntry(file io.ReaderAt, directoryOffset uint64, header, name, 
 		n := descriptorLength(descriptor[:length], u32(header[16:]), values[1], values[0],
 			u32(local[18:]) == 0xffffffff || u32(local[22:]) == 0xffffffff)
 		if n == 0 {
-			return span, fmt.Errorf("invalid ZIP data descriptor")
+			return span, invalid("invalid ZIP data descriptor")
 		}
 		span.end += uint64(n)
 	} else {
@@ -73,11 +72,11 @@ func checkLocalZIPEntry(file io.ReaderAt, directoryOffset uint64, header, name, 
 			}
 		}
 		if u32(local[14:]) != u32(header[16:]) || sizes[0] != values[0] || sizes[1] != values[1] {
-			return span, fmt.Errorf("ZIP local sizes or checksum disagree with central directory")
+			return span, invalid("ZIP local sizes or checksum disagree with central directory")
 		}
 	}
 	if len(name) > 0 && name[len(name)-1] == '/' && (values[0] != 0 || values[1] > maxEmptyDirectoryStream || u32(header[16:]) != 0) {
-		return span, fmt.Errorf("ZIP directory contains file data")
+		return span, invalid("ZIP directory contains file data")
 	}
 	return span, nil
 }
@@ -108,7 +107,7 @@ func resolveZIP64(values []uint64, extra []byte) error {
 			for i, value := range values {
 				if value == 0xffffffff {
 					if len(field) < 8 {
-						return fmt.Errorf("truncated ZIP64 entry field")
+						return invalid("truncated ZIP64 entry field")
 					}
 					values[i] = binary.LittleEndian.Uint64(field)
 					field = field[8:]
@@ -118,7 +117,7 @@ func resolveZIP64(values []uint64, extra []byte) error {
 		}
 		extra = extra[size:]
 	}
-	return fmt.Errorf("missing ZIP64 entry field")
+	return invalid("missing ZIP64 entry field")
 }
 
 func descriptorLength(data []byte, crc uint32, compressed, expanded uint64, wide bool) int {
