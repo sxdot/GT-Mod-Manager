@@ -1,9 +1,11 @@
+#include "accountpanel.h"
 #include "mainwindow.h"
 #include "updater.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QMainWindow>
+#include <QTimer>
 #include <QUrl>
 
 int main(int argc, char **argv)
@@ -30,5 +32,6 @@ int main(int argc, char **argv)
     auto window = createMainWindow(origin);
     window->show();
     checkForUpdates(window.get());
+    QTimer::singleShot(0, window.get(), [w = window.get()] { showSupportNoticeOnce(w); });
     return app.exec();
 }

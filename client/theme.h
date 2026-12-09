@@ -7,7 +7,7 @@ inline QString desktopTheme()
     return QString::fromLatin1(R"theme(
         QMainWindow, QWidget#workspace { background: #101218; color: #edf0f7; }
         QDialog, QMessageBox { background-color: #151922; color: #edf0f7; }
-        QLabel { color: #edf0f7; }
+        QLabel, QCheckBox { color: #edf0f7; }
         QMessageBox QLabel { color: #edf0f7; }
         QMessageBox QTextEdit {
             background: #111620; color: #edf0f7; border: 1px solid #344d70;
@@ -17,6 +17,13 @@ inline QString desktopTheme()
         QWidget#topbar, QWidget#sidebar { background: #14171f; }
         QWidget#topbar { border-bottom: 1px solid #2b3140; }
         QWidget#sidebar { border-right: 1px solid #2b3140; }
+        QWidget#navigation { background: #14171f; border-right: 1px solid #2b3140; }
+        QPushButton#navTab {
+            background: transparent; border: 0; border-radius: 6px; padding: 9px 12px;
+            text-align: left; color: #c9d2e3; font-weight: 600;
+        }
+        QPushButton#navTab:hover { background: #222d40; }
+        QPushButton#navTab:checked { background: #233f68; color: #edf5ff; }
         QLabel#brandMark { color: #5d96ff; font-size: 27px; font-weight: 800; font-style: italic; }
         QLabel#brandName { font-size: 15px; font-weight: 800; }
         QLabel#sectionLabel { color: #939daf; font-size: 11px; font-weight: 700; }

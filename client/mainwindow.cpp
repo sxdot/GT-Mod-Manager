@@ -24,7 +24,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QCheckBox>
 #include <QInputDialog>
+#include <QScrollArea>
+#include <QProxyStyle>
+#include <QScroller>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -117,6 +121,29 @@ constexpr bool phone = true;
 constexpr bool phone = false;
 #endif
 
+// A finger-sized check box. Sized through the style, not a style sheet: an ::indicator rule makes Qt draw the highlighted
+// row's check mark over its text.
+struct LargeCheckStyle : QProxyStyle {
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        if (metric == PM_IndicatorWidth || metric == PM_IndicatorHeight)
+            return 26;
+        return QProxyStyle::pixelMetric(metric, option, widget);
+    }
+};
+
+// Phones scroll by dragging a finger across the content (Qt's widgets otherwise scroll only by their scroll bars).
+void fingerScrolling(QAbstractScrollArea *area)
+{
+    if (!phone)
+        return;
+    if (auto *view = qobject_cast<QAbstractItemView *>(area)) {
+        view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    }
+    QScroller::grabGesture(area->viewport(), QScroller::LeftMouseButtonGesture);
+}
+
 QLabel *label(const QString &text, const char *style, QWidget *parent)
 {
     auto *item = new QLabel(text, parent);
@@ -188,110 +215,64 @@ public:
         auto *topbar = new QWidget(body);
         topbar->setObjectName(QStringLiteral("topbar"));
         auto *header = new QHBoxLayout(topbar);
-        header->setContentsMargins(22, 10, 22, 10);
+        header->setContentsMargins(phone ? 14 : 22, phone ? 8 : 10, phone ? 14 : 22, phone ? 8 : 10);
         header->addWidget(label(QStringLiteral("GT"), "brandMark", topbar));
         header->addWidget(label(QStringLiteral("MOD MANAGER"), "brandName", topbar));
         header->addStretch();
         auto *refresh = new QPushButton(phone ? QStringLiteral("Refresh") : QStringLiteral("Refresh catalog"), topbar);
-        // Phones: the page tabs get a row of their own below the brand.
-        auto *tabs = phone ? new QHBoxLayout() : header;
-        discoverTab_ = new QPushButton(QStringLiteral("Discover"), topbar);
-        installedTab_ = new QPushButton(QStringLiteral("Installed mods"), topbar);
-        for (auto *tab : {discoverTab_, installedTab_}) {
-            tab->setObjectName(QStringLiteral("pageTab"));
-            tab->setCheckable(true);
-            tabs->addWidget(tab, phone ? 1 : 0);
-        }
-        discoverTab_->setChecked(true);
-        connect(discoverTab_, &QPushButton::clicked, this, [this] { changeView(false); });
-        connect(installedTab_, &QPushButton::clicked, this, [this] { changeView(true); });
         header->addWidget(refresh);
-        account_ = new AccountPanel(origin_, this);
-        auto stats = [this](QLabel *gt3, QLabel *gt4) { loadSettingsStats(gt3, gt4); };
-        auto *upload = new QPushButton(QStringLiteral("Upload"), topbar);
-        upload->setObjectName(QStringLiteral("uploadButton"));
-        upload->setAccessibleName(QStringLiteral("Upload a mod"));
-        connect(upload, &QPushButton::clicked, this, [this, stats] { account_->showUpload(this, stats); });
-        // On phones, keep the brand row compact and put Upload beside the page tabs.
-        tabs->addWidget(upload);
-        auto *settings = new QPushButton(QStringLiteral("⚙"), topbar);
-        settings->setObjectName(QStringLiteral("settingsButton"));
-        settings->setAccessibleName(QStringLiteral("Settings"));
-        settings->setToolTip(QStringLiteral("Settings, website account and support"));
-        settings->setFixedWidth(42);
-        header->addWidget(settings);
-        connect(settings, &QPushButton::clicked, this, [this, stats] { account_->showSettings(this, stats); });
         layout->addWidget(topbar);
-        if (phone) {
-            header->setContentsMargins(14, 8, 14, 8);
-            auto *tabRow = new QWidget(body);
-            tabRow->setObjectName(QStringLiteral("topbar"));
-            tabRow->setLayout(tabs);
-            tabs->setContentsMargins(10, 0, 10, 8);
-            layout->addWidget(tabRow);
-        }
+        account_ = new AccountPanel(origin_, this);
+        stats_ = [this](QLabel *gt3, QLabel *gt4) { loadSettingsStats(gt3, gt4); };
 
-        auto *workspace = new QHBoxLayout();
-        workspace->setSpacing(0);
-        auto *sidebar = buildSidebar(body);
-        workspace->addWidget(sidebar);
-        auto *main = new QWidget(body);
-        auto *content = new QVBoxLayout(main);
-        content->setContentsMargins(phone ? 10 : 20, phone ? 10 : 20, phone ? 10 : 20, phone ? 8 : 14);
-        content->setSpacing(phone ? 8 : 12);
+        // Four sections on every platform: Mods and Installed share the mod list and details; Discs holds the disc
+        // converters; More holds the game folders, Upload, Settings and support. Phones show them as a bar along the
+        // bottom, desktops as a column on the left.
+        sections_ = new QStackedWidget(body);
+        sections_->addWidget(buildCatalogPage(sections_));
+        sections_->addWidget(buildDiscsPage(sections_));
+        sections_->addWidget(buildMorePage(sections_));
+        auto *navigation = new QWidget(body);
+        navigation->setObjectName(QStringLiteral("navigation"));
+        QBoxLayout *tabs = phone ? static_cast<QBoxLayout *>(new QHBoxLayout(navigation)) : new QVBoxLayout(navigation);
+        tabs->setContentsMargins(phone ? 6 : 12, phone ? 6 : 16, phone ? 6 : 12, phone ? 6 : 12);
+        tabs->setSpacing(phone ? 4 : 6);
+        const auto tab = [this, navigation, tabs](const QString &text, const QString &hint) {
+            auto *button = new QPushButton(text, navigation);
+            button->setObjectName(QStringLiteral("navTab"));
+            button->setCheckable(true);
+            button->setToolTip(hint);
+            button->setAccessibleName(hint);
+            tabs->addWidget(button, phone ? 1 : 0);
+            return button;
+        };
+        discoverTab_ = tab(QStringLiteral("Mods"), QStringLiteral("Find and download mods"));
+        installedTab_ = tab(QStringLiteral("Installed"), QStringLiteral("Mods installed by GT Mod Manager"));
+        discsTab_ = tab(QStringLiteral("Discs"), QStringLiteral("Cars and courses from your Gran Turismo discs"));
+        moreTab_ = tab(QStringLiteral("More"), QStringLiteral("Game folders, upload, settings and support"));
+        connect(discoverTab_, &QPushButton::clicked, this, [this] { showSection(0, false); });
+        connect(installedTab_, &QPushButton::clicked, this, [this] { showSection(0, true); });
+        connect(discsTab_, &QPushButton::clicked, this, [this] { showSection(1); });
+        connect(moreTab_, &QPushButton::clicked, this, [this] { showSection(2); });
+        discoverTab_->setChecked(true);
         if (phone) {
-            sidebar->hide();
-            content->addLayout(buildPhoneFilters(main));
-        }
-        auto *hero = new QFrame(main);
-        hero->setObjectName(QStringLiteral("hero"));
-        auto *intro = new QVBoxLayout(hero);
-        intro->setContentsMargins(16, 13, 16, 13);
-        viewTitle_ = label(QStringLiteral("Discover mods"), "pageTitle", hero);
-        intro->addWidget(viewTitle_);
-        viewTitle_->setVisible(!phone);
-        search_ = new QLineEdit(hero);
-        search_->setPlaceholderText(QStringLiteral("Search mods"));
-        search_->setAccessibleName(QStringLiteral("Search mods"));
-        search_->setMaxLength(80);
-        intro->addWidget(search_);
-        content->addWidget(hero);
-
-        auto *columns = new QSplitter(Qt::Horizontal, main);
-        columns->setChildrenCollapsible(false);
-        auto *pages = new QStackedWidget(main);
-        QWidget *columnsParent = phone ? static_cast<QWidget *>(pages) : columns;
-        auto *catalog = new QFrame(columnsParent);
-        catalog->setObjectName(QStringLiteral("panel"));
-        auto *catalogLayout = new QVBoxLayout(catalog);
-        listTitle_ = label(QStringLiteral("Latest modifications"), "sectionTitle", catalog);
-        catalogLayout->addWidget(listTitle_);
-        list_ = new QListWidget(catalog);
-        list_->setObjectName(QStringLiteral("catalog"));
-        list_->setAccessibleName(QStringLiteral("Approved mods"));
-        list_->setWordWrap(true);
-        catalogLayout->addWidget(list_, 1);
-        more_ = new QPushButton(QStringLiteral("Load more"), catalog);
-        catalogLayout->addWidget(more_);
-        if (phone) {
-            // A tapped mod opens its details; Back returns to the list.
-            columns->hide();
-            pages_ = pages;
-            pages->addWidget(catalog);
-            pages->addWidget(buildDetails(pages));
-            content->addWidget(pages, 1);
-            connect(list_, &QListWidget::itemClicked, this, [pages] { pages->setCurrentIndex(1); });
+            navigation->setStyleSheet(QStringLiteral("QWidget#navigation { border-top: 1px solid #2b3140; }"
+                                                     "QPushButton#navTab { text-align: center; padding: 11px 4px; }"));
+            layout->addWidget(sections_, 1);
+            layout->addWidget(navigation);
         } else {
-            pages->hide();
-            columns->addWidget(catalog);
-            columns->addWidget(buildDetails(columns));
-            columns->setStretchFactor(0, 1);
-            columns->setStretchFactor(1, 2);
-            columns->setSizes({300, 530});
-            content->addWidget(columns, 1);
+            navigation->setFixedWidth(176);
+            tabs->addStretch();
+            auto *support = new QPushButton(QStringLiteral("Support This App"), navigation);
+            support->setToolTip(QStringLiteral("Ways to support the app, the mod repository and gtmods.site"));
+            connect(support, &QPushButton::clicked, this, [this] { account_->showSettings(this, stats_, false, true); });
+            tabs->addWidget(support);
+            auto *workspace = new QHBoxLayout();
+            workspace->setSpacing(0);
+            workspace->addWidget(navigation);
+            workspace->addWidget(sections_, 1);
+            layout->addLayout(workspace, 1);
         }
-        workspace->addWidget(main, 1);
-        layout->addLayout(workspace, 1);
         setCentralWidget(body);
         statusBar()->showMessage(QStringLiteral("Loading catalog…"));
 
@@ -359,13 +340,84 @@ private:
         }
     }
 
-    QWidget *buildSidebar(QWidget *parent)
+    // Mods and Installed: the filters, the search box, the mod list and the selected mod's details.
+    QWidget *buildCatalogPage(QWidget *parent)
+    {
+        auto *page = new QWidget(parent);
+        auto *row = new QHBoxLayout(page);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(0);
+        auto *filters = buildFilters(page);
+        row->addWidget(filters);
+        auto *main = new QWidget(page);
+        auto *content = new QVBoxLayout(main);
+        content->setContentsMargins(phone ? 10 : 20, phone ? 10 : 20, phone ? 10 : 20, phone ? 8 : 14);
+        content->setSpacing(phone ? 8 : 12);
+        if (phone) {
+            filters->hide();
+            content->addLayout(buildPhoneFilters(main));
+        }
+        auto *hero = new QFrame(main);
+        hero->setObjectName(QStringLiteral("hero"));
+        auto *intro = new QVBoxLayout(hero);
+        intro->setContentsMargins(16, 13, 16, 13);
+        viewTitle_ = label(QStringLiteral("Discover mods"), "pageTitle", hero);
+        intro->addWidget(viewTitle_);
+        viewTitle_->setVisible(!phone);
+        search_ = new QLineEdit(hero);
+        search_->setPlaceholderText(QStringLiteral("Search mods"));
+        search_->setAccessibleName(QStringLiteral("Search mods"));
+        search_->setMaxLength(80);
+        intro->addWidget(search_);
+        content->addWidget(hero);
+
+        auto *columns = new QSplitter(Qt::Horizontal, main);
+        columns->setChildrenCollapsible(false);
+        auto *pages = new QStackedWidget(main);
+        QWidget *columnsParent = phone ? static_cast<QWidget *>(pages) : columns;
+        auto *catalog = new QFrame(columnsParent);
+        catalog->setObjectName(QStringLiteral("panel"));
+        auto *catalogLayout = new QVBoxLayout(catalog);
+        listTitle_ = label(QStringLiteral("Latest modifications"), "sectionTitle", catalog);
+        catalogLayout->addWidget(listTitle_);
+        list_ = new QListWidget(catalog);
+        list_->setObjectName(QStringLiteral("catalog"));
+        list_->setAccessibleName(QStringLiteral("Approved mods"));
+        list_->setWordWrap(true);
+        fingerScrolling(list_);
+        catalogLayout->addWidget(list_, 1);
+        more_ = new QPushButton(QStringLiteral("Load more"), catalog);
+        catalogLayout->addWidget(more_);
+        if (phone) {
+            // A tapped mod opens its details; Back returns to the list.
+            columns->hide();
+            pages_ = pages;
+            pages->addWidget(catalog);
+            pages->addWidget(buildDetails(pages));
+            content->addWidget(pages, 1);
+            connect(list_, &QListWidget::itemClicked, this, [pages] { pages->setCurrentIndex(1); });
+        } else {
+            pages->hide();
+            columns->addWidget(catalog);
+            columns->addWidget(buildDetails(columns));
+            columns->setStretchFactor(0, 1);
+            columns->setStretchFactor(1, 2);
+            columns->setSizes({300, 530});
+            content->addWidget(columns, 1);
+        }
+        row->addWidget(main, 1);
+        return page;
+    }
+
+    // The game and category lists: a column beside the mod list on desktops. Phones show them as drop-down lists
+    // (buildPhoneFilters) and keep these, hidden, as the filters' state.
+    QWidget *buildFilters(QWidget *parent)
     {
         auto *sidebar = new QWidget(parent);
         sidebar->setObjectName(QStringLiteral("sidebar"));
-        sidebar->setFixedWidth(192);
+        sidebar->setFixedWidth(176);
         auto *filters = new QVBoxLayout(sidebar);
-        filters->setContentsMargins(12, 16, 12, 12);
+        filters->setContentsMargins(12, 20, 12, 12);
         filters->addWidget(label(QStringLiteral("GAMES"), "sectionLabel", sidebar));
         game_ = new QListWidget(sidebar);
         game_->setObjectName(QStringLiteral("filters"));
@@ -385,72 +437,12 @@ private:
         // offline; the built-in ones before the first fetch.
         setCategories(QJsonDocument::fromJson(QSettings().value(QStringLiteral("catalog/categories")).toByteArray()).array());
         filters->addWidget(category_, 1);
-
-        filters->addWidget(label(QStringLiteral("MOD FOLDERS"), "sectionLabel", sidebar));
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
-            auto *button = new QPushButton(gameProfile(key).label, sidebar);
-            connect(button, &QPushButton::clicked, this, [this, key] { openGameFolder(key); });
-            filters->addWidget(button);
-        }
-
-        filters->addWidget(label(QStringLiteral("DISC CARS"), "sectionLabel", sidebar));
-        for (const QString &key : {QStringLiteral("gt4r"), QStringLiteral("gt3r")}) {
-            auto *button = new QPushButton(key == QStringLiteral("gt4r") ? QStringLiteral("GT3 cars for GT4R") : QStringLiteral("GT4 cars for GT3R"), sidebar);
-            button->setToolTip(key == QStringLiteral("gt4r") ?
-                QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 Revisited") :
-                QStringLiteral("Choose cars from your Gran Turismo 4 disc and install them in GT3 Revisited"));
-            connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
-            filters->addWidget(button);
-        }
-        filters->addWidget(label(QStringLiteral("DISC COURSES"), "sectionLabel", sidebar));
-        auto *courses = new QPushButton(QStringLiteral("GT4 courses for GT3R"), sidebar);
-        courses->setToolTip(QStringLiteral("Choose courses from your Gran Turismo 4 disc and install them in GT3 Revisited"));
-        connect(courses, &QPushButton::clicked, this, [this] { chooseDiscCars(QStringLiteral("gt3r"), true); });
-        filters->addWidget(courses);
-        filters->addWidget(discButton(QStringLiteral("Change disc…"), sidebar));
-
-        // The developer's support page, opened in the player's browser.
-        filters->addSpacing(8);
-        auto *support = new QPushButton(QStringLiteral("Support This App"), sidebar);
-        support->setToolTip(QStringLiteral("Buy the developer a coffee (opens buymeacoffee.com in your browser)"));
-        connect(support, &QPushButton::clicked, this, [this] {
-            if (!QDesktopServices::openUrl(QUrl(QStringLiteral("https://buymeacoffee.com/sxdot"))))
-                statusBar()->showMessage(QStringLiteral("Could not open https://buymeacoffee.com/sxdot"));
-        });
-        filters->addWidget(support);
         return sidebar;
     }
 
-    // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
-    QPushButton *discButton(const QString &text, QWidget *parent)
-    {
-        auto *discs = new QPushButton(text, parent);
-        discs->setToolTip(QStringLiteral("Choose another Gran Turismo 3 or 4 disc image, such as another region's"));
-        discs->setAccessibleName(QStringLiteral("Change disc"));
-        auto *discMenu = new QMenu(discs);
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
-            const QString game = key == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") : QStringLiteral("Gran Turismo 4");
-            discMenu->addAction(game + QStringLiteral(" disc…"), this, [this, key, game] {
-                const QString chosen = chooseDisc(key, QStringLiteral("Choose your %1 disc image").arg(game));
-                if (!chosen.isEmpty())
-                    statusBar()->showMessage(QStringLiteral("%1 disc: %2").arg(game, discName(chosen)));
-            });
-        }
-        discMenu->addSeparator();
-        QAction *askEach = discMenu->addAction(QStringLiteral("Ask for the disc every time"));
-        askEach->setCheckable(true);
-        askEach->setChecked(QSettings().value(QStringLiteral("discs/askEveryTime"), false).toBool());
-        connect(askEach, &QAction::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("discs/askEveryTime"), on); });
-        discs->setMenu(discMenu);
-        return discs;
-    }
-
-    // Phones: the sidebar's game and category lists as drop-down lists (the lists stay, hidden, as the filters' state),
-    // and its game folder buttons in a row.
+    // Phones: the game and category lists as drop-down lists.
     QLayout *buildPhoneFilters(QWidget *parent)
     {
-        auto *rows = new QVBoxLayout();
-        rows->setSpacing(6);
         auto *filters = new QHBoxLayout();
         for (QListWidget *list : {game_, category_}) {
             auto *choice = new QComboBox(parent);
@@ -464,33 +456,140 @@ private:
             if (list == category_)
                 phoneCategory_ = choice;
         }
-        rows->addLayout(filters);
-        auto *folders = new QHBoxLayout();
-        folders->addWidget(label(QStringLiteral("Game folders"), "muted", parent));
+        return filters;
+    }
+
+    // A scrolling page of panels, for the Discs and More sections.
+    QVBoxLayout *scrollingPage(QWidget *parent, QWidget *&page, const QString &title, const QString &intro)
+    {
+        auto *scroll = new QScrollArea(parent);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setStyleSheet(QStringLiteral("QScrollArea { background: #101218; border: 0; }"));
+        auto *inner = new QWidget(scroll);
+        inner->setObjectName(QStringLiteral("workspace"));
+        scroll->setWidget(inner);
+        auto *column = new QVBoxLayout(inner);
+        column->setContentsMargins(phone ? 10 : 20, phone ? 12 : 20, phone ? 10 : 20, phone ? 10 : 14);
+        column->setSpacing(12);
+        auto *heading = label(title, phone ? "sectionTitle" : "pageTitle", inner);
+        column->addWidget(heading);
+        auto *about = label(intro, "muted", inner);
+        about->setWordWrap(true);
+        column->addWidget(about);
+        fingerScrolling(scroll);
+        page = scroll;
+        return column;
+    }
+
+    // A titled panel with a line of explanation, inside a scrolling page.
+    QVBoxLayout *panel(QVBoxLayout *column, const QString &title, const QString &text)
+    {
+        auto *frame = new QFrame(column->parentWidget());
+        frame->setObjectName(QStringLiteral("panel"));
+        auto *box = new QVBoxLayout(frame);
+        box->setContentsMargins(14, 12, 14, 14);
+        box->setSpacing(8);
+        box->addWidget(label(title, "sectionTitle", frame));
+        if (!text.isEmpty()) {
+            auto *about = label(text, "muted", frame);
+            about->setWordWrap(true);
+            box->addWidget(about);
+        }
+        column->addWidget(frame);
+        return box;
+    }
+
+    QWidget *buildDiscsPage(QWidget *parent)
+    {
+        QWidget *page = nullptr;
+        auto *column = scrollingPage(parent, page, QStringLiteral("Disc cars and courses"),
+            QStringLiteral("Bring cars and courses from your own Gran Turismo 3 and 4 discs into the Revisited games. The app reads "
+                           "your disc images; nothing is downloaded."));
+        auto *cars = panel(column, QStringLiteral("Disc cars"),
+            QStringLiteral("Choose the cars to convert. Cars already installed stay; new ones are added beside them."));
+        const auto add = [this](QVBoxLayout *box, const QString &text, const QString &hint, auto action) {
+            auto *button = new QPushButton(text, box->parentWidget());
+            button->setToolTip(hint);
+            button->setAccessibleName(text);
+            connect(button, &QPushButton::clicked, this, action);
+            box->addWidget(button);
+        };
+        add(cars, QStringLiteral("GT3 cars for GT4 Revisited"),
+            QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 Revisited"),
+            [this] { chooseDiscCars(QStringLiteral("gt4r")); });
+        add(cars, QStringLiteral("GT4 cars for GT3 Revisited"),
+            QStringLiteral("Choose cars from your Gran Turismo 4 disc and install them in GT3 Revisited"),
+            [this] { chooseDiscCars(QStringLiteral("gt3r")); });
+        auto *courses = panel(column, QStringLiteral("Disc courses"),
+            QStringLiteral("Race on Gran Turismo 4's courses in GT3 Revisited's custom races and Event creator."));
+        add(courses, QStringLiteral("GT4 courses for GT3 Revisited"),
+            QStringLiteral("Choose courses from your Gran Turismo 4 disc and install them in GT3 Revisited"),
+            [this] { chooseDiscCars(QStringLiteral("gt3r"), true); });
+        // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
+        auto *discs = panel(column, QStringLiteral("Disc images"),
+            QStringLiteral("The app remembers the disc images you choose. Pick another, such as another region's disc, here."));
         for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
-            auto *button = new QPushButton(gameProfile(key).label, parent);
+            const QString game = key == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") : QStringLiteral("Gran Turismo 4");
+            add(discs, QStringLiteral("Choose %1 disc…").arg(game), QStringLiteral("Choose your %1 disc image").arg(game), [this, key, game] {
+                const QString chosen = chooseDisc(key, QStringLiteral("Choose your %1 disc image").arg(game));
+                if (!chosen.isEmpty())
+                    statusBar()->showMessage(QStringLiteral("%1 disc: %2").arg(game, discName(chosen)));
+            });
+        }
+        auto *askEach = new QCheckBox(QStringLiteral("Ask for the disc every time"), discs->parentWidget());
+        askEach->setChecked(QSettings().value(QStringLiteral("discs/askEveryTime"), false).toBool());
+        connect(askEach, &QCheckBox::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("discs/askEveryTime"), on); });
+        discs->addWidget(askEach);
+        column->addStretch();
+        return page;
+    }
+
+    QWidget *buildMorePage(QWidget *parent)
+    {
+        QWidget *page = nullptr;
+        auto *column = scrollingPage(parent, page, QStringLiteral("More"),
+            QStringLiteral("Game folders, sharing your own mods, settings and support."));
+        auto *folders = panel(column, QStringLiteral("Game folders"),
+            QStringLiteral("Open a game's mods folder, or choose where the game keeps it."));
+        auto *folderRow = new QHBoxLayout();
+        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+            auto *button = new QPushButton(gameProfile(key).label, folders->parentWidget());
+            button->setAccessibleName(QStringLiteral("%1 mods folder").arg(gameProfile(key).label));
             connect(button, &QPushButton::clicked, this, [this, key] { openGameFolder(key); });
-            folders->addWidget(button, 1);
+            folderRow->addWidget(button, 1);
         }
-        rows->addLayout(folders);
-        auto *cars = new QHBoxLayout();
-        cars->addWidget(label(QStringLiteral("Disc cars"), "muted", parent));
-        for (const QString &key : {QStringLiteral("gt4r"), QStringLiteral("gt3r")}) {
-            auto *button = new QPushButton(key == QStringLiteral("gt4r") ? QStringLiteral("GT3 → GT4R") : QStringLiteral("GT4 → GT3R"), parent);
-            button->setAccessibleName(key == QStringLiteral("gt4r") ? QStringLiteral("GT3 cars for GT4R") : QStringLiteral("GT4 cars for GT3R"));
-            connect(button, &QPushButton::clicked, this, [this, key] { chooseDiscCars(key); });
-            cars->addWidget(button, 1);
-        }
-        cars->addWidget(discButton(QStringLiteral("Disc…"), parent));
-        rows->addLayout(cars);
-        auto *courses = new QHBoxLayout();
-        courses->addWidget(label(QStringLiteral("Disc courses"), "muted", parent));
-        auto *button = new QPushButton(QStringLiteral("GT4 → GT3R"), parent);
-        button->setAccessibleName(QStringLiteral("GT4 courses for GT3R"));
-        connect(button, &QPushButton::clicked, this, [this] { chooseDiscCars(QStringLiteral("gt3r"), true); });
-        courses->addWidget(button, 1);
-        rows->addLayout(courses);
-        return rows;
+        folders->addLayout(folderRow);
+        auto *share = panel(column, QStringLiteral("Share a mod"),
+            QStringLiteral("Submit a car or other mod to gtmods.site. Submissions are checked before they appear."));
+        auto *upload = new QPushButton(QStringLiteral("Upload a mod"), share->parentWidget());
+        upload->setObjectName(QStringLiteral("uploadButton"));
+        connect(upload, &QPushButton::clicked, this, [this] { account_->showUpload(this, stats_); });
+        share->addWidget(upload);
+        auto *setup = panel(column, QStringLiteral("Settings"),
+            QStringLiteral("Your gtmods.site account, installed mod counts and the app's version."));
+        auto *settings = new QPushButton(QStringLiteral("Settings"), setup->parentWidget());
+        settings->setObjectName(QStringLiteral("settingsButton"));
+        connect(settings, &QPushButton::clicked, this, [this] { account_->showSettings(this, stats_); });
+        setup->addWidget(settings);
+        auto *help = panel(column, QStringLiteral("Support"),
+            QStringLiteral("The app, the mod repository and gtmods.site run on donations and sponsorship."));
+        auto *support = new QPushButton(QStringLiteral("Support This App"), help->parentWidget());
+        connect(support, &QPushButton::clicked, this, [this] { account_->showSettings(this, stats_, false, true); });
+        help->addWidget(support);
+        column->addStretch();
+        return page;
+    }
+
+    void showSection(int section, bool installed = false)
+    {
+        discoverTab_->setChecked(section == 0 && !installed);
+        installedTab_->setChecked(section == 0 && installed);
+        discsTab_->setChecked(section == 1);
+        moreTab_->setChecked(section == 2);
+        sections_->setCurrentIndex(section);
+        if (section == 0)
+            changeView(installed);
     }
 
     QWidget *buildDetails(QWidget *parent)
@@ -517,6 +616,7 @@ private:
         details_ = new QPlainTextEdit(panel);
         details_->setReadOnly(true);
         details_->setAccessibleName(QStringLiteral("Mod description and release notes"));
+        fingerScrolling(details_);
         layout->addWidget(details_, 1);
 
         auto *actions = new QHBoxLayout();
@@ -665,8 +765,6 @@ private:
 
     void changeView(bool installed)
     {
-        discoverTab_->setChecked(!installed);
-        installedTab_->setChecked(installed);
         if (installedOnly_ == installed)
             return;
         installedOnly_ = installed;
@@ -961,12 +1059,22 @@ private:
         const QString folder = gameFolder(entry.game, false);
         if (folder.isEmpty())
             return;
-        bool ok = false;
-        QString name = QInputDialog::getText(this, QStringLiteral("Rename folder"),
-            QStringLiteral("New name for %1 in the %2 mods folder.\n\nUse letters, numbers, dots, dashes and underscores (spaces become "
-                           "underscores). The set stays installed as its own group, and the next import from this disc starts a new "
-                           "folder.").arg(entry.folder, profile.label), QLineEdit::Normal, entry.folder, &ok).trimmed();
-        if (!ok || name.isEmpty() || name == entry.folder)
+        QInputDialog ask(this);
+        ask.setWindowTitle(QStringLiteral("Rename folder"));
+        ask.setLabelText(QStringLiteral("New name for %1 in the %2 mods folder.\n\nUse letters, numbers, dots, dashes and underscores (spaces "
+                                        "become underscores). The set stays installed as its own group, and the next import from this "
+                                        "disc starts a new folder.").arg(entry.folder, profile.label));
+        ask.setTextValue(entry.folder);
+        // The explanation wraps, so the dialog fits a phone screen and its OK button stays in view.
+        for (auto *text : ask.findChildren<QLabel *>())
+            text->setWordWrap(true);
+        ask.setMaximumWidth(phone ? width() - 32 : 640);
+        if (phone)
+            ask.setMinimumWidth(width() - 32);
+        if (ask.exec() != QDialog::Accepted)
+            return;
+        QString name = ask.textValue().trimmed();
+        if (name.isEmpty() || name == entry.folder)
             return;
         name.replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral("_"));
         static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"));
@@ -1547,6 +1655,9 @@ private:
         search->setPlaceholderText(QStringLiteral("Search %1").arg(what));
         search->setAccessibleName(QStringLiteral("Search %1").arg(what));
         search->setClearButtonEnabled(true);
+        // Phones: the keyboard opens when the search box is tapped, not as soon as the list appears.
+        if (phone)
+            search->setFocusPolicy(Qt::ClickFocus);
         layout->addWidget(search);
         auto *list = new QListWidget(&dialog);
         list->setAccessibleName(QStringLiteral("Disc %1").arg(what));
@@ -1591,8 +1702,16 @@ private:
         }
         if (phone) {
             // A finger chooses a car by its row: the check box alone is too small a target.
-            list->setStyleSheet(QStringLiteral("QListWidget::indicator { width: 26px; height: 26px; }"));
+            fingerScrolling(list);
+            auto *checks = new LargeCheckStyle;
+            checks->setParent(list);
+            list->setStyle(checks);
+            const QSize tall(0, list->fontMetrics().height() * 2);
+            for (int i = 0; i < list->count(); ++i)
+                list->item(i)->setSizeHint(tall);
             connect(list, &QListWidget::itemClicked, list, [](QListWidgetItem *row) {
+                if (!(row->flags() & Qt::ItemIsEnabled))
+                    return; // a car another mod installed stays as it is
                 row->setCheckState(row->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
             });
         }
@@ -2025,6 +2144,10 @@ private:
     QLabel *listTitle_;
     QPushButton *discoverTab_;
     QPushButton *installedTab_;
+    QPushButton *discsTab_;
+    QPushButton *moreTab_;
+    QStackedWidget *sections_;
+    AccountPanel::Stats stats_;
     QLabel *title_;
     QLabel *meta_;
     QLabel *screenshot_;

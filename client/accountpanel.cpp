@@ -24,6 +24,9 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QScroller>
+#include <QSettings>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <memory>
 
@@ -54,6 +57,8 @@ QWidget *scrollContents(QDialog &dialog, QVBoxLayout *layout) {
     layout->addWidget(scroll, 1);
 #ifdef Q_OS_ANDROID
     dialog.setWindowState(Qt::WindowMaximized);
+    // A finger drags the page (Qt's widgets otherwise scroll only by their scroll bars).
+    QScroller::grabGesture(scroll->viewport(), QScroller::LeftMouseButtonGesture);
 #endif
     return content;
 }
@@ -64,6 +69,51 @@ QPushButton *linkButton(const QString &title, const QUrl &url, QWidget *parent) 
     QObject::connect(button, &QPushButton::clicked, button, [url] { QDesktopServices::openUrl(url); });
     return button;
 }
+
+// The three ways to support the app, as in Settings and the support notice.
+void addSupportLinks(QVBoxLayout *layout, QWidget *parent) {
+    // Cash App, Venmo, then BuyMeACoffee, each in its own brand colour.
+    const auto add = [layout, parent](const QString &title, const char *url, const char *style) {
+        auto *button = linkButton(title, QUrl(QString::fromLatin1(url)), parent);
+        button->setStyleSheet(QString::fromLatin1(style));
+        layout->addWidget(button);
+    };
+    add(QStringLiteral("Cash App"), "https://cash.app/$DylanHarkleroad4",
+        "QPushButton { background: #00d632; border-color: #00b82b; color: #ffffff; font-weight: bold; }"
+        "QPushButton:hover { background: #12e544; }");
+    add(QStringLiteral("Venmo"), "https://venmo.com/u/DHarkleroad",
+        "QPushButton { background: #008cff; border-color: #0074d4; color: #ffffff; font-weight: bold; }"
+        "QPushButton:hover { background: #1f9bff; }");
+    add(QStringLiteral("BuyMeACoffee"), "https://www.buymeacoffee.com/sxdot",
+        "QPushButton { background: #ffdd00; border-color: #e0c200; color: #151515; font-weight: bold; }"
+        "QPushButton:hover { background: #ffe433; }");
+}
+}
+
+void showSupportNoticeOnce(QWidget *parent) {
+    const QString version = QCoreApplication::applicationVersion();
+    QSettings settings;
+    if (version.isEmpty() || settings.value(QStringLiteral("support/noticeShownFor")).toString() == version)
+        return;
+    settings.setValue(QStringLiteral("support/noticeShownFor"), version);
+    QDialog dialog(parent);
+    dialog.setObjectName(QStringLiteral("supportNotice"));
+    dialog.setWindowTitle(QStringLiteral("Support GT Mod Manager"));
+    dialog.setStyleSheet(desktopTheme());
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setSpacing(10);
+    layout->addWidget(message(QStringLiteral("The GT Mod Manager app, its mod repository and gtmods.site depend on donations and "
+                                             "sponsorship to keep running. They pay for hosting and for continued development."), &dialog));
+    layout->addWidget(message(QStringLiteral("If the app is useful to you, please consider supporting it:"), &dialog));
+    addSupportLinks(layout, &dialog);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    buttons->button(QDialogButtonBox::Close)->setText(QStringLiteral("Not now"));
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    // Wrapped text: the notice fits a phone screen.
+    dialog.setMaximumWidth(parent && parent->width() < 600 ? parent->width() - 24 : 520);
+    dialog.setMinimumWidth(qMin(420, parent ? parent->width() - 24 : 420));
+    dialog.exec();
 }
 
 AccountPanel::AccountPanel(const QUrl &origin, QObject *parent)
@@ -111,7 +161,7 @@ void AccountPanel::json(const QString &path, QObject *context, Result completion
     readJson(post ? network_.post(req, body) : network_.get(req), context, std::move(completion));
 }
 
-bool AccountPanel::showSettings(QWidget *parent, const Stats &stats, bool forUpload) {
+bool AccountPanel::showSettings(QWidget *parent, const Stats &stats, bool forUpload, bool showSupport) {
     QDialog dialog(parent);
     dialog.setObjectName(QStringLiteral("settingsDialog"));
     dialog.setWindowTitle(QStringLiteral("Settings"));
@@ -160,18 +210,19 @@ bool AccountPanel::showSettings(QWidget *parent, const Stats &stats, bool forUpl
     layout->addWidget(installed);
     stats(gt3, gt4);
 
-    auto *about = new QGroupBox(QStringLiteral("About & support"), content);
+    auto *about = new QGroupBox(QStringLiteral("About && support"), content);
     auto *support = new QVBoxLayout(about);
     support->addWidget(message(QStringLiteral("GT Mod Manager %1").arg(QCoreApplication::applicationVersion()), about));
     support->addWidget(message(QStringLiteral("Made by Dylan Harkleroad aka sxdot."), about));
     support->addWidget(linkButton(QStringLiteral("Visit gtmods.site"), QUrl(QStringLiteral("https://gtmods.site")), about));
     support->addWidget(message(QStringLiteral("Support the app and its hosting"), about));
-    auto *coffee = linkButton(QStringLiteral("BuyMeACoffee"), QUrl(QStringLiteral("https://www.buymeacoffee.com/sxdot")), about);
-    coffee->setStyleSheet(QStringLiteral("QPushButton { background: #ffdd00; color: #151515; font-weight: bold; }"));
-    support->addWidget(coffee);
-    support->addWidget(linkButton(QStringLiteral("Cash App"), QUrl(QStringLiteral("https://cash.app/$DylanHarkleroad4")), about));
-    support->addWidget(linkButton(QStringLiteral("Venmo"), QUrl(QStringLiteral("https://venmo.com/u/DHarkleroad")), about));
+    addSupportLinks(support, about);
     layout->addWidget(about);
+    if (showSupport) {
+        // Opened from Support This App: start at the support links.
+        auto *scroll = dialog.findChild<QScrollArea *>();
+        QTimer::singleShot(0, &dialog, [scroll, about] { scroll->ensureWidgetVisible(about, 0, 0); });
+    }
     layout->addStretch();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
     outer->addWidget(buttons);

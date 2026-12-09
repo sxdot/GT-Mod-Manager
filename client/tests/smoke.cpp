@@ -243,7 +243,10 @@ int main(int argc, char **argv)
         qCritical() << "Installing from the native app failed:" << window->statusBar()->currentMessage();
         return 1;
     }
-    auto *installedTab = findButton(QStringLiteral("Installed mods"));
+    QPushButton *installedTab = nullptr;
+    for (auto *button : window->findChildren<QPushButton *>(QStringLiteral("navTab")))
+        if (button->text() == QStringLiteral("Installed"))
+            installedTab = button;
     if (!installedTab) {
         qCritical() << "Installed mods view is missing.";
         return 1;

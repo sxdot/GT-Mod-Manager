@@ -12,11 +12,16 @@ class QNetworkReply;
 class QWidget;
 
 // Website sessions live in this object's cookie jar; passwords are never saved.
+// Once per installed version (first start and after each update): asks the player to support the app, with the
+// support links.
+void showSupportNoticeOnce(QWidget *parent);
+
 class AccountPanel final : public QObject {
 public:
     using Stats = std::function<void(QLabel *, QLabel *)>;
     explicit AccountPanel(const QUrl &origin, QObject *parent = nullptr);
-    bool showSettings(QWidget *parent, const Stats &stats, bool forUpload = false);
+    // showSupport scrolls to the support links.
+    bool showSettings(QWidget *parent, const Stats &stats, bool forUpload = false, bool showSupport = false);
     void showUpload(QWidget *parent, const Stats &stats);
 
 private:
