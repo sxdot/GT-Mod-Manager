@@ -296,13 +296,35 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 			}
 			// Disc car imports add to the existing set. Only the selected cars were converted;
 			// carry the remaining files into the transaction before replacing the folder.
+			// The set's folder is kept even when the app has no record of it (a mods folder
+			// copied from another device, a lost state directory): imports never drop cars.
 			_, slug, _ := strings.Cut(opts.Key, "-")
-			if installed && discCarsSlug.MatchString(slug) {
+			if discCarsSlug.MatchString(slug) {
+				owned := make(map[string]bool)
+				for key, other := range db.Mods {
+					if key != opts.Key {
+						for _, dir := range other.Current.Folders {
+							owned[strings.ToLower(dir.ID)] = true
+						}
+					}
+				}
 				for i := range next.Folders {
 					dir := &next.Folders[i]
-					if managed[strings.ToLower(dir.ID)] {
+					id := strings.ToLower(dir.ID)
+					source := ""
+					if managed[id] {
+						source = dir.ID
+					} else if !owned[id] {
+						if source, err = m.existing(dir.ID); err != nil {
+							return nil, err
+						}
+					}
+					if source != "" {
+						if info, err := m.fs.Lstat(filepath.Join(m.mods, source)); err != nil || !info.IsDir() {
+							continue
+						}
 						destination := filepath.Join(incoming, dir.ID)
-						if err := preserveDiscFiles(ctx, m.fs, filepath.Join(m.mods, dir.ID), destination); err != nil {
+						if err := preserveDiscFiles(ctx, m.fs, filepath.Join(m.mods, source), destination); err != nil {
 							return nil, err
 						}
 						dir.Hash, err = fingerprint(m.fs, destination)
