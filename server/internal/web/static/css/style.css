@@ -759,24 +759,47 @@ dialog .checkbox-label input {
     grid-area: support;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    justify-content: center;
     gap: 10px;
-    min-width: 0;
+    width: 230px;
 }
-.hero-support a {
-    display: block;
-    max-width: 100%;
-    border-radius: 6px;
+.support-button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 16px;
+    border-radius: 10px;
+    text-decoration: none;
+    transition: filter .15s, transform .15s;
 }
-.hero-support a:focus-visible {
+.support-button svg { width: 24px; height: 24px; flex-shrink: 0; }
+.support-button .support-mark {
+    width: 24px;
+    flex-shrink: 0;
+    font-size: 26px;
+    font-weight: 900;
+    font-style: italic;
+    line-height: 1;
+    text-align: center;
+}
+.support-button span { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.support-button strong { font-size: 14px; }
+.support-button small {
+    font-size: 12px;
+    opacity: .85;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.support-button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.support-button:focus-visible {
     outline: 2px solid #91bbff;
     outline-offset: 3px;
 }
-.hero-support img {
-    display: block;
-    max-width: 100%;
-    height: auto;
-}
+.support-cashapp { background: #00d64f; color: #04210f; }
+.support-venmo { background: #008cff; color: #fff; }
+.support-buymeacoffee { background: #ffdd00; color: #1b1400; }
 .hero-home .hero-donors { grid-area: donors; }
 .hero-copy { min-width: 0; }
 .hero-copy p { margin-bottom: 0; }
@@ -810,8 +833,7 @@ dialog .checkbox-label input {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas: "copy" "support" "donors";
     }
-    .hero-support { align-items: stretch; }
-    .hero-support img { margin: 0 auto; }
+    .hero-support { width: 100%; max-width: 320px; justify-self: center; }
     .hero-donors {
         border-left: 0;
         border-top: 1px solid var(--border);

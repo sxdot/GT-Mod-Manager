@@ -2,6 +2,11 @@
 
 ## December 9, 2026: Support buttons beside the donors
 
+Follow-up: the three README badge images had different widths, so they are now
+equal-size page buttons (230 by 52 pixels) in each service's colour with its
+logo, name and handle; Venmo uses a "V" mark since its logo is a wordmark. Same
+links as the README. Checked in a local preview at 1600, 1100 and 375px wide.
+
 Removed the Buy Me a Coffee button from the header of the home, race calendar
 and mod pages. The home page introduction now shows Cash App, Venmo and Buy Me
 a Coffee buttons, in that order, to the left of the donor list, with the same
