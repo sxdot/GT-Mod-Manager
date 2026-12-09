@@ -74,23 +74,6 @@ a {
     white-space: nowrap;
 }
 
-.coffee-support {
-    display: inline-flex;
-    flex-shrink: 0;
-    border-radius: 8px;
-}
-
-.coffee-support img {
-    display: block;
-    width: 188px;
-    height: 40px;
-}
-
-.coffee-support:focus-visible {
-    outline: 2px solid #91bbff;
-    outline-offset: 3px;
-}
-
 .brand {
     display: flex;
     align-items: center;
@@ -766,11 +749,35 @@ dialog .checkbox-label input {
 
 .hero-home {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(220px, 270px);
+    grid-template-columns: minmax(0, 1fr) auto minmax(220px, 270px);
+    grid-template-areas: "copy support donors";
     align-items: center;
     gap: 32px;
 }
-
+.hero-home .hero-copy { grid-area: copy; }
+.hero-support {
+    grid-area: support;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+}
+.hero-support a {
+    display: block;
+    max-width: 100%;
+    border-radius: 6px;
+}
+.hero-support a:focus-visible {
+    outline: 2px solid #91bbff;
+    outline-offset: 3px;
+}
+.hero-support img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+.hero-home .hero-donors { grid-area: donors; }
 .hero-copy { min-width: 0; }
 .hero-copy p { margin-bottom: 0; }
 .hero-donors {
@@ -791,8 +798,20 @@ dialog .checkbox-label input {
 }
 .hero-donors li + li { border-top: 1px solid var(--border); }
 .hero-donors strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-@media (max-width: 1000px) {
-    .hero-home { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+@media (max-width: 1400px) {
+    .hero-home {
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-areas: "copy copy" "support donors";
+        gap: 24px 32px;
+    }
+}
+@media (max-width: 700px) {
+    .hero-home {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "copy" "support" "donors";
+    }
+    .hero-support { align-items: stretch; }
+    .hero-support img { margin: 0 auto; }
     .hero-donors {
         border-left: 0;
         border-top: 1px solid var(--border);

@@ -1,5 +1,17 @@
 # Development status
 
+## December 9, 2026: Support buttons beside the donors
+
+Removed the Buy Me a Coffee button from the header of the home, race calendar
+and mod pages. The home page introduction now shows Cash App, Venmo and Buy Me
+a Coffee buttons, in that order, to the left of the donor list, with the same
+badge images and links as the top of the README. Above 1400px the text, buttons
+and donors sit side by side; from 701 to 1400px the buttons and donors share a
+row below the text; on phones they stack. `/coffee.svg` stays for the README.
+
+Validation: gofmt, vet, web package tests and build in the podman container;
+local preview at 1600, 1450, 1100 and 375px wide.
+
 ## December 9, 2026: Second trusted uploader
 
 `AUTO_APPROVE_USERS` now lists FRR35H (user 10) and super_bear_arabic (user 13).
