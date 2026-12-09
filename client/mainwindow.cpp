@@ -211,6 +211,12 @@ public:
         auto *layout = new QVBoxLayout(body);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
+        // Phones: the window never grows past the screen to fit its contents (it would be drawn shifted from where
+        // touches land); pages scroll instead.
+        if (phone) {
+            layout->setSizeConstraint(QLayout::SetNoConstraint);
+            body->setMinimumSize(1, 1);
+        }
 
         auto *topbar = new QWidget(body);
         topbar->setObjectName(QStringLiteral("topbar"));
@@ -353,9 +359,14 @@ private:
         auto *content = new QVBoxLayout(main);
         content->setContentsMargins(phone ? 10 : 20, phone ? 10 : 20, phone ? 10 : 20, phone ? 8 : 14);
         content->setSpacing(phone ? 8 : 12);
+        QWidget *phoneFilters = nullptr;
         if (phone) {
             filters->hide();
-            content->addLayout(buildPhoneFilters(main));
+            phoneFilters = new QWidget(main);
+            auto *filterRow = buildPhoneFilters(phoneFilters);
+            filterRow->setContentsMargins(0, 0, 0, 0);
+            phoneFilters->setLayout(filterRow);
+            content->addWidget(phoneFilters);
         }
         auto *hero = new QFrame(main);
         hero->setObjectName(QStringLiteral("hero"));
@@ -368,6 +379,10 @@ private:
         search_->setPlaceholderText(QStringLiteral("Search mods"));
         search_->setAccessibleName(QStringLiteral("Search mods"));
         search_->setMaxLength(80);
+        // Phones: the search box takes the focus (and opens the keyboard) only when tapped. Focus moved into it by
+        // the app asks Android for the keyboard and leaves the window drawn shifted from where touches land.
+        if (phone)
+            search_->setFocusPolicy(Qt::ClickFocus);
         intro->addWidget(search_);
         content->addWidget(hero);
 
@@ -393,9 +408,25 @@ private:
             columns->hide();
             pages_ = pages;
             pages->addWidget(catalog);
-            pages->addWidget(buildDetails(pages));
+            // The details scroll: the pages stack is as tall as its tallest page, and a window taller than the screen
+            // is drawn shifted from where touches land.
+            auto *detailsScroll = new QScrollArea(pages);
+            detailsScroll->setWidgetResizable(true);
+            detailsScroll->setFrameShape(QFrame::NoFrame);
+            detailsScroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; border: 0; }"));
+            detailsScroll->setWidget(buildDetails(detailsScroll));
+            fingerScrolling(detailsScroll);
+            pages->addWidget(detailsScroll);
             content->addWidget(pages, 1);
             connect(list_, &QListWidget::itemClicked, this, [pages] { pages->setCurrentIndex(1); });
+            // A mod's details get the whole height: the filters and search box hide until Back. (Taller than the
+            // screen, the window is drawn shifted from where touches land.)
+            connect(pages, &QStackedWidget::currentChanged, this, [this, phoneFilters, hero](int page) {
+                phoneFilters->setVisible(page == 0);
+                hero->setVisible(page == 0);
+                if (page == 0)
+                    list_->setFocus();
+            });
         } else {
             pages->hide();
             columns->addWidget(catalog);
