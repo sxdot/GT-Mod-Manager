@@ -20,7 +20,12 @@ jobs:
           go-version-file: go.mod
       - run: go test -p 2 -count=1 ./server/...
       - run: go vet ./server/...
-      - run: go build -p 2 -trimpath ./server/cmd/gtmodrepo
+      - run: CGO_ENABLED=0 go build -p 2 -trimpath ./server/cmd/gtmodrepo
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gtmodrepo-linux-x64
+          path: gtmodrepo
+          if-no-files-found: error
 
   desktop-linux:
     runs-on: ubuntu-24.04
