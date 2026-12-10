@@ -139,6 +139,8 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		}
 	})
 
+	registerJoinRoutes(mux, templates, stylesVersion)
+
 	mux.HandleFunc("GET /races", func(w http.ResponseWriter, r *http.Request) {
 		setPageHeaders(w)
 		page := struct{ StylesVersion, ScriptVersion string }{stylesVersion, racesVersion}

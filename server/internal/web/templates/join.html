@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <meta name="robots" content="noindex">
+    <title>Join {{.Code}} · {{.Name}}</title>
+    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand-and-support">
+    <a href="/" class="brand"><span class="logo">GT</span><span>MOD MANAGER</span></a>
+    </div>
+    <nav>
+        <a href="/">Discover</a>
+        <a href="/races">Races</a>
+    </nav>
+</header>
+<main class="races-page">
+    <section class="hero">
+        <div class="eyebrow">{{.Name}} ONLINE BATTLE</div>
+        <h1>Join session {{.Code}}</h1>
+        <p>Opening {{.Name}}… Your browser may ask first whether to open the game.</p>
+        <p><a class="primary" id="open" href="{{.Link}}">Open in {{.Name}}</a></p>
+        <p>Nothing happened? Run {{.Name}} once so it can open these links (version with join links or newer),
+            or open Online battle → Join with a code and type <strong>{{.Code}}</strong>.</p>
+    </section>
+</main>
+<script>
+    window.location.href = document.getElementById("open").href;
+</script>
+</body>
+</html>
