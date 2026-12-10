@@ -181,5 +181,5 @@ custom races and the Event creator. GT3 Revisited 0.9.4 and older ignore them.
 - **Surface.** GT4's dirt and snow courses are `dirt`, dry and wet ones `tarmac`.
 - **Name and pictures.** The disc's menu name without accents; logo, tile and map from `piece/crs_logo` and `crs_map`, the
   still from `mpeg/main/course.ipic`. A reversed course uses the forward course's where it has none.
-- **Not listed.** Photo locations, gymkhana pads, the drag strip, the test course's license sections, the Fuji slalom and
-  Sarthe's separate 24-hour files.
+- **Not listed.** Photo locations, the test course's license sections, the Fuji slalom and Sarthe's separate 24-hour
+  files. The gymkhana pads and the Las Vegas drag strip are listed.

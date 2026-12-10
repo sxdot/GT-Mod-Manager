@@ -45,6 +45,7 @@ func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/admin/events/{id}", a.eventSave)
 	mux.HandleFunc("DELETE /api/v1/admin/events/{id}", a.eventRemove)
 	mux.HandleFunc("GET /api/v1/categories", a.categories)
+	mux.HandleFunc("GET /api/v1/catalog/filters", a.catalogFilters)
 	mux.HandleFunc("GET /api/v1/admin/catalog", a.list)
 	mux.HandleFunc("GET /api/v1/admin/catalog/{id}", a.detail)
 	mux.HandleFunc("PUT /api/v1/admin/catalog/{id}", a.save)
@@ -100,6 +101,47 @@ func (a *CMSAPI) categories(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-cache")
 	respond(w, 200, c)
+}
+
+// catalogFilterCategory is a category with the makes it expands into (Cars only).
+type catalogFilterCategory struct {
+	database.Category
+	Makes []database.Make `json:"makes,omitempty"`
+}
+
+// catalogFilters is the website's sidebar for the app: categories (Cars with its makes), then collections with theirs.
+func (a *CMSAPI) catalogFilters(w http.ResponseWriter, r *http.Request) {
+	categories, err := database.Categories(r.Context(), a.Auth.DB)
+	if err != nil {
+		fail(w, 500, "Could not load categories")
+		return
+	}
+	carMakes, err := database.CarMakes(r.Context(), a.Auth.DB)
+	if err != nil {
+		fail(w, 500, "Could not load makes")
+		return
+	}
+	collections, err := database.Collections(r.Context(), a.Auth.DB)
+	if err != nil {
+		fail(w, 500, "Could not load collections")
+		return
+	}
+	out := struct {
+		Categories  []catalogFilterCategory `json:"categories"`
+		Collections []database.Collection   `json:"collections"`
+	}{Categories: []catalogFilterCategory{}, Collections: collections}
+	for _, c := range categories {
+		if !c.Active && c.ModCount == 0 {
+			continue // hidden on the website too
+		}
+		entry := catalogFilterCategory{Category: c}
+		if c.Slug == "cars" {
+			entry.Makes = carMakes
+		}
+		out.Categories = append(out.Categories, entry)
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	respond(w, 200, out)
 }
 
 type cmsVersion struct {

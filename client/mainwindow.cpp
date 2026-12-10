@@ -291,7 +291,7 @@ public:
         });
         connect(searchTimer, &QTimer::timeout, this, [this] { loadCatalog(); });
         connect(game_, &QListWidget::currentRowChanged, this, [this] { loadCatalog(); });
-        connect(category_, &QListWidget::currentRowChanged, this, [this] { loadCatalog(); });
+        connect(category_, &QListWidget::currentRowChanged, this, [this](int row) { chooseCategory(row); });
         connect(refresh, &QPushButton::clicked, this, [this] { loadCategories(); loadCatalog(); });
         connect(more_, &QPushButton::clicked, this, [this] { loadCatalog(true); });
         connect(list_, &QListWidget::currentRowChanged, this, [this] { selectMod(); });
@@ -466,7 +466,7 @@ private:
         category_->setAccessibleName(QStringLiteral("Category filter"));
         // The site's categories, as last fetched (loadCategories), so the list shows them before the site answers and
         // offline; the built-in ones before the first fetch.
-        setCategories(QJsonDocument::fromJson(QSettings().value(QStringLiteral("catalog/categories")).toByteArray()).array());
+        setCategories(QJsonDocument::fromJson(QSettings().value(QStringLiteral("catalog/filters")).toByteArray()).object());
         filters->addWidget(category_, 1);
         return sidebar;
     }
@@ -724,33 +724,100 @@ private:
         });
     }
 
-    // Fills the category filter from the site's /api/v1/categories list (active ones, in the site's order), keeping
-    // the chosen category when it is still there. An empty list gives the built-in categories.
-    void setCategories(QJsonArray categories)
+    // The category filter mirrors the website's sidebar: the categories, then the collections (GT4 Rebadged). Cars and
+    // each collection expand into their makes while chosen. Rows carry the filter kind and its slug.
+    struct FilterGroup {
+        QString slug, label;
+        bool collection = false;
+        QList<std::pair<QString, QString>> makes; // label, slug
+    };
+    enum { FilterKindRole = Qt::UserRole + 1 };
+
+    // Takes the site's /api/v1/catalog/filters answer ({categories, collections}); an object without categories gives
+    // the built-in ones. Keeps the chosen filters when they are still there.
+    void setCategories(const QJsonObject &filters)
     {
-        QList<std::pair<QString, QString>> rows; // label, slug
         static const QRegularExpression slug(QStringLiteral("^[a-z0-9][a-z0-9-]{0,79}$"));
-        for (const auto &value : categories) {
-            const auto object = value.toObject();
-            const QString key = object.value(QStringLiteral("slug")).toString();
-            const QString title = object.value(QStringLiteral("label")).toString().trimmed();
-            if (object.value(QStringLiteral("active")).toBool(true) && slug.match(key).hasMatch())
-                rows.append({title.isEmpty() ? key : title, key});
-        }
-        if (rows.isEmpty()) {
+        const auto groups = [](const QJsonValue &list, bool collection) {
+            QList<FilterGroup> out;
+            for (const auto &value : list.toArray()) {
+                const auto object = value.toObject();
+                FilterGroup group;
+                group.slug = object.value(QStringLiteral("slug")).toString();
+                group.label = object.value(QStringLiteral("label")).toString().trimmed();
+                group.collection = collection;
+                if (!object.value(QStringLiteral("active")).toBool(true) || !slug.match(group.slug).hasMatch())
+                    continue;
+                if (group.label.isEmpty())
+                    group.label = group.slug;
+                for (const auto &make : object.value(QStringLiteral("makes")).toArray()) {
+                    const auto m = make.toObject();
+                    const QString key = m.value(QStringLiteral("slug")).toString();
+                    if (!slug.match(key).hasMatch())
+                        continue;
+                    const QString title = m.value(QStringLiteral("label")).toString().trimmed();
+                    const qint64 count = m.value(QStringLiteral("mod_count")).toInteger();
+                    group.makes.append({(title.isEmpty() ? key : title) +
+                                        (count > 0 ? QStringLiteral("  (%1)").arg(count) : QString()), key});
+                }
+                out.append(group);
+            }
+            return out;
+        };
+        filterGroups_ = groups(filters.value(QStringLiteral("categories")), false);
+        if (filterGroups_.isEmpty()) {
             for (const char *name : {"Textures", "Liveries", "Cars", "Tracks", "Audio", "Gameplay", "Utilities", "Extras"})
-                rows.append({QString::fromLatin1(name), QString::fromLatin1(name).toLower()});
+                filterGroups_.append({QString::fromLatin1(name).toLower(), QString::fromLatin1(name), false, {}});
         }
-        const QString chosen = filterValue(category_);
+        filterGroups_ += groups(filters.value(QStringLiteral("collections")), true);
+
+        // Drop choices the site no longer has.
+        const FilterGroup *parent = chosenGroup();
+        const bool parentGone = parent == nullptr && !(catalogCategory_.isEmpty() && catalogCollection_.isEmpty());
+        const bool makeGone = !catalogMake_.isEmpty() && (!parent ||
+            std::none_of(parent->makes.cbegin(), parent->makes.cend(), [this](const auto &m) { return m.second == catalogMake_; }));
+        if (parentGone)
+            catalogCategory_.clear(), catalogCollection_.clear();
+        if (parentGone || makeGone)
+            catalogMake_.clear();
+        showCategories();
+        if (parentGone || makeGone)
+            loadCatalog(); // the chosen filter is gone: show the rest
+    }
+
+    const FilterGroup *chosenGroup() const
+    {
+        for (const auto &group : filterGroups_) {
+            if (group.collection ? group.slug == catalogCollection_ : (catalogCollection_.isEmpty() && group.slug == catalogCategory_))
+                return &group;
+        }
+        return nullptr;
+    }
+
+    // Rebuilds the list (and the phones' drop-down) from the groups and the chosen filters.
+    void showCategories()
+    {
+        const FilterGroup *chosen = chosenGroup();
         int row = 0;
         {
             const QSignalBlocker block(category_);
             category_->clear();
-            addFilter(category_, QStringLiteral("All categories"));
-            for (const auto &[title, key] : rows) {
-                addFilter(category_, title, key);
-                if (key == chosen)
-                    row = category_->count() - 1;
+            const auto add = [this](const QString &title, const QString &kind, const QString &key) {
+                auto *item = new QListWidgetItem(title, category_);
+                item->setData(Qt::UserRole, key);
+                item->setData(FilterKindRole, kind);
+            };
+            add(QStringLiteral("All categories"), QStringLiteral("category"), {});
+            for (const auto &group : filterGroups_) {
+                add(group.label, group.collection ? QStringLiteral("collection") : QStringLiteral("category"), group.slug);
+                if (&group != chosen)
+                    continue;
+                row = category_->count() - 1;
+                for (const auto &[title, key] : group.makes) {
+                    add(QStringLiteral("    ") + title, QStringLiteral("make"), key);
+                    if (key == catalogMake_)
+                        row = category_->count() - 1;
+                }
             }
             category_->setCurrentRow(row);
         }
@@ -761,19 +828,49 @@ private:
                 phoneCategory_->addItem(category_->item(i)->text());
             phoneCategory_->setCurrentIndex(row);
         }
-        if (row == 0 && !chosen.isEmpty())
-            loadCatalog(); // the chosen category is gone: show them all
+    }
+
+    // A row was clicked: a category or collection replaces the filters (and shows its makes); a make narrows it.
+    void chooseCategory(int row)
+    {
+        const auto *item = category_->item(row);
+        if (!item)
+            return;
+        const QString kind = item->data(FilterKindRole).toString();
+        const QString key = item->data(Qt::UserRole).toString();
+        if (kind == QStringLiteral("make")) {
+            catalogMake_ = key;
+        } else {
+            catalogCategory_ = kind == QStringLiteral("category") ? key : QString();
+            catalogCollection_ = kind == QStringLiteral("collection") ? key : QString();
+            catalogMake_.clear();
+        }
+        // Rebuilt after this signal returns: the list is still delivering the click.
+        QTimer::singleShot(0, this, [this] { showCategories(); });
+        loadCatalog();
     }
 
     void loadCategories()
     {
-        readResponse(get(endpoint(QStringLiteral("/api/v1/categories"))), 256 * 1024,
+        readResponse(get(endpoint(QStringLiteral("/api/v1/catalog/filters"))), 256 * 1024,
                      [this](QNetworkReply *reply, const QByteArray &data) {
             const auto json = QJsonDocument::fromJson(data);
-            if (reply->error() != QNetworkReply::NoError || !json.isArray() || json.array().isEmpty())
-                return; // keep the last known list
-            QSettings().setValue(QStringLiteral("catalog/categories"), json.toJson(QJsonDocument::Compact));
-            setCategories(json.array());
+            if (reply->error() == QNetworkReply::NoError && json.isObject() &&
+                !json.object().value(QStringLiteral("categories")).toArray().isEmpty()) {
+                QSettings().setValue(QStringLiteral("catalog/filters"), json.toJson(QJsonDocument::Compact));
+                setCategories(json.object());
+                return;
+            }
+            // Sites from before makes: the plain category list.
+            readResponse(get(endpoint(QStringLiteral("/api/v1/categories"))), 256 * 1024,
+                         [this](QNetworkReply *reply, const QByteArray &data) {
+                const auto json = QJsonDocument::fromJson(data);
+                if (reply->error() != QNetworkReply::NoError || !json.isArray() || json.array().isEmpty())
+                    return; // keep the last known list
+                const QJsonObject filters{{QStringLiteral("categories"), json.array()}};
+                QSettings().setValue(QStringLiteral("catalog/filters"), QJsonDocument(filters).toJson(QJsonDocument::Compact));
+                setCategories(filters);
+            });
         });
     }
 
@@ -898,7 +995,11 @@ private:
         QUrl url = endpoint(QStringLiteral("/api/v1/mods"));
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("game"), filterValue(game_));
-        query.addQueryItem(QStringLiteral("category"), filterValue(category_));
+        query.addQueryItem(QStringLiteral("category"), catalogCategory_);
+        if (!catalogCollection_.isEmpty())
+            query.addQueryItem(QStringLiteral("collection"), catalogCollection_);
+        if (!catalogMake_.isEmpty())
+            query.addQueryItem(QStringLiteral("make"), catalogMake_);
         query.addQueryItem(QStringLiteral("q"), search_->text().trimmed());
         if (append)
             query.addQueryItem(QStringLiteral("before"), QString::fromLatin1(next_));
@@ -937,8 +1038,10 @@ private:
                     continue;
                 }
                 entries_.append(entry);
+                const QString makeLabel = object.value(QStringLiteral("make_label")).toString().left(40);
                 list_->addItem(entry.name + QStringLiteral("\n") + entry.version + QStringLiteral(" · ") +
-                               gameProfile(entry.game).label + QStringLiteral(" · ") + entry.category);
+                               gameProfile(entry.game).label + QStringLiteral(" · ") + entry.category +
+                               (makeLabel.isEmpty() ? QString() : QStringLiteral(" · ") + makeLabel));
             }
             next_ = reply->rawHeader(QByteArrayLiteral("X-GTMods-Next-Cursor"));
             more_->setVisible(next_.toLongLong() > 0);
@@ -2169,6 +2272,8 @@ private:
     QStackedWidget *pages_ = nullptr;
     QComboBox *phoneCategory_ = nullptr;
     QListWidget *category_;
+    QList<FilterGroup> filterGroups_;
+    QString catalogCategory_, catalogCollection_, catalogMake_;
     QLineEdit *search_;
     QListWidget *list_;
     QLabel *viewTitle_;

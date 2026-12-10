@@ -527,12 +527,12 @@ struct Circuit {
     int surface = 0; // COURSE +0x10: 0 dry, 1 wet, 2 dirt, 3 snow
 };
 
-// A circuit to race on: not a photo location, the gymkhana pads, a drag strip, a licence test's part of the test course, or
-// the second file of Sarthe for its 24 hours.
+// A course to drive: not a photo location, a licence test's part of the test course, or the second file of Sarthe for its
+// 24 hours. The gymkhana pads and the Las Vegas drag strip are listed too.
 bool circuit(const std::string& l) {
-    for (const char* p : {"ss_", "gymkhana", "testcourse_"})
+    for (const char* p : {"ss_", "testcourse_"})
         if (l.rfind(p, 0) == 0) return false;
-    return l != "fisco_slalom" && l != "lasvegas" && l != "sarthe24" && l != "sarthe_old24";
+    return l != "fisco_slalom" && l != "sarthe24" && l != "sarthe_old24";
 }
 
 std::vector<Circuit> circuits(gt4r::Disc& disc, const Reader& read) {
