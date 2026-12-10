@@ -614,6 +614,8 @@ const catalogStatus = document.getElementById("catalog-status");
 const catalogMore = document.getElementById("catalog-more");
 let catalogGame = "";
 let catalogCategory = "";
+let catalogMake = "";
+let catalogCollection = "";
 let catalogRequest;
 let searchTimer;
 
@@ -624,6 +626,8 @@ async function refreshCatalog(append = false) {
     const query = new URLSearchParams({
         game: catalogGame,
         category: catalogCategory,
+        make: catalogMake,
+        collection: catalogCollection,
         q: catalogSearch.value.trim()
     });
     if (append) query.set("before", catalogMore.dataset.next);
@@ -647,7 +651,7 @@ async function refreshCatalog(append = false) {
             const details = appendText(title, "a", version.name);
             details.href = "/mods/" + encodeURIComponent(version.game) + "/" + encodeURIComponent(version.slug);
             title.append(" " + version.version);
-            appendText(card, "p", gameName(version.game) + " · " + (version.category_label || version.category) + (version.pcsx2 ? " · PCSX2 texture pack" : ""));
+            appendText(card, "p", gameName(version.game) + " · " + (version.category_label || version.category) + (version.make_label ? " · " + version.make_label : "") + (version.pcsx2 ? " · PCSX2 texture pack" : ""));
             if (version.description) appendText(card, "p", version.description);
             const download = appendText(card, "a", "Download ZIP");
             download.href = "/api/v1/versions/" + version.id + "/download";
@@ -666,13 +670,34 @@ catalogMore.addEventListener("click", event => {
     refreshCatalog(true);
 });
 
-document.querySelectorAll("[data-category]").forEach(button => {
-    button.addEventListener("click", () => {
-        document.querySelectorAll("[data-category]").forEach(option => {
-            option.classList.toggle("selected", option === button);
+// Type, collection and make filters combine; "All modifications" clears them all.
+const sidebarFilters = ["category", "collection", "make"];
+function showSidebarSelection() {
+    document.querySelectorAll("[data-category]").forEach(option => {
+        option.classList.toggle("selected", option.dataset.category === catalogCategory);
+    });
+    document.querySelectorAll("[data-collection]").forEach(option => {
+        option.classList.toggle("selected", option.dataset.collection === catalogCollection);
+    });
+    document.querySelectorAll("[data-make]").forEach(option => {
+        option.classList.toggle("selected", option.dataset.make === catalogMake);
+    });
+}
+sidebarFilters.forEach(kind => {
+    document.querySelectorAll("[data-" + kind + "]").forEach(button => {
+        button.addEventListener("click", () => {
+            const value = button.dataset[kind];
+            if (kind === "category") {
+                catalogCategory = value;
+                if (!value) catalogMake = catalogCollection = "";
+            } else if (kind === "collection") {
+                catalogCollection = catalogCollection === value ? "" : value;
+            } else {
+                catalogMake = catalogMake === value ? "" : value;
+            }
+            showSidebarSelection();
+            refreshCatalog();
         });
-        catalogCategory = button.dataset.category;
-        refreshCatalog();
     });
 });
 catalogSearch.addEventListener("input", () => {

@@ -22,6 +22,8 @@ var assets embed.FS
 
 type homePage struct {
 	Categories    []database.Category
+	Makes         []database.Make
+	Collections   []database.Collection
 	Catalog       []database.CatalogVersion
 	CatalogError  bool
 	CatalogNext   int64
@@ -110,7 +112,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 			}
 			before = value
 		}
-		catalog, next, err := database.Catalog(r.Context(), db, "", "", "", before)
+		catalog, next, err := database.Catalog(r.Context(), db, database.CatalogFilter{}, before)
 		if err != nil {
 			log.Printf("Load home catalog: %v", err)
 		}
@@ -119,7 +121,15 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 			http.Error(w, "Unable to load categories", http.StatusInternalServerError)
 			return
 		}
-		page := homePage{Categories: categories, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
+		makes, err := database.Makes(r.Context(), db)
+		if err != nil {
+			log.Printf("Load makes: %v", err)
+		}
+		collections, err := database.Collections(r.Context(), db)
+		if err != nil {
+			log.Printf("Load collections: %v", err)
+		}
+		page := homePage{Categories: categories, Makes: makes, Collections: collections, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
 			StylesVersion: stylesVersion, ScriptVersion: scriptVersion}
 		if page.ModCounts, err = database.PublicModCounts(r.Context(), db); err != nil {
 			log.Printf("Count public mods: %v", err)

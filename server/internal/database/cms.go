@@ -37,7 +37,7 @@ type Category struct {
 
 func Categories(ctx context.Context, db *sql.DB) ([]Category, error) {
 	rows, err := db.QueryContext(ctx, `SELECT c.slug,c.label,c.sort_order,c.active,c.revision,
- (SELECT COUNT(*) FROM mods m WHERE m.category=c.slug) FROM mod_categories c ORDER BY sort_order,label,slug`)
+ (SELECT COUNT(*) FROM mods m WHERE m.category=c.slug AND gtmods_collection(m.name)='') FROM mod_categories c ORDER BY sort_order,label,slug`)
 	if err != nil {
 		return nil, err
 	}

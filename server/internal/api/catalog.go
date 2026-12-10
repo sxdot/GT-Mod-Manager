@@ -11,8 +11,9 @@ import (
 
 func (a *DownloadAPI) catalog(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	game, category, search := query.Get("game"), query.Get("category"), query.Get("q")
-	if len(game) > 16 || len(category) > 32 || len(search) > 240 {
+	filter := database.CatalogFilter{Game: query.Get("game"), Category: query.Get("category"),
+		Make: query.Get("make"), Collection: query.Get("collection"), Search: query.Get("q")}
+	if len(filter.Game) > 16 || len(filter.Category) > 32 || len(filter.Make) > 32 || len(filter.Collection) > 32 || len(filter.Search) > 240 {
 		fail(w, 400, "Invalid catalog filter")
 		return
 	}
@@ -25,7 +26,7 @@ func (a *DownloadAPI) catalog(w http.ResponseWriter, r *http.Request) {
 		}
 		before = value
 	}
-	mods, next, err := database.Catalog(r.Context(), a.DB, game, category, search, before)
+	mods, next, err := database.Catalog(r.Context(), a.DB, filter, before)
 	if err != nil {
 		fail(w, 500, "Could not load mods")
 		return

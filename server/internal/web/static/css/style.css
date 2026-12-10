@@ -840,3 +840,9 @@ dialog .checkbox-label input {
         padding: 20px 0 0;
     }
 }
+
+.category .count {
+    float: right;
+    color: var(--muted, #8a96ad);
+    font-size: 0.85em;
+}

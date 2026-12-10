@@ -63,6 +63,14 @@
         {{range .Categories}}{{if or .Active .ModCount}}
         <button class="category" data-category="{{.Slug}}">{{.Label}}</button>
         {{end}}{{end}}
+        {{if .Collections}}
+        <div class="section-label">COLLECTIONS</div>
+        {{range .Collections}}<button class="category" data-collection="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
+        {{end}}{{end}}
+        {{if .Makes}}
+        <div class="section-label">MAKES</div>
+        {{range .Makes}}<button class="category" data-make="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
+        {{end}}{{end}}
     </aside>
 
     <main>
@@ -134,7 +142,7 @@
                 {{range .Catalog}}
                 <article class="submission-card">
                     <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
-                    <p>{{gameName .Game}} &middot; {{.CategoryLabel}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
+                    <p>{{gameName .Game}} &middot; {{.CategoryLabel}}{{if .MakeLabel}} &middot; {{.MakeLabel}}{{end}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
                     {{if .Description}}<p>{{.Description}}</p>{{end}}
                     <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
                 </article>
