@@ -118,6 +118,11 @@ if(GTMM_BUILD_CARPORT)
     set(carport_dir "${repository_root}/converter")
     set(carport_binary "${CMAKE_CURRENT_BINARY_DIR}/gtcarport${CMAKE_EXECUTABLE_SUFFIX}")
     set(carport_built "<BINARY_DIR>/gtcarport${CMAKE_EXECUTABLE_SUFFIX}")
+    get_property(carport_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(carport_multi_config)
+        # Visual Studio and Xcode put the Release build in its own folder.
+        set(carport_built "<BINARY_DIR>/Release/gtcarport${CMAKE_EXECUTABLE_SUFFIX}")
+    endif()
     if(ANDROID)
         # Android: libgtcarport.so, packed into the APK and called by the app (installerclient.cpp).
         set(carport_binary "${CMAKE_CURRENT_BINARY_DIR}/gtcarport-${ANDROID_ABI}/libgtcarport.so")
