@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(GTModManager VERSION 1.1.0 LANGUAGES CXX)
-set(GTMM_DISPLAY_VERSION "1.1.0")
+project(GTModManager VERSION 1.2.0 LANGUAGES CXX)
+set(GTMM_DISPLAY_VERSION "1.2.0")
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 get_filename_component(repository_root ".." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -10,7 +10,16 @@ target_compile_features(gtmodmanager_ui PUBLIC cxx_std_17)
 target_link_libraries(gtmodmanager_ui PUBLIC Qt6::Widgets Qt6::Network)
 target_include_directories(gtmodmanager_ui PUBLIC .)
 
-qt_add_executable(gtmodmanager WIN32 main.cpp)
+qt_add_executable(gtmodmanager WIN32 MACOSX_BUNDLE main.cpp)
+if(APPLE)
+    # The bundle's helpers (gtmodinstall, gtcarport) go next to the executable in Contents/MacOS (InstallerClient::bundled).
+    set_target_properties(gtmodmanager PROPERTIES
+        OUTPUT_NAME "GT Mod Manager"
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.gtmods.manager
+        MACOSX_BUNDLE_BUNDLE_NAME "GT Mod Manager"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${GTMM_DISPLAY_VERSION}")
+endif()
 target_link_libraries(gtmodmanager PRIVATE gtmodmanager_ui)
 target_compile_definitions(gtmodmanager PRIVATE GTMODMANAGER_VERSION="${GTMM_DISPLAY_VERSION}")
 
@@ -60,7 +69,7 @@ if(ANDROID)
         QT_ANDROID_PACKAGE_NAME org.gtmods.manager
         QT_ANDROID_APP_NAME "GT Mod Manager"
         QT_ANDROID_VERSION_NAME "${GTMM_DISPLAY_VERSION}"
-        QT_ANDROID_VERSION_CODE 1007
+        QT_ANDROID_VERSION_CODE 1008
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_TARGET_SDK_VERSION 36)
 endif()
