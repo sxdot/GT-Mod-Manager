@@ -22,7 +22,7 @@ var assets embed.FS
 
 type homePage struct {
 	Categories    []database.Category
-	Makes         []database.Make
+	CarMakes      []database.Make
 	Collections   []database.Collection
 	Catalog       []database.CatalogVersion
 	CatalogError  bool
@@ -121,7 +121,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 			http.Error(w, "Unable to load categories", http.StatusInternalServerError)
 			return
 		}
-		makes, err := database.Makes(r.Context(), db)
+		makes, err := database.CarMakes(r.Context(), db)
 		if err != nil {
 			log.Printf("Load makes: %v", err)
 		}
@@ -129,7 +129,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		if err != nil {
 			log.Printf("Load collections: %v", err)
 		}
-		page := homePage{Categories: categories, Makes: makes, Collections: collections, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
+		page := homePage{Categories: categories, CarMakes: makes, Collections: collections, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
 			StylesVersion: stylesVersion, ScriptVersion: scriptVersion}
 		if page.ModCounts, err = database.PublicModCounts(r.Context(), db); err != nil {
 			log.Printf("Count public mods: %v", err)

@@ -670,34 +670,43 @@ catalogMore.addEventListener("click", event => {
     refreshCatalog(true);
 });
 
-// Type, collection and make filters combine; "All modifications" clears them all.
-const sidebarFilters = ["category", "collection", "make"];
+// One category or collection at a time; Cars and collections expand into their makes.
 function showSidebarSelection() {
+    const parent = catalogCollection || catalogCategory;
     document.querySelectorAll("[data-category]").forEach(option => {
-        option.classList.toggle("selected", option.dataset.category === catalogCategory);
+        option.classList.toggle("selected", !catalogCollection && option.dataset.category === catalogCategory);
     });
     document.querySelectorAll("[data-collection]").forEach(option => {
         option.classList.toggle("selected", option.dataset.collection === catalogCollection);
     });
-    document.querySelectorAll("[data-make]").forEach(option => {
-        option.classList.toggle("selected", option.dataset.make === catalogMake);
+    document.querySelectorAll(".submenu").forEach(menu => {
+        menu.hidden = menu.dataset.parent !== parent;
+        menu.querySelectorAll("[data-make]").forEach(option => {
+            option.classList.toggle("selected", !menu.hidden && option.dataset.make === catalogMake);
+        });
     });
 }
-sidebarFilters.forEach(kind => {
-    document.querySelectorAll("[data-" + kind + "]").forEach(button => {
-        button.addEventListener("click", () => {
-            const value = button.dataset[kind];
-            if (kind === "category") {
-                catalogCategory = value;
-                if (!value) catalogMake = catalogCollection = "";
-            } else if (kind === "collection") {
-                catalogCollection = catalogCollection === value ? "" : value;
-            } else {
-                catalogMake = catalogMake === value ? "" : value;
-            }
-            showSidebarSelection();
-            refreshCatalog();
-        });
+document.querySelectorAll("[data-category]").forEach(button => {
+    button.addEventListener("click", () => {
+        catalogCategory = button.dataset.category;
+        catalogCollection = catalogMake = "";
+        showSidebarSelection();
+        refreshCatalog();
+    });
+});
+document.querySelectorAll("[data-collection]").forEach(button => {
+    button.addEventListener("click", () => {
+        catalogCollection = button.dataset.collection;
+        catalogCategory = catalogMake = "";
+        showSidebarSelection();
+        refreshCatalog();
+    });
+});
+document.querySelectorAll("[data-make]").forEach(button => {
+    button.addEventListener("click", () => {
+        catalogMake = catalogMake === button.dataset.make ? "" : button.dataset.make;
+        showSidebarSelection();
+        refreshCatalog();
     });
 });
 catalogSearch.addEventListener("input", () => {

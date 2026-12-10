@@ -60,17 +60,19 @@
         <div class="section-label">CATEGORIES</div>
 
         <button class="category selected" data-category="">All modifications</button>
+        {{$carMakes := .CarMakes}}
         {{range .Categories}}{{if or .Active .ModCount}}
         <button class="category" data-category="{{.Slug}}">{{.Label}}</button>
+        {{if and (eq .Slug "cars") $carMakes}}<div class="submenu" data-parent="cars" hidden>
+            {{range $carMakes}}<button class="category make" data-make="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
+            {{end}}</div>{{end}}
         {{end}}{{end}}
-        {{if .Collections}}
-        <div class="section-label">COLLECTIONS</div>
-        {{range .Collections}}<button class="category" data-collection="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
-        {{end}}{{end}}
-        {{if .Makes}}
-        <div class="section-label">MAKES</div>
-        {{range .Makes}}<button class="category" data-make="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
-        {{end}}{{end}}
+        {{range .Collections}}
+        <button class="category" data-collection="{{.Slug}}">{{.Label}}</button>
+        {{if .Makes}}<div class="submenu" data-parent="{{.Slug}}" hidden>
+            {{range .Makes}}<button class="category make" data-make="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
+            {{end}}</div>{{end}}
+        {{end}}
     </aside>
 
     <main>

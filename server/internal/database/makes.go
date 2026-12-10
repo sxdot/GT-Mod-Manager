@@ -68,6 +68,7 @@ type Collection struct {
 	Slug     string `json:"slug"`
 	Label    string `json:"label"`
 	ModCount int64  `json:"mod_count"`
+	Makes    []Make `json:"makes"`
 }
 
 const RebadgedCollection = "gt4-rebadged"
@@ -105,8 +106,8 @@ func init() {
 const publicModFilter = `m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)
 		  AND EXISTS(SELECT 1 FROM mod_versions v WHERE v.mod_id=m.id AND v.status='approved')`
 
-func groupCounts(ctx context.Context, db *sql.DB, fn string) (map[string]int64, error) {
-	rows, err := db.QueryContext(ctx, `SELECT `+fn+`(m.name) g, COUNT(*) FROM mods m WHERE `+publicModFilter+` GROUP BY g`)
+func groupCounts(ctx context.Context, db *sql.DB, fn, where string, args ...any) (map[string]int64, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+fn+`(m.name) g, COUNT(*) FROM mods m WHERE `+publicModFilter+` AND `+where+` GROUP BY g`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -123,9 +124,18 @@ func groupCounts(ctx context.Context, db *sql.DB, fn string) (map[string]int64, 
 	return counts, rows.Err()
 }
 
-// Makes returns the makes that have public mods, alphabetically.
-func Makes(ctx context.Context, db *sql.DB) ([]Make, error) {
-	counts, err := groupCounts(ctx, db, "gtmods_make")
+// CarMakes returns the makes of public Cars mods outside any collection, alphabetically.
+func CarMakes(ctx context.Context, db *sql.DB) ([]Make, error) {
+	return makes(ctx, db, `m.category = 'cars' AND gtmods_collection(m.name) = ''`)
+}
+
+// CollectionMakes returns the makes of public mods in a collection, alphabetically.
+func CollectionMakes(ctx context.Context, db *sql.DB, collection string) ([]Make, error) {
+	return makes(ctx, db, `gtmods_collection(m.name) = ?`, collection)
+}
+
+func makes(ctx context.Context, db *sql.DB, where string, args ...any) ([]Make, error) {
+	counts, err := groupCounts(ctx, db, "gtmods_make", where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -140,13 +150,17 @@ func Makes(ctx context.Context, db *sql.DB) ([]Make, error) {
 
 // Collections returns the collections that have public mods.
 func Collections(ctx context.Context, db *sql.DB) ([]Collection, error) {
-	counts, err := groupCounts(ctx, db, "gtmods_collection")
+	counts, err := groupCounts(ctx, db, "gtmods_collection", "1")
 	if err != nil {
 		return nil, err
 	}
 	out := []Collection{}
 	if n := counts[RebadgedCollection]; n > 0 {
-		out = append(out, Collection{Slug: RebadgedCollection, Label: "GT4 Rebadged", ModCount: n})
+		c := Collection{Slug: RebadgedCollection, Label: "GT4 Rebadged", ModCount: n}
+		if c.Makes, err = CollectionMakes(ctx, db, c.Slug); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }
