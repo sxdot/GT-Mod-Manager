@@ -23,13 +23,15 @@
         <div class="eyebrow">{{.Name}} ONLINE BATTLE</div>
         <h1>Join session {{.Code}}</h1>
         <p>Opening {{.Name}}… Your browser may ask first whether to open the game.</p>
-        <p><a class="primary" id="open" href="{{.Link}}">Open in {{.Name}}</a></p>
+        <p><a class="primary" id="open" href="{{.Link}}" data-android="{{.AndroidLink}}">Open in {{.Name}}</a></p>
         <p>Nothing happened? Run {{.Name}} once so it can open these links (version with join links or newer),
             or open Online battle → Join with a code and type <strong>{{.Code}}</strong>.</p>
     </section>
 </main>
 <script>
-    window.location.href = document.getElementById("open").href;
+    const open = document.getElementById("open");
+    if (/Android/i.test(navigator.userAgent)) open.href = open.dataset.android;
+    window.location.href = open.href;
 </script>
 </body>
 </html>

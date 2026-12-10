@@ -47,6 +47,16 @@ func joinTarget(game, code, server string) (link, name, shown string, ok bool) {
 	return link, name, shown, true
 }
 
+// androidJoinLink is a game link in Chrome's intent:// form (gt4r://join/X -> intent://join/X#Intent;scheme=gt4r;end):
+// Chrome on Android opens a custom scheme only from a tap, an intent:// link also from the page's redirect.
+func androidJoinLink(link string) string {
+	scheme, rest, ok := strings.Cut(link, "://")
+	if !ok {
+		return link
+	}
+	return "intent://" + rest + "#Intent;scheme=" + scheme + ";end"
+}
+
 // registerJoinRoutes serves https://gtmods.site/join/<game>/<code>: Discord's link buttons open only https
 // addresses, so the bot links here and the page hands the browser the game's own join link.
 func registerJoinRoutes(mux *http.ServeMux, templates *template.Template, stylesVersion string) {
@@ -60,8 +70,8 @@ func registerJoinRoutes(mux *http.ServeMux, templates *template.Template, styles
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		page := struct {
 			StylesVersion, Name, Code string
-			Link                      template.URL // (checked above: a scheme html/template does not know)
-		}{stylesVersion, name, code, template.URL(link)}
+			Link, AndroidLink         template.URL // (checked above: schemes html/template does not know)
+		}{stylesVersion, name, code, template.URL(link), template.URL(androidJoinLink(link))}
 		if err := templates.ExecuteTemplate(w, "join.html", page); err != nil {
 			log.Printf("Render join page: %v", err)
 		}

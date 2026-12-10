@@ -45,3 +45,14 @@ func TestJoinPage(t *testing.T) {
 		t.Fatal(rr.Code)
 	}
 }
+
+func TestAndroidJoinLink(t *testing.T) {
+	for in, want := range map[string]string{
+		"gt4r://join/ABCD-2345":                   "intent://join/ABCD-2345#Intent;scheme=gt4r;end",
+		"gt3r://join/ABCD-2345?server=a.b%3A9000": "intent://join/ABCD-2345?server=a.b%3A9000#Intent;scheme=gt3r;end",
+	} {
+		if got := androidJoinLink(in); got != want {
+			t.Errorf("androidJoinLink(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
