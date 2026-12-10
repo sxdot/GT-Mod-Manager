@@ -10,7 +10,16 @@ target_compile_features(gtmodmanager_ui PUBLIC cxx_std_17)
 target_link_libraries(gtmodmanager_ui PUBLIC Qt6::Widgets Qt6::Network)
 target_include_directories(gtmodmanager_ui PUBLIC .)
 
-qt_add_executable(gtmodmanager WIN32 main.cpp)
+qt_add_executable(gtmodmanager WIN32 MACOSX_BUNDLE main.cpp)
+if(APPLE)
+    # The bundle's helpers (gtmodinstall, gtcarport) go next to the executable in Contents/MacOS (InstallerClient::bundled).
+    set_target_properties(gtmodmanager PROPERTIES
+        OUTPUT_NAME "GT Mod Manager"
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.gtmods.manager
+        MACOSX_BUNDLE_BUNDLE_NAME "GT Mod Manager"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${GTMM_DISPLAY_VERSION}")
+endif()
 target_link_libraries(gtmodmanager PRIVATE gtmodmanager_ui)
 target_compile_definitions(gtmodmanager PRIVATE GTMODMANAGER_VERSION="${GTMM_DISPLAY_VERSION}")
 

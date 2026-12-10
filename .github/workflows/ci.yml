@@ -74,9 +74,45 @@ jobs:
           path: GTModManager-windows-x64.zip
           if-no-files-found: error
 
+  desktop-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.8.3'
+          host: mac
+          target: desktop
+          arch: clang_64
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - run: brew install ninja
+      - run: cmake -S client -B build/desktop -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+      - run: cmake --build build/desktop --parallel 2
+      - run: ctest --test-dir build/desktop --output-on-failure
+      - name: Bundle macOS app
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp -R "build/desktop/GT Mod Manager.app" dist/
+          cp build/desktop/gtmodinstall build/desktop/gtcarport "dist/GT Mod Manager.app/Contents/MacOS/"
+          macdeployqt "dist/GT Mod Manager.app" -always-overwrite
+          test -d "dist/GT Mod Manager.app/Contents/Frameworks/QtWidgets.framework"
+          test -f "dist/GT Mod Manager.app/Contents/PlugIns/platforms/libqcocoa.dylib"
+          otool -L "dist/GT Mod Manager.app/Contents/MacOS/gtcarport"
+          # Unsigned build: an ad-hoc signature lets Apple silicon run it.
+          codesign --force --deep --sign - "dist/GT Mod Manager.app"
+          ditto -c -k --keepParent "dist/GT Mod Manager.app" GTModManager-macos.zip
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gtmodmanager-macos
+          path: GTModManager-macos.zip
+          if-no-files-found: error
+
   draft-desktop-release:
     if: startsWith(github.ref, 'refs/tags/desktop-v')
-    needs: [server, desktop-linux, desktop-windows]
+    needs: [server, desktop-linux, desktop-windows, desktop-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -89,11 +125,15 @@ jobs:
         with:
           name: gtmodmanager-windows-x64
           path: release
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: gtmodmanager-macos
+          path: release
       - name: Create a release draft
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: release
         run: |
-          sha256sum GTModManager-x86_64.AppImage GTModManager-windows-x64.zip > SHA256SUMS
+          sha256sum GTModManager-x86_64.AppImage GTModManager-windows-x64.zip GTModManager-macos.zip > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
-            GTModManager-x86_64.AppImage GTModManager-windows-x64.zip SHA256SUMS
+            GTModManager-x86_64.AppImage GTModManager-windows-x64.zip GTModManager-macos.zip SHA256SUMS
