@@ -27,10 +27,26 @@ standalone wheel files are absent. Rim GLBs use the shared engine's rim exporter
 Both stored and computed GT4 reverse ratios export negatively for GT3R.
 Existing conversions require explicitly selecting the cars for reinstallation.
 
-Added synthetic conversion regressions to the Linux Actions job. Validation is
-in progress. Per the owner's instruction, future test builds must come from
-GitHub Actions: download its artifacts and test those. AGENTS.md and the client
-README now reflect that Actions is enabled.
+Validation: GitHub Actions run 48889617897 (4ed75f1) passed Linux, Windows,
+macOS and server jobs; Linux ran the converter regressions and desktop tests.
+Downloaded its Linux artifact and tested its bundled gtcarport, at low priority
+on one CPU: eight GT4 cars converted for GT3R and six GT3 cars for GT4R, with
+zero conversion failures. Compared every selected car's lamp lists against the
+source tools, checked source rim assignments and asset paths, negative GT3R
+reverse ratios and all 60 GLBs for valid indices and compact vertices. The RX-7
+race rim's indexed geometry matches its source exactly (2,180 shared/duplicated
+loaded vertices reduced to 218). GT4R's modcar checker accepts all six cars.
+GT3R's viewer rendered the converted W12; a bounded race smoke also loaded its
+own rim and six head/four tail/four brake lamps. The software-rendered race
+exceeded the 45-second screenshot limit, so this is not an exhaustive nighttime
+visual or drive-direction audit. Existing game engine support determines the
+remaining cross-game rendering differences.
+
+The earlier local engine build was stopped. Per the owner's instruction,
+future test builds must come from GitHub Actions: download its artifacts and
+test those. AGENTS.md and the client README now reflect that Actions is enabled.
+These fixes are on main and available as Actions test builds; no release tag
+or published release assets were changed by this conversion work.
 
 
 ## December 9, 2026: Support buttons beside the donors

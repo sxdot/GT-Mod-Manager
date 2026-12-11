@@ -4,8 +4,8 @@
 // Per car: its figures from its rows as sold (chassis, body, engine curve, drivetrain, gearbox, tyre sizes), its showroom
 // body (no driver: GT4 Revisited draws the donor's) as a binary glTF whose paint surfaces take the [paints] colour chosen
 // (GT3's own colour list), its brake lamps' lenses lit while braking, and dealer pictures drawn from its model with its
-// stock rims. The donor (what the file leaves to GT4's data: suspension, brakes, tyre compounds, engine sound, wheels, lamp
-// glows, the driver) is the same car on the GT4 disc when it has it, else the GT4 car of the same drive closest in power
+// stock rims. The donor (what the file leaves to GT4's data: suspension, brakes, tyre compounds, engine sound,
+// the driver) is the same car on the GT4 disc when it has it, else the GT4 car of the same drive closest in power
 // and weight.
 
 #include "carport.h"

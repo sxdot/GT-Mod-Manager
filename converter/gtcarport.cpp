@@ -3,9 +3,9 @@
 //
 // Per car: the car file's figures from the car's own rows as sold (CHASSIS, RACINGMODIFY, ENGINE, DRIVETRAIN, GEAR, the
 // tires' TIRESIZE rows, the engine's texts), its body as a binary glTF from its race model (painted with its first paint,
-// without wheels: GT3 Revisited fits a rim of the GT3 disc), its pictures as PNG at the sizes GT3 Revisited's dealer pages
+// without wheels: its original rim is exported separately), its pictures as PNG at the sizes GT3 Revisited's dealer pages
 // use. The donor (what the file leaves to GT3's data: suspension geometry, steering, compounds, brakes, aids, the engine
-// sound, the rims) is the GT3 car of the same label when the GT3 disc has one, else the GT3 car of the same drive closest in
+// sound) is the GT3 car of the same label when the GT3 disc has one, else the GT3 car of the same drive closest in
 // power and weight. A maker GT3 lacks gets a makers/<key>.ini with its region.
 
 #ifdef GTCARPORT_LIBRARY
