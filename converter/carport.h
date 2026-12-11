@@ -5,8 +5,12 @@
 
 #include "gt4r/base/types.h"
 #include "scene/model.h"
+#include "race/car_lamp_list.h"
+
+namespace gt3r { class IniDocument; }
 
 #include <functional>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,14 +45,15 @@ Picture render_car(const gt3r::scene::Model& car, u32 w, u32 h, float azimuth_de
 
 // The engine's export_glb with each part (primitive) holding only the vertices it draws. export_glb shares one vertex list
 // between a mesh's parts, and the games load that whole list again for each part: a body of 80 parts took 80 times the memory.
-Bytes compact_glb(const gt3r::scene::Model& m);
-// A binary glTF file with its JSON changed by `edit` (which says whether it changed it); empty when not.
-Bytes with_glb_json(const Bytes& glb, const std::function<bool(std::string&)>& edit);
-// A body for dusk and night whose brake lenses (brake_*) also glow as tail lamps; empty when it has none.
-Bytes with_lit_tails(const Bytes& glb);
-// A wheel's rim (the engine's rim frame) as a mod wheel's glTF rim, its materials named for the rim loader; `shiny`: it
-// draws reflection passes (its opaque surfaces become "chrome_").
-Bytes rim_glb(const gt3r::scene::Model& rim, bool shiny);
+Bytes compact_glb(const gt3r::scene::Model& m, bool rim = false);
+// Add the dim tail glow without discarding the dynamic brake emission.
+void light_tails(gt3r::scene::Model& model, const gt3r::race::LampDefs& lamps, float ground = 0);
+// GT3R uses the ratio sign for direction; GT4 stores a positive magnitude.
+inline double gt3_reverse_ratio(double ratio) { return -std::abs(ratio); }
+// Every lamp field, including explicitly empty lists, in the exported body frame.
+void write_lamps(gt3r::IniDocument& ini, const gt3r::race::LampDefs& lamps, float ground = 0);
+// A wheel's rim in the engine's rim frame, its materials named for the rim loader.
+Bytes rim_glb(const gt3r::scene::Model& rim);
 // A mod wheel's label (at most 32 characters) for a car's own rim: `prefix` and the car's label.
 std::string rim_label(const std::string& prefix, const std::string& car);
 

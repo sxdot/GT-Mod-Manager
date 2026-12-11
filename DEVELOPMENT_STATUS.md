@@ -1,5 +1,28 @@
 # Development status
 
+## December 11, 2026: Car conversion lighting, wheels and reverse ratios
+
+Updated the converter's GT4R pin to 83b0a3af (shared GT3R engine e5212848).
+Both conversion directions now write the source car's complete [lamps] lists,
+with the exported body's ride-height transform and explicit empty lists, rather
+than approximating donor lights or patching donor car files. Brake-lens detection
+compares texture content and UVs and splits only the affected triangles.
+GT4 lights-on geometry is retained; GT3 menu/day/eve/night bodies are exported
+separately. Tail baseline and dynamic brake emission survive GLB draw-state extras;
+separate centre brake lamps stay off unless braking.
+
+Both directions assign the source rim as the car's default wheel. GT4 still-face
+callbacks follow the source wheel; GT3 embedded stock rims are a fallback when
+standalone wheel files are absent. Rim GLBs use the shared engine's rim exporter.
+Both stored and computed GT4 reverse ratios export negatively for GT3R.
+Existing conversions require explicitly selecting the cars for reinstallation.
+
+Added synthetic conversion regressions to the Linux Actions job. Validation is
+in progress. Per the owner's instruction, future test builds must come from
+GitHub Actions: download its artifacts and test those. AGENTS.md and the client
+README now reflect that Actions is enabled.
+
+
 ## December 9, 2026: Support buttons beside the donors
 
 Follow-up: the three README badge images had different widths, so they are now

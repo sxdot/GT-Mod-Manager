@@ -11,6 +11,6 @@ Use the Go server, SQLite, and embedded web frontend; templates and static files
 
 Build releases from a clean tree containing only the work being deployed. To deploy, copy the binary to the VPS, back up /usr/local/bin/gtmodrepo and /etc/gt-mod-repo/config.env under /var/backups, install the new binary as root with mode 0755, restart gt-mod-repo.service, and check health and the journal.
 
-Use temporary SQLite and storage for upload tests. Keep archives streamed to disk. Preserve pending moderation for new uploads, except for usernames listed in AUTO_APPROVE_USERS, and validate archives before storage. Maintain DEVELOPMENT_STATUS.md and commit and push tested work. The owner uses local build and test workflows, with GitHub Actions disabled for the repository.
+Use temporary SQLite and storage for upload tests. Keep archives streamed to disk. Preserve pending moderation for new uploads, except for usernames listed in AUTO_APPROVE_USERS, and validate archives before storage. Maintain DEVELOPMENT_STATUS.md and commit and push tested work. For test builds, always build through GitHub Actions, download the resulting artifact, and test that downloaded artifact. Do not substitute a locally built package. Actions is enabled; older documentation saying otherwise is stale.
 
 Obtain approval for destructive operations and consequential production changes. Back up SQLite before schema migrations. The service is gt-mod-repo.service with its environment in /etc/gt-mod-repo/config.env. Its health endpoint is /api/v1/health. Limit production work to this project.

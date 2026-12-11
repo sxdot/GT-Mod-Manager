@@ -27,13 +27,13 @@ A GT4 Revisited car mod made with the Car database's export holds per car a `car
 
 Per car, `gtcarport` writes:
 
-- the figures from the car's stock rows: CHASSIS (weight, front weight share, length, height, wheelbase), RACINGMODIFY (tracks, drag coefficient), ENGINE (torque curve, at most 16 points, rev limit, idle, output factor, display texts), DRIVETRAIN (layout, front torque share), GEAR (stored ratios, final drive, reverse) and the tires' TIRESIZE rows. A computed gearbox keeps the donor's ratios;
-- the body as a `.glb` from the race model with its first paint and without wheels (GT3 Revisited fits the donor's rims), and the width measured from it. The body's draw switches are settled as a race standing still settles them (brake lamps and headlamps off; the brake parts drawn in each wheel's frame and the other per-part frames left out; the spoiler as built). The model's y = 0 is the ride height, so the body is lifted by the stock front and rear ride heights (SUSPENSION +0x04 / +0x0A) to put its origin on the ground, and `ride_height_mm` is the front's. Flat wheel faces some bodies draw in the plane of the tires' outer faces (CHASSIS +0x12 / +0x14), which GT4 textures with the wheel set's picture, are left out inside 1.3 tire radii of each hub; the surfaces GT4 draws a reflection pass over become `paint_` materials (GT3 Revisited's car lighting and reflections; blended ones stay glass), and the vertex colours are doubled from the PS2's 0x80 = 1.0 to glTF's 255 = 1.0;
+- the figures from the car's stock rows: CHASSIS (weight, front weight share, length, height, wheelbase), RACINGMODIFY (tracks, drag coefficient), ENGINE (torque curve, at most 16 points, rev limit, idle, output factor, display texts), DRIVETRAIN (layout, front torque share), GEAR (stored ratios, final drive, reverse) and the tires' TIRESIZE rows. Computed gearboxes use the source game's stock computed ratios;
+- the body as a `.glb` from the race model with its first paint and without wheels (the car's own rim is exported separately and assigned as its default), and the width measured from it. The body's draw switches are settled as a race standing still settles them (brake lamps and headlamps off; the brake parts drawn in each wheel's frame and the other per-part frames left out; the spoiler as built). The model's y = 0 is the ride height, so the body is lifted by the stock front and rear ride heights (SUSPENSION +0x04 / +0x0A) to put its origin on the ground, and `ride_height_mm` is the front's. Flat wheel faces some bodies draw in the plane of the tires' outer faces (CHASSIS +0x12 / +0x14), which GT4 textures with the wheel set's picture, are left out inside 1.3 tire radii of each hub; the surfaces GT4 draws a reflection pass over become `paint_` materials (GT3 Revisited's car lighting and reflections; blended ones stay glass), and the vertex colours are doubled from the PS2's 0x80 = 1.0 to glTF's 255 = 1.0;
 - the dealer picture (640x448), strip button (51x27) and name logo (256x80) as PNG;
 - a `makers/<maker>.ini` for a maker the GT3 disc lacks, with a region from the source maker file's country, and its pictures: the mod's own, else (GT4 disc cars) the GT4 disc's region-page button (`piece/tuner_logo2/<key>.img`, 51x27) and dealer logo (`piece/tuner_logo/<key>.img`, 475x190), `<key>` the maker's name in lower-case letters and digits, else its first word. Without a button GT3 Revisited shows a blank one;
 - GT4's other paints as liveries of the car (`liveries/<label>_<n>/`, named from VARIATION +0x0C): each holds the body textures that differ in that paint, under the paint-0 picture's key, since GT3 Revisited can only tint a glTF body.
 
-The donor is the GT3 car with the same label when there is one, otherwise the GT3 car with the same drive layout closest in power and weight. It lends suspension geometry, steering, brakes, tire compounds, driving aids, the engine sound and the rims. The menu model is not converted. A formula car (mid-engined past 1.3 PS/kg, or open-wheeled and light) borrows from GT3's formula cars only and keeps their engine sound; a computed gearbox gets the ratios GT4 makes for the car as sold.
+The donor is the GT3 car with the same label when there is one, otherwise the GT3 car with the same drive layout closest in power and weight. It lends suspension geometry, steering, brakes, tire compounds, driving aids, the engine sound. The converted car wears its source rim through `[model] wheel`. The menu model is not converted. A formula car (mid-engined past 1.3 PS/kg, or open-wheeled and light) borrows from GT3's formula cars only and keeps their engine sound; a computed gearbox gets the ratios GT4 makes for the car as sold.
 
 `gtcarport` is compiled from GT4 Revisited's unchanged source (its engine library, which includes GT3 Revisited's engine) at the commit in `client/CMakeLists.txt` (`GTMM_GT4R_COMMIT`); `converter/gtcarport.cmake` adds the program to that project through `CMAKE_PROJECT_GT4Revisited_INCLUDE`. Set `GTMM_GT4R_SOURCE` to build against a local checkout, or `GTMM_BUILD_CARPORT=OFF` to leave it out.
 
@@ -69,12 +69,20 @@ over to the next pack:
   with the brake on, and with the night lamps on. A shape whose picture changes, or which lies under a glow that only the
   lit build draws, becomes `brake` or `lamp`. GT3 Revisited multiplies the lens picture by its light, so lit lenses get
   about twice as bright, not haloed like GT4's glows.
-- **Lamp glows.** GT3 Revisited draws a mod car's night glows (head, tail and brake flares) from its car file's GTCI
-  block, which is the donor's, so they sat inside or beside the GT4 body. The converter copies the donor's
-  `cars/{day,eve,night}` and `menu/cars` files from the player's disc into the mod's `files/` as a model of the car's
-  own (`<label>_lamps`, named by `[car] model`). In the race files it replaces the lamp lists with the GT4 car's records
-  (car info +0x18 / +0x20 / +0x28, 0x70 bytes each): axes normalised, size, test point, colour, exponent and the brake
-  fade flag carried over. Heights get the same ride-height ramp as the body. That adds about 2 MB per car.
+- **Lamp glows.** Both directions write explicit `[lamps] head`, `tail` and `brake` lists using the engines' shared
+  format. Positions and sight-test points get the same ride-height lift as the exported body; axes, size, colour,
+  power and fade are retained, including empty lists, so cars with no headlights do not inherit donor headlights.
+  GT4 flashing/spoiler fields are retained in the text (GT3R currently ignores them). Donor car files are no longer
+  copied or patched just to relocate lights.
+- **Night bodies.** The actual GT4 lights-on draw is exported, preserving pop-up headlight positions and the night
+  textures. Night tail emission is written into the material lighting state alongside dynamic brake emission; a
+  separate centre brake light is not treated as a tail light. Brake detection compares texture pixels and UVs, not
+  texture names, and splits only the changed triangles out of shared bumper/trim primitives.
+- **Original wheels.** The stock GT4 rim becomes a mod wheel assigned by `[model] wheel`. Its still-face callbacks
+  select the correct face texture rather than always forcing set 3. Wheel GLBs use the engine's rim export mode.
+- **Reverse.** Both stored and computed GT4 reverse ratios are written as negative magnitudes for GT3R. Forward
+  ratios keep their positive values. This fixes new conversions; existing imported cars must be selected again
+  for reinstallation. Unrelated hand-authored GT3R mods with a positive reverse ratio need that value corrected too.
 - **Scripted bodies.** Bodies are decoded with GT4 Revisited's car settings: reflection passes kept apart (the export drops
   them) and the script's still registers set for brake and time of day.
 - **Known issue.** The Tuscani CCS's black glass roof shows body-colour bars in GT3 Revisited. They come from the roof glass
@@ -102,14 +110,14 @@ Converting all 234 GT3 cars takes about a minute; all 722 GT4 cars take about tw
 Each GT3 car becomes a GT4 Revisited mod car (`cars/<label>_gt3.ini`, the format GT4 Revisited's PLAYING.md describes)
 with a body of its own:
 
-- **Donor.** GT4 Revisited draws a mod car's wheels, lamp glows, driver and shadow from its donor. The donor is the GT4
+- **Donor.** The driver, shadow and physics fields not exported still come from the donor. Lamps and rims come from the source car. The donor is the GT4
   car with the same label, else one whose name covers at least 80 % of the GT3 name's words with the same year and
   drive, else the nearest in power and weight with the same drive. 171 of the 234 cars find themselves.
 - **Figures.** Weight, dimensions, tracks, the torque curve (scaled so its peak matches the catalogue PS), rev limit,
   gear ratios, tire sizes, price, year and category come from the GT3 database. `frontal_area_m2` is 0.82 x width x
   height. The engine sound is the donor's when it is the same car, else the GT4 car's whose engine is most alike
   (layout, aspiration, displacement).
-- **Body.** The menu model (no driver) at its top level of detail, exported as glTF. GT3's body frame sits at the car's
+- **Body.** The source menu and separate day, evening and night race models at their top level of detail, exported as glTF. GT3's body frame sits at the car's
   stock ride height (SUSPENSION +0x54); the converter lifts the body by it, since a glTF body has its origin on the
   ground. Lamp lenses are tagged as in the GT4 direction (built again with the brake lamps on).
 - **Paint.** GT3 bakes each colour into its own body textures. Texels that differ between the first two paints are
@@ -122,14 +130,11 @@ with a body of its own:
   its own on that country's page: McLaren and Williams (UK), Porsche (Germany), Lamborghini (Italy). GT3 files its
   hidden cars under the maker "-"; they get theirs by label. Cars of GT4's tuners (Nismo, Mugen, Spoon, TRD, Tom's,
   Mine's) stay with their donor's maker.
-- **Night.** GT4 Revisited lights a glTF body's brake lenses neither when braking nor at night. For races at dusk and
-  at night (`[model] eve`, `night`) the car gets a second body, `<label>_night.glb`, with its brake lenses lit red.
-- **Wheels.** The car's own rims from the disc (races' `wheel/<model>`, the menus' `menu/wheel/<model>`) become a mod
-  wheel, `wheels/g3_<label>.ini` (the engine's format, GT4 Revisited's WHEEL_PACKS.md), exported as `gt3tool model
-  --gltf` exports a rim: shiny surfaces `chrome_`, see-through spokes `mat_`. The car's file names it (`[model] wheel`),
-  but GT4 Revisited does not fit a mod car with it yet (its checker says so and keeps the donor's wheels), so the rim is
-  also on sale at the wheel shop under the car's maker, for the player to fit, as GT4 Revisited's Car database's
-  "Export wheels to shop" sells a disc car's. It needs a GT4 Revisited with mod wheels (after 0bc44943).
+- **Night.** Each time of day's original geometry and textures are retained, with dynamic brake emission.
+  The source GTCI lamp lists supply the actual lamp glows in the body's frame.
+- **Wheels.** Original menu and race rims become a mod wheel assigned through `[model] wheel`. Stock rims embedded
+  only in a car file are supported too. Current GT4R fits that wheel automatically in menus and races; no purchase
+  or manual wheel selection is required. The car's original tire dimensions are exported separately.
 - **Pictures.** The dealer picture and thumbnail are drawn by a software renderer (`converter/render.cpp`) from the
   front three-quarters on the car's stock rims, with a soft ground shadow.
 
@@ -183,3 +188,14 @@ custom races and the Event creator. GT3 Revisited 0.9.4 and older ignore them.
   still from `mpeg/main/course.ipic`. A reversed course uses the forward course's where it has none.
 - **Not listed.** Photo locations, the test course's license sections, the Fuji slalom and Sarthe's separate 24-hour
   files. The gymkhana pads and the Las Vegas drag strip are listed.
+
+### Conversion regression checks
+
+Use current Revisited builds with explicit mod lamps and default mod-car wheels. Older game builds can ignore
+these fields. These changes affect newly generated files: explicitly select already imported cars to reinstall
+and regenerate them; game updates alone do not rewrite existing conversions.
+
+GitHub Actions runs `gtcarport_conversion_tests` on Linux. For test packages, download the Actions artifact and
+exercise its bundled `gtcarport` with the player's discs. No disc data is uploaded to Actions. The converter tests
+cover reverse sign, lossless lamp-list round trips, palette and UV-switched lenses, partial-primitive lamps,
+centre brake lights and material-lighting GLB round trips. Synthetic tests do not replace in-game visual checks.

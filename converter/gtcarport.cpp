@@ -22,6 +22,7 @@
 #include "gt4r/formats/model/car_model.h"
 #include "gt4r/formats/model/mdls.h"
 #include "gt4r/formats/model/model_script.h"
+#include "gt4r/race/car_lamps.h"
 
 #include "base/config.h"
 #include "base/log.h"
@@ -446,104 +447,6 @@ void bake_reflection(gt3r::scene::Model& m) {
 
 } // namespace
 
-// GT4 lights a lamp by drawing its lens with another picture (the brake lamps under callback 0 or the script's `brake`, the
-// lamps under callback 7 or `timezone`); GT3 Revisited lights the materials named brake_* (while braking) and lamp_*
-// (always). The body is built again with the brake on and with the lamps on; a shape whose triangles take another picture
-// there is that lamp's lens, and its material becomes one GT3 Revisited lights.
-void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake) {
-    using Key = std::array<long, 9>;
-    auto tri_key = [](const gt3r::scene::Mesh& mesh, u32 i) {
-        std::array<std::array<long, 3>, 3> k;
-        for (int c = 0; c < 3; ++c) {
-            const gt3r::scene::Vertex& v = mesh.vertices[mesh.indices[i + u32(c)]];
-            k[size_t(c)] = {std::lround(v.pos[0] * 500), std::lround(v.pos[1] * 500), std::lround(v.pos[2] * 500)};
-        }
-        std::sort(k.begin(), k.end());
-        return Key{k[0][0], k[0][1], k[0][2], k[1][0], k[1][1], k[1][2], k[2][0], k[2][1], k[2][2]};
-    };
-    auto picture = [](const gt3r::scene::Model& model, int t) {
-        return t >= 0 && size_t(t) < model.textures.size() ? model.textures[size_t(t)].name : std::string("-");
-    };
-    std::map<Key, std::string> lit_tris;
-    for (const gt3r::scene::Mesh& mesh : lit.meshes)
-        for (const gt3r::scene::Primitive& p : mesh.primitives) {
-            if (p.flags & (gt3r::scene::kEnvironmentMap | gt3r::scene::kAdditive)) continue;
-            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3)
-                lit_tris[tri_key(mesh, i)] = picture(lit, p.texture);
-        }
-    // The shapes only the lit body draws: their triangles' centres, in 3 cm cells.
-    std::set<Key> own_tris;
-    for (const gt3r::scene::Mesh& mesh : m.meshes)
-        for (const gt3r::scene::Primitive& p : mesh.primitives)
-            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3)
-                own_tris.insert(tri_key(mesh, i));
-    std::set<std::array<long, 3>> glow;
-    for (const gt3r::scene::Mesh& mesh : lit.meshes)
-        for (const gt3r::scene::Primitive& p : mesh.primitives) {
-            if (p.flags & gt3r::scene::kEnvironmentMap) continue;
-            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3) {
-                if (own_tris.count(tri_key(mesh, i))) continue;
-                float c[3] = {0, 0, 0};
-                for (int v = 0; v < 3; ++v)
-                    for (int a = 0; a < 3; ++a) c[a] += mesh.vertices[mesh.indices[i + u32(v)]].pos[a] / 3;
-                glow.insert({std::lround(c[0] / 0.03f), std::lround(c[1] / 0.03f), std::lround(c[2] / 0.03f)});
-            }
-        }
-    auto light = [&](gt3r::scene::Primitive& p) {
-        p.flags &= ~gt3r::scene::kTintable;
-        p.material.valid = true;
-        for (int k = 0; k < 3; ++k) p.material.emission[k] = p.material.lamp_emission[k] = 0;
-        if (brake) p.material.lamp_emission[0] = 1.2f, p.material.lamp_emission[1] = 0.25f;
-        else for (float& e : p.material.emission) e = 0.6f;
-    };
-    for (gt3r::scene::Mesh& mesh : m.meshes) {
-        std::vector<gt3r::scene::Primitive> split; // lenses cut out of a larger shape, lit
-        for (gt3r::scene::Primitive& p : mesh.primitives) {
-            if (p.flags & (gt3r::scene::kEnvironmentMap | gt3r::scene::kAdditive)) continue;
-            if (p.material.valid && (p.material.lamp_emission[0] > 0 || p.material.emission[0] > 0.5f)) continue; // tagged already
-            u32 changed = 0, all = 0;
-            const std::string own = picture(m, p.texture);
-            std::vector<bool> under; // per triangle: lit, it takes another picture or has a shape of its own over it (a glow)
-            for (u32 i = p.first_index; i + 2 < p.first_index + p.index_count && i + 2 < mesh.indices.size(); i += 3) {
-                float c[3] = {0, 0, 0};
-                for (int v = 0; v < 3; ++v)
-                    for (int a = 0; a < 3; ++a) c[a] += mesh.vertices[mesh.indices[i + u32(v)]].pos[a] / 3;
-                const std::array<long, 3> cell{std::lround(c[0] / 0.03f), std::lround(c[1] / 0.03f), std::lround(c[2] / 0.03f)};
-                bool hit = false;
-                for (long dx = -1; dx <= 1 && !hit; ++dx)
-                    for (long dy = -1; dy <= 1 && !hit; ++dy)
-                        for (long dz = -1; dz <= 1 && !hit; ++dz) hit = glow.count({cell[0] + dx, cell[1] + dy, cell[2] + dz}) > 0;
-                const bool empty = mesh.indices[i] == mesh.indices[i + 1] && mesh.indices[i] == mesh.indices[i + 2];
-                const auto it = empty ? lit_tris.end() : lit_tris.find(tri_key(mesh, i));
-                const bool other = it != lit_tris.end() && it->second != own; // drawn with another picture when lit
-                under.push_back(!empty && (hit || other));
-                if (empty) continue;
-                ++all;
-                changed += other;
-            }
-            if (!all) continue;
-            const u32 n_under = u32(std::count(under.begin(), under.end(), true));
-            if (changed * 2 >= all || n_under * 2 >= all) {
-                light(p);
-                continue;
-            }
-            if (n_under == 0) continue;
-            // Part of a larger shape (the lens with the bumper round it): its triangles that light go to the shape's end,
-            // a lit shape of their own.
-            std::vector<u32> keep, lens;
-            for (size_t t = 0; t < under.size(); ++t)
-                for (u32 c = 0; c < 3; ++c) (under[t] ? lens : keep).push_back(mesh.indices[p.first_index + u32(3 * t) + c]);
-            std::copy(keep.begin(), keep.end(), mesh.indices.begin() + p.first_index);
-            std::copy(lens.begin(), lens.end(), mesh.indices.begin() + p.first_index + u32(keep.size()));
-            gt3r::scene::Primitive q = p;
-            q.first_index = p.first_index + u32(keep.size()), q.index_count = u32(lens.size());
-            p.index_count = u32(keep.size());
-            light(q);
-            split.push_back(q);
-        }
-        mesh.primitives.insert(mesh.primitives.end(), split.begin(), split.end());
-    }
-}
 
 namespace {
 
@@ -583,72 +486,11 @@ struct Port {
 };
 using Priced = Port::Priced;
 
-// The donor's GT3 car file with the GT4 car's own lamps (docs/formats/model.md "Car info"): GT3 Revisited draws a car's
-// lamp glows from its car file's GTCI lists (+0x40 head, +0x48 tail, +0x50 brake; 0x80-byte records), which for a mod car
-// are the donor's, where its lamps are: inside or off a different body. GT4's lamp records (0x70 bytes: a 4x4 matrix scaled
-// by the lamp's size, a / b, the test point, colour, exponent, flags) are in the same frame as the body, which the glTF
-// body's lift by the ride heights moves up by `ramp(z)` against GT3's car frame. The new records go after the GTCI block,
-// the sections behind it moved along. Empty when the GT4 car has no lamps or the file is not as expected.
-Bytes with_gt4_lamps(ByteSpan gt3, ByteSpan gt4, const std::function<float(float)>& ramp) {
-    auto f32 = [](ByteSpan b, size_t o) { float v; std::memcpy(&v, b.data() + o, 4); return v; };
-    auto put = [](Bytes& b, size_t o, u32 v) { for (int k = 0; k < 4; ++k) b[o + size_t(k)] = u8(v >> (8 * k)); };
-    auto putf = [&](Bytes& b, size_t o, float v) { u32 u; std::memcpy(&u, &v, 4); put(b, o, u); };
-    if (gt3.size() < 0x18 || gt4.size() < 0x20) return {};
-    u32 off[6];
-    for (int i = 0; i < 6; ++i) off[i] = rd32(gt3, size_t(4 * i));
-    if (off[5] == 0 || off[5] > gt3.size()) off[5] = u32(gt3.size());
-    for (int i = 1; i < 5; ++i)
-        if (off[i + 1] < off[i]) return {};
-    if (off[2] - off[1] < 0x58 || std::memcmp(gt3.data() + off[1], "GTCI", 4) != 0) return {};
-    const u32 info = rd32(gt4, 0x10);
-    if (info == 0 || u64(info) + 0x30 > gt4.size()) return {};
-    struct List { u32 n, at; };
-    List lists[3];
-    u32 total = 0;
-    for (int l = 0; l < 3; ++l) {
-        lists[l] = {rd32(gt4, info + 0x18 + 8 * size_t(l)), rd32(gt4, info + 0x1C + 8 * size_t(l))};
-        if (lists[l].n > 32 || u64(lists[l].at) + 0x70ull * lists[l].n > gt4.size()) return {};
-        total += lists[l].n;
-    }
-    if (total == 0 || lists[0].n == 0) return {};
-    const u32 section = off[2] - off[1], grow = 0x80 * total;
-    Bytes g(gt3.begin() + off[1], gt3.begin() + off[2]);
-    g.resize(section + grow, 0);
-    u32 at = section;
-    for (int l = 0; l < 3; ++l) {
-        put(g, 0x40 + 8 * size_t(l), lists[l].n);
-        put(g, 0x44 + 8 * size_t(l), lists[l].n ? at : 0);
-        for (u32 i = 0; i < lists[l].n; ++i, at += 0x80) {
-            const size_t r = lists[l].at + 0x70ull * i;
-            for (int row = 0; row < 3; ++row) { // the axes, without the size GT4 scales them by
-                float v[3], len = 0;
-                for (int k = 0; k < 3; ++k) v[k] = f32(gt4, r + 16 * size_t(row) + 4 * size_t(k)), len += v[k] * v[k];
-                len = std::sqrt(len);
-                for (int k = 0; k < 3; ++k) putf(g, at + 16 * size_t(row) + 4 * size_t(k), len > 1e-6f ? v[k] / len : (k == row ? 1.0f : 0.0f));
-            }
-            const float px = f32(gt4, r + 0x30), py = f32(gt4, r + 0x34), pz = f32(gt4, r + 0x38);
-            putf(g, at + 0x30, px), putf(g, at + 0x34, py + ramp(pz)), putf(g, at + 0x38, pz), putf(g, at + 0x3C, 1.0f);
-            putf(g, at + 0x40, f32(gt4, r + 0x40)), putf(g, at + 0x44, f32(gt4, r + 0x44)), putf(g, at + 0x48, 1.0f);
-            const float tz = f32(gt4, r + 0x50);
-            putf(g, at + 0x4C, f32(gt4, r + 0x48)), putf(g, at + 0x50, f32(gt4, r + 0x4C) + ramp(tz)), putf(g, at + 0x54, tz);
-            for (int k = 0; k < 3; ++k) putf(g, at + 0x58 + 4 * size_t(k), f32(gt4, r + 0x54 + 4 * size_t(k)));
-            put(g, at + 0x64, std::min<u32>(32, rd32(gt4, r + 0x60)));
-            put(g, at + 0x68, rd32(gt4, r + 0x64) & 1); // a brake lamp that fades with the brake's ramp
-        }
-    }
-    put(g, 0x0C, rd32(g, 0x0C) + grow);
-    Bytes out(gt3.begin(), gt3.begin() + off[1]);
-    out.insert(out.end(), g.begin(), g.end());
-    out.insert(out.end(), gt3.begin() + off[2], gt3.end());
-    for (int i = 2; i < 6; ++i)
-        if (rd32(gt3, size_t(4 * i)) != 0) put(out, size_t(4 * i), rd32(gt3, size_t(4 * i)) + grow);
-    return out;
-}
 
 } // namespace
 
 // One mesh per part, its vertices in the order the part first draws them; everything else is as export_glb writes it.
-Bytes compact_glb(const gt3r::scene::Model& m) {
+Bytes compact_glb(const gt3r::scene::Model& m, bool rim) {
     gt3r::scene::Model out;
     out.name = m.name;
     out.textures = m.textures;
@@ -672,63 +514,19 @@ Bytes compact_glb(const gt3r::scene::Model& m) {
             out.meshes.push_back(std::move(part));
         }
     out.compute_bounds();
-    return gt3r::export_glb(out);
-}
-
-// A binary glTF file with its JSON changed by `edit` (false: no change made). Empty when the file is not as expected or
-// nothing changed.
-Bytes with_glb_json(const Bytes& glb, const std::function<bool(std::string&)>& edit) {
-    if (glb.size() < 20 || std::memcmp(glb.data() + 16, "JSON", 4) != 0) return {};
-    const u32 length = rd32(glb, 12);
-    if (20ull + length > glb.size()) return {};
-    std::string json(glb.begin() + 20, glb.begin() + 20 + length);
-    if (!edit(json)) return {};
-    while (json.size() % 4) json += ' ';
-    Bytes out(glb.begin(), glb.begin() + 12);
-    for (int k = 0; k < 4; ++k) out.push_back(u8(u32(json.size()) >> (8 * k)));
-    out.insert(out.end(), {'J', 'S', 'O', 'N'});
-    out.insert(out.end(), json.begin(), json.end());
-    out.insert(out.end(), glb.begin() + 20 + length, glb.end());
-    for (int k = 0; k < 4; ++k) out[8 + size_t(k)] = u8(u32(out.size()) >> (8 * k));
-    return out;
-}
-
-// The body for races at dusk and at night: its brake lenses (materials brake_*) lit as tail lamps all the time, still
-// brighter when braking (GT3 Revisited reads a brake material's emissive colour as its own light and adds the brake's).
-// Empty when the body has no brake lenses or is not as expected.
-Bytes with_lit_tails(const Bytes& glb) {
-    return with_glb_json(glb, [](std::string& json) {
-        const std::string from = "{\"name\":\"brake_", to = "{\"emissiveFactor\":[0.6,0.12,0.08],\"name\":\"brake_";
-        size_t n = 0;
-        for (size_t at = json.find(from); at != std::string::npos; at = json.find(from, at + to.size()), ++n) json.replace(at, from.size(), to);
-        return n > 0;
-    });
+    gt3r::GlbExportOptions options;
+    options.rim = rim;
+    return gt3r::export_glb(out, options);
 }
 
 // A wheel's rim as a mod wheel's glTF rim (the shared engine's MODDING.md "The rim model"; as gt3tool's --gltf export of
 // a rim names its materials for the rim loader): its blended surfaces are see-through spokes ("mat_", not "glass_"), and
-// a rim that draws reflection passes (`shiny`) has its opaque surfaces "chrome_", which the loader gives a shine and
+// a rim that draws reflection passes has its opaque surfaces "chrome_", which the loader gives a shine and
 // reflections of their own.
-Bytes rim_glb(const gt3r::scene::Model& rim, bool shiny) {
-    const Bytes glb = compact_glb(rim);
-    Bytes named = with_glb_json(glb, [&](std::string& json) {
-        bool changed = false;
-        for (size_t at = json.find("\"name\":\"glass_"); at != std::string::npos; at = json.find("\"name\":\"glass_", at))
-            json.replace(at, 14, "\"name\":\"mat_"), changed = true;
-        if (shiny)
-            for (size_t at = json.find("{\"name\":\"mat_"); at != std::string::npos; at = json.find("{\"name\":\"mat_", at + 1)) {
-                int depth = 0;
-                size_t end = at;
-                for (; end < json.size(); ++end) {
-                    depth += json[end] == '{' ? 1 : json[end] == '}' ? -1 : 0;
-                    if (depth == 0) break;
-                }
-                if (json.substr(at, end - at).find("alphaMode") != std::string::npos) continue;
-                json.replace(at + 9, 4, "chrome_"), changed = true;
-            }
-        return changed;
-    });
-    return named.empty() ? glb : named;
+Bytes rim_glb(const gt3r::scene::Model& rim) {
+    // Use the engine's rim exporter: it retains sampling/draw state and names transparent
+    // spokes and reflective metal correctly, without treating them as body glass or paint.
+    return compact_glb(rim, true);
 }
 
 // A mod wheel's label for a car's own rim: up to 32 lower-case letters, digits and "_" (the engine's mod wheel labels),
@@ -860,6 +658,8 @@ std::string port_rim(const Port& p, ByteSpan carf, const std::string& label) {
         const ByteSpan set = carf.subspan(c.wheel);
         mdls::Scene ws;
         ws.resolve_callbacks = true;
+        // Follow each LOD's own still-face switch, including sets whose face is not set 3.
+        ws.wheel_face = 0;
         ws.outside_sets[mdls::kWheelFaceSlot] = mdls::kWheelFaceSet;
         gt3r::gtm1::Options o;
         o.program_alpha_test = true;
@@ -868,18 +668,17 @@ std::string port_rim(const Port& p, ByteSpan carf, const std::string& label) {
         o.node = 0;
         o.run.lod = 0;
         gt3r::scene::Model rim = mdls::build_model(set, o, ws, "wheel");
-        bool any = false, shiny = false;
+        bool any = false;
         for (gt3r::scene::Mesh& mesh : rim.meshes) {
             if (mesh.lod != 0) mesh.indices.clear();
             for (const gt3r::scene::Primitive& q : mesh.primitives) {
                 any |= mesh.lod == 0 && q.index_count >= 3;
-                shiny |= (q.flags & gt3r::scene::kEnvironmentMap) || q.env_kind != 0;
             }
         }
         if (!any) return {};
         const std::string wl = rim_label("g4_", label);
         gt3r::host_make_dir(p.out + "/wheels");
-        if (!gt3r::write_host_file(p.out + "/models/" + wl + ".glb", rim_glb(rim, shiny))) return {};
+        if (!gt3r::write_host_file(p.out + "/models/" + wl + ".glb", rim_glb(rim))) return {};
         IniDocument w;
         w.set("wheel", "label", wl);
         w.set("wheel", "model", "models/" + wl + ".glb");
@@ -1005,7 +804,9 @@ bool port_car(Port& p, const std::string& file) {
         if (!v.empty()) out.set(s, k, v);
     };
     float body_width = 0;
-    std::string model_file, night_file, lamp_model, rim;
+    std::string model_file, night_file, rim;
+    gt3r::race::LampDefs lamps;
+    bool own_lamps = false;
     if (!model_name.empty()) {
         const std::optional<Bytes> carf = read_file(p.src + "/files/car/lod/" + model_name);
         const Bytes pat = read_file(p.src + "/files/car/lod/" + model_name + ".pat").value_or(Bytes());
@@ -1024,8 +825,11 @@ bool port_car(Port& p, const std::string& file) {
                     if (lit) {
                         gt3r::scene::Model night = build_body(*carf, pat, model_name, false, 1, -1, paint);
                         add_open_wheel_parts(night, *carf, pat, model_name, *ch, tire_radius, ride_front, ride_rear, paint);
-                        *lit = m;
-                        tag_lamps(*lit, night, false);
+                        // Keep the actual night geometry and pictures (including raised headlamps).
+                        const auto brake_night = build_body(*carf, pat, model_name, true, 1, -1, paint);
+                        tag_lamps(night, brake_night, true);
+                        tag_lamps(night, m, false);
+                        *lit = std::move(night);
                     }
                     auto strip_wheel_faces = [&](gt3r::scene::Model& m) {
                         // The wheel faces some bodies draw themselves (flat shapes in the plane of the tires' outer faces, inside the
@@ -1152,13 +956,26 @@ bool port_car(Port& p, const std::string& file) {
                 };
                 unique_keys(m);
                 const float half_wb = ch->wheelbase_mm * 0.0005f;
+                // Use the shared lossless lamp format, in exactly the body's lifted frame.
+                lamps = race::read_car_lamps(*carf, car::CarFile::parse(*carf).info);
+                const auto lift = [&](float z) {
+                    const float t = half_wb > 0 ? (z + half_wb) / (2 * half_wb) : 0.5f;
+                    return ride_front + (ride_rear - ride_front) * t;
+                };
+                for (auto& list : lamps)
+                    for (auto& d : list) {
+                        d.rec.pos.y += lift(d.rec.pos.z);
+                        d.rec.test.y += lift(d.rec.test.z);
+                    }
+                own_lamps = true; // empty lists deliberately clear a donor's lights too
                 const Bytes glb = compact_glb(m);
                 model_file = "models/" + label + ".glb";
                 if (!gt3r::write_host_file(p.out + "/" + model_file, glb)) return fail("could not write " + model_file);
                 // Evening and night: the lamps lit, the tail lamps too (GT3 Revisited draws a body of a mod's own the same
                 // braking or not, so the brake lamps' lenses glow all the time then, as tail lamps).
                 unique_keys(lit_body);
-                if (const Bytes lit = with_lit_tails(compact_glb(lit_body)); !lit.empty()) {
+                light_tails(lit_body, lamps);
+                if (const Bytes lit = compact_glb(lit_body); !lit.empty()) {
                     night_file = "models/" + label + "_night.glb";
                     if (!gt3r::write_host_file(p.out + "/" + night_file, lit)) night_file.clear();
                 }
@@ -1199,33 +1016,6 @@ bool port_car(Port& p, const std::string& file) {
                         std::printf("  %s: paint %u not converted (%s)\n", label.c_str(), k + 1, e.what());
                     }
                 }
-                // The lamp glows where this body's lamps are: the donor's car files, renamed to a model of the car's own,
-                // with the GT4 car's lamp records.
-                if (p.vol && !donor->model.empty()) {
-                    const std::string own = label + "_lamps";
-                    auto ramp = [&](float z) {
-                        const float t = half_wb > 0 ? (z + half_wb) / (2 * half_wb) : 0.5f;
-                        return (ride_rear - ride_front) * t;
-                    };
-                    bool ok = true, any = false;
-                    for (const char* dir : {"cars/day/", "cars/eve/", "cars/night/", "menu/cars/"}) {
-                        const gt3r::Volume::Entry* e = p.vol->find(dir + donor->model);
-                        if (!e) {
-                            ok = std::string(dir) != "cars/day/" && ok;
-                            continue;
-                        }
-                        const Bytes donor_file = p.vol->read(*e);
-                        Bytes file = std::string(dir) == "menu/cars/" ? donor_file : with_gt4_lamps(donor_file, *carf, ramp);
-                        if (file.empty()) { ok = false; break; }
-                        any = any || std::string(dir) != "menu/cars/";
-                        const std::string folder = std::string(dir).substr(0, std::string(dir).find('/'));
-                        for (const std::string& d : {std::string("/files"), "/files/" + folder, "/files/" + std::string(dir, std::strlen(dir) - 1)})
-                            gt3r::host_make_dir(p.out + d);
-                        if (!gt3r::write_host_file(p.out + "/files/" + dir + own, file)) { ok = false; break; }
-                    }
-                    if (ok && any) lamp_model = own;
-                    else std::printf("  %s: the donor's lamp glows are kept\n", label.c_str());
-                }
                 rim = port_rim(p, *carf, label);
             } catch (const std::exception& e) {
                 std::printf("  %s: body not converted (%s); the donor's body is used\n", label.c_str(), e.what());
@@ -1242,7 +1032,7 @@ bool port_car(Port& p, const std::string& file) {
     out.set("car", "category", get("car", "category") == "racing" ? "race" : "production");
     out.set("car", "donor", donor->label);
     if (!model_file.empty()) out.set("car", "fit_body", "no");
-    if (!lamp_model.empty()) out.set("car", "model", lamp_model);
+    if (own_lamps) write_lamps(out, lamps);
 
     out.set("body", "weight_kg", std::to_string(ch->weight_kg));
     if (ch->front_weight_pct) out.set("body", "front_weight_pct", std::to_string(ch->front_weight_pct));
@@ -1321,13 +1111,13 @@ bool port_car(Port& p, const std::string& file) {
         for (int i = 0; i < forward; ++i) g += (i ? " " : "") + fmt(ge->ratio[size_t(i)] / 1000.0, 3);
         out.set("drivetrain", "gears", g);
         if (ge->final_drive) out.set("drivetrain", "final_drive", fmt(ge->final_drive / 1000.0, 3));
-        if (ge->reverse) out.set("drivetrain", "reverse", fmt(ge->reverse / 1000.0, 3));
+        if (ge->reverse) out.set("drivetrain", "reverse", fmt(gt3_reverse_ratio(ge->reverse / 1000.0), 3));
     } else if (const auto cg = p.computed_gears.find(base); ge && ge->computed && cg != p.computed_gears.end()) {
         std::string g;
         for (size_t i = 0; i < cg->second.forward.size(); ++i) g += (i ? " " : "") + fmt(cg->second.forward[i], 3);
         out.set("drivetrain", "gears", g);
         if (cg->second.final_drive > 0) out.set("drivetrain", "final_drive", fmt(cg->second.final_drive, 3));
-        if (cg->second.reverse > 0) out.set("drivetrain", "reverse", fmt(cg->second.reverse, 3));
+        if (cg->second.reverse > 0) out.set("drivetrain", "reverse", fmt(gt3_reverse_ratio(cg->second.reverse), 3));
     } else {
         gears_kept = true;
     }
@@ -1357,7 +1147,7 @@ bool port_car(Port& p, const std::string& file) {
         }
 
     std::string header = "; " + get("car", "name") + ", converted from a Gran Turismo 4 Revisited car mod by GT Mod Manager (gtcarport).\n"
-                         "; GT3's " + donor->label + " lends what the file leaves out (suspension geometry, brakes, compounds, engine sound, rims).\n";
+                         "; GT3's " + donor->label + " lends what the file leaves out (suspension geometry, brakes, compounds, engine sound).\n";
     if (!sound_from.empty()) header += "; Its engine sound is GT3's " + sound_from + "'s, the most alike engine.\n";
     const std::string body = header + out.serialize();
     if (!gt3r::write_host_file(p.out + "/cars/" + label + ".ini", ByteSpan(reinterpret_cast<const u8*>(body.data()), body.size())))

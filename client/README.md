@@ -51,7 +51,7 @@ Build the Linux AppImage on Ubuntu 24.04 after compiling the client.
 
     client/packaging/appimage.sh build/client dist
 
-The package bundles the app, installer, and required Qt plugins. The Windows bundle uses Qt's windeployqt with both the app and installer executables. Build and test packages locally. Repository GitHub Actions is disabled.
+The package bundles the app, installer, and required Qt plugins. The Windows bundle uses Qt's windeployqt with both the app and installer executables. Build test packages through GitHub Actions, then download and test its artifacts. Repository GitHub Actions is enabled.
 
 ## Updates
 

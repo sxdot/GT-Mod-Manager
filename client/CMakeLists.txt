@@ -112,7 +112,7 @@ endif()
 # GTMM_GT4R_SOURCE: a GT4 Revisited checkout with its engine/gt3r submodule; otherwise the tested commit is fetched.
 option(GTMM_BUILD_CARPORT "Build the gtcarport car converter" ON)
 set(GTMM_GT4R_SOURCE "" CACHE PATH "GT4 Revisited checkout for gtcarport (empty: fetch the tested commit)")
-set(GTMM_GT4R_COMMIT c585973db3ef380f4fd7601e31c3b1e1567192fc CACHE STRING "GT4 Revisited commit gtcarport is tested with")
+set(GTMM_GT4R_COMMIT 83b0a3afaa743c39259efdb595e6934ae4eabf09 CACHE STRING "GT4 Revisited commit gtcarport is tested with")
 if(GTMM_BUILD_CARPORT)
     include(ExternalProject)
     set(carport_dir "${repository_root}/converter")
