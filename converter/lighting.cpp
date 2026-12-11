@@ -40,17 +40,56 @@ void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake)
         return keys;
     };
     const auto off_pictures = pictures(m), on_pictures = pictures(lit);
-    using Appearance = std::pair<u64, std::array<std::array<long, 5>, 3>>;
+    struct Appearance {
+        u64 key = 0;
+        int texture = -1;
+        std::array<std::array<long, 5>, 3> vertices{};
+    };
     auto appearance = [](const gt3r::scene::Mesh& mesh, u32 i, int texture, const std::vector<u64>& keys) {
         Appearance a;
-        a.first = texture >= 0 && size_t(texture) < keys.size() ? keys[size_t(texture)] : 0;
+        a.texture = texture;
+        a.key = texture >= 0 && size_t(texture) < keys.size() ? keys[size_t(texture)] : 0;
         for (u32 k = 0; k < 3; ++k) {
             const auto& v = mesh.vertices[mesh.indices[i + k]];
-            a.second[k] = {std::lround(v.pos[0] * 500), std::lround(v.pos[1] * 500), std::lround(v.pos[2] * 500),
-                           std::lround(v.uv[0] * 65536), std::lround(v.uv[1] * 65536)};
+            a.vertices[k] = {std::lround(v.pos[0] * 500), std::lround(v.pos[1] * 500), std::lround(v.pos[2] * 500),
+                             std::lround(v.uv[0] * 65536), std::lround(v.uv[1] * 65536)};
         }
-        std::sort(a.second.begin(), a.second.end());
+        std::sort(a.vertices.begin(), a.vertices.end());
         return a;
+    };
+    auto sampled_change = [&](const Appearance& off, const Appearance& on) {
+        if (off.key == on.key && off.vertices == on.vertices)
+            return false;
+        auto texel = [](const gt3r::scene::Model& model, int texture, float u, float v) -> u32 {
+            if (texture < 0 || size_t(texture) >= model.textures.size())
+                return 0xFFFFFFFFu;
+            const auto& t = model.textures[size_t(texture)];
+            if (!t.width || !t.height || t.rgba.size() < size_t(t.width) * t.height)
+                return 0xFFFFFFFFu;
+            auto coord = [](float x, u32 size, bool clamp) {
+                x = clamp ? std::clamp(x, 0.0f, 1.0f) : x - std::floor(x);
+                return std::min(size - 1, u32(x * size));
+            };
+            return t.rgba[size_t(coord(v, t.height, t.clamp_v)) * t.width + coord(u, t.width, t.clamp_u)];
+        };
+        // A palette can change just one lens in a body-wide atlas. Compare what this
+        // triangle samples, not every texel of the shared picture (which lights the bumper).
+        constexpr int steps = 8;
+        for (int i = 0; i <= steps; ++i)
+            for (int j = 0; j <= steps - i; ++j) {
+                const float w[3] = {float(i) / steps, float(j) / steps, float(steps - i - j) / steps};
+                float uv[2][2] = {};
+                for (int k = 0; k < 3; ++k)
+                    for (int axis = 0; axis < 2; ++axis) {
+                        uv[0][axis] += w[k] * off.vertices[size_t(k)][size_t(3 + axis)] / 65536;
+                        uv[1][axis] += w[k] * on.vertices[size_t(k)][size_t(3 + axis)] / 65536;
+                    }
+                const u32 a = texel(m, off.texture, uv[0][0], uv[0][1]);
+                const u32 b = texel(lit, on.texture, uv[1][0], uv[1][1]);
+                if ((a >> 24 || b >> 24) && a != b)
+                    return true;
+            }
+        return false;
     };
     std::map<Key, Appearance> lit_tris;
     for (const gt3r::scene::Mesh& mesh : lit.meshes)
@@ -114,8 +153,8 @@ void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake)
                             hit = glow.count({cell[0] + dx, cell[1] + dy, cell[2] + dz}) > 0;
                 const bool empty = mesh.indices[i] == mesh.indices[i + 1] && mesh.indices[i] == mesh.indices[i + 2];
                 const auto it = empty ? lit_tris.end() : lit_tris.find(tri_key(mesh, i));
-                const bool other = it != lit_tris.end() &&
-                                   it->second != appearance(mesh, i, p.texture, off_pictures); // drawn with another picture when lit
+                const bool other = it != lit_tris.end() && sampled_change(appearance(mesh, i, p.texture, off_pictures),
+                                                                          it->second); // drawn with another picture when lit
                 under.push_back(!empty && (hit || other));
                 if (empty)
                     continue;

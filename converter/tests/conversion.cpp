@@ -73,10 +73,20 @@ int main() {
         on.textures[0].rgba[0] = 0xFF8080FF; // same name, different CLUT
         tag_lamps(off, on, true);
         check(off.meshes[0].primitives[0].material.lamp_emission[0] > 0, "same-name palette swap missed");
-        off = triangle_model(), on = off;
-        on.meshes[0].vertices[0].uv[0] = 0.5f;
+        off = triangle_model();
+        off.textures[0].width = 2;
+        off.textures[0].rgba.push_back(0xFF8080FF);
+        on = off;
+        on.meshes[0].vertices[0].uv[0] = 0.75f;
         tag_lamps(off, on, true);
         check(off.meshes[0].primitives[0].material.lamp_emission[0] > 0, "UV-switched lens missed");
+        off = triangle_model();
+        off.textures[0].width = 2;
+        off.textures[0].rgba.push_back(0xFF101010);
+        on = off;
+        on.textures[0].rgba[1] = 0xFF8080FF; // lens elsewhere in the same atlas
+        tag_lamps(off, on, true);
+        check(off.meshes[0].primitives[0].material.lamp_emission[0] == 0, "unaffected atlas region lit as a lamp");
         off = triangle_model(3), on = off;
         on.textures.push_back(on.textures[0]);
         on.textures[1].rgba[0] = 0xFF8080FF;
