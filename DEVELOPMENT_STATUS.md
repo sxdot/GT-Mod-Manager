@@ -1,5 +1,21 @@
 # Development status
 
+## December 11, 2026: Missing 1.2.0 Android package built
+
+The v1.2.0 GitHub release and its tag Actions run (48549932925) contain no Android
+package or job. The newest Actions run (48717946144) likewise has no Android
+artifact. Built arm64 Android locally from the exact v1.2.0 commit, 67e86d7,
+using build/cache/build-release.sh and the existing Qt/NDK toolchain.
+
+Signed with the existing release key; the certificate SHA-256 matches 1.0.2
+(f68a8327b5df3a620204fb775ad74a59f918a1346f5c462392a94b5d4222629c).
+Verified APK signature, 16 KiB ZIP alignment, package org.gtmods.manager,
+versionName 1.2.0/versionCode 1008, and bundled installer, converter and OpenSSL.
+Gradle release build and lint passed. No connected device was available for a
+runtime test. APK and separate Android checksum are in
+build/releases/1.2.0/dist (outside this source checkout). GitHub release assets
+have not been changed.
+
 ## December 9, 2026: Support buttons beside the donors
 
 Follow-up: the three README badge images had different widths, so they are now
