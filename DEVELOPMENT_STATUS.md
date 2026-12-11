@@ -1,5 +1,15 @@
 # Development status
 
+## December 11, 2026: Race Calendar navigation and Sunday event
+
+Renamed the Races navigation link to Race Calendar across the home, calendar,
+mod details and join pages. Updated the production Super Speeders Sunday event
+(id 7) from GT3-Revisited to GT4-Revisited with a SQLite backup and a guarded
+single-field update; preserved its schedule, description and signups.
+
+Validation: server formatting, tests, vet and Linux server build through the
+laptop build container; production health and rendered navigation/event checks.
+
 ## December 11, 2026: Car conversion lighting, wheels and reverse ratios
 
 Updated the converter's GT4R pin to 83b0a3af (shared GT3R engine e5212848).
