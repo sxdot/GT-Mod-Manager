@@ -162,6 +162,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err := m.readJSON("state.json", &db); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return result, err
 	}
+	if retired := m.healOwners(&db); len(retired) != 0 && opts.Command != "list" {
+		// A ledger from before folders were claimed (1.5.0 and older) can list one folder under two mods, which made
+		// every operation fail with "invalid managed folder". The repaired ledger is kept before the stale backups go.
+		if err := m.writeJSON("state.json", db); err != nil {
+			return result, err
+		}
+		m.retire(retired)
+	}
 	if err := validateLedger(db); err != nil {
 		return result, err
 	}
@@ -359,6 +367,10 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 			}
 		}
 	}
+	retired, err := m.claim(db, opts.Key, next.Folders)
+	if err != nil {
+		return nil, err
+	}
 	// A folder of the new release already in the mods directory that no mod of the app owns (the same pack put there by
 	// hand, or by another tool) is replaced: it leaves with this transaction.
 	var adopted []string
@@ -450,10 +462,108 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 	if applyErr != nil {
 		return nil, applyErr
 	}
+	m.retire(retired)
 	if opts.Command == "uninstall" || !installed || refresh {
 		keepWork = false
 	}
 	return conflicts, nil
+}
+
+// claim makes sure no other mod's record owns a folder of the release about to be put in place for key. A record whose
+// folders were all deleted outside the app is dropped (its rollback copy is returned, to go once the change is
+// committed); one still in place is a refusal. Two records owning one folder make the ledger invalid.
+func (m Manager) claim(db *ledger, key string, folders []folder) ([]string, error) {
+	want := make(map[string]bool, len(folders))
+	for _, dir := range folders {
+		want[strings.ToLower(dir.ID)] = true
+	}
+	var retired []string
+	for other, item := range db.Mods {
+		if other == key {
+			continue
+		}
+		for _, dir := range item.Current.Folders {
+			if !want[strings.ToLower(dir.ID)] {
+				continue
+			}
+			if !m.removedElsewhere(item.Current) {
+				return nil, fmt.Errorf("folder %s belongs to the installed mod %s: uninstall it first", dir.ID, other)
+			}
+			if item.Previous != nil && transactionPattern.MatchString(item.Previous.Backup) {
+				retired = append(retired, item.Previous.Backup)
+			}
+			delete(db.Mods, other)
+			break
+		}
+	}
+	return retired, nil
+}
+
+// healOwners repairs a ledger in which one folder is owned by several mods' current releases: the mod whose recorded
+// fingerprint still matches the folder keeps it (the first by key when none or several do), the others' records go.
+// Their files are left alone; the rollback copies of the dropped records are returned for removal.
+func (m Manager) healOwners(db *ledger) []string {
+	if db.Mods == nil {
+		return nil
+	}
+	owners := make(map[string][]string)
+	for key, item := range db.Mods {
+		for _, dir := range item.Current.Folders {
+			id := strings.ToLower(dir.ID)
+			owners[id] = append(owners[id], key)
+		}
+	}
+	var retired []string
+	for _, keys := range owners {
+		if len(keys) < 2 {
+			continue
+		}
+		slices.Sort(keys)
+		keep := ""
+		for _, key := range keys {
+			item, ok := db.Mods[key]
+			if !ok {
+				continue
+			}
+			if keep == "" {
+				keep = key
+			}
+			if m.releaseInPlace(item.Current) {
+				keep = key
+				break
+			}
+		}
+		for _, key := range keys {
+			item, ok := db.Mods[key]
+			if !ok || key == keep {
+				continue
+			}
+			if item.Previous != nil && transactionPattern.MatchString(item.Previous.Backup) {
+				retired = append(retired, item.Previous.Backup)
+			}
+			delete(db.Mods, key)
+		}
+	}
+	return retired
+}
+
+// releaseInPlace reports a release whose every folder is in the mods directory as recorded.
+func (m Manager) releaseInPlace(r Release) bool {
+	for _, dir := range r.Folders {
+		if !folderPattern.MatchString(dir.ID) || m.verifyFolder(filepath.Join(m.mods, dir.ID), dir.Hash) != nil {
+			return false
+		}
+	}
+	return len(r.Folders) != 0
+}
+
+// retire removes the rollback copies of records the ledger no longer has. A failure only leaves a stray directory.
+func (m Manager) retire(backups []string) {
+	for _, backup := range backups {
+		if transactionPattern.MatchString(backup) {
+			m.fs.RemoveAll(filepath.Join(m.state, backup))
+		}
+	}
 }
 
 // existing returns the name of the mods directory's entry that is id (letter case aside), or "" when there is none.

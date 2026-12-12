@@ -5,11 +5,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -268,5 +270,85 @@ func TestStateReplacementInterrupted(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(parent, "state", "state.json.new")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("pending replacement left behind: %v", err)
+	}
+}
+
+// One folder must never be owned by two mods: a ledger like that failed every later operation with "invalid managed
+// folder" (GT Mod Manager 1.2.0 to 1.5.0, after a mod's folder was deleted outside the app and another mod with a
+// folder of the same name was installed).
+func TestFolderOwners(t *testing.T) {
+	ctx := context.Background()
+	parent := t.TempDir()
+	mods := filepath.Join(parent, "mods")
+	if err := os.Mkdir(mods, 0700); err != nil {
+		t.Fatal(err)
+	}
+	install := func(key, version string, files map[string]string) (Result, error) {
+		t.Helper()
+		zip, sum := testZIP(t, files)
+		return Run(ctx, Options{Command: "install", ModsDir: mods, Key: key, Version: version, Archive: zip, SHA256: sum})
+	}
+	keys := func(r Result) string {
+		var k []string
+		for _, item := range r.Installed {
+			k = append(k, item.Key)
+		}
+		return strings.Join(k, " ")
+	}
+	if _, err := install("gt3r-first", "1.0", map[string]string{"car/mod.ini": "first", "extra/mod.ini": "extra"}); err != nil {
+		t.Fatal(err)
+	}
+	// Still in place in part: the folder is refused, naming its mod.
+	if err := os.RemoveAll(filepath.Join(mods, "car")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := install("gt3r-second", "1.0", map[string]string{"car/mod.ini": "second"}); err == nil ||
+		!strings.Contains(err.Error(), "gt3r-first") {
+		t.Fatalf("a folder of an installed mod was taken: %v", err)
+	}
+	// Deleted outside the app altogether: the stale record goes and the new mod owns the folder.
+	if err := os.RemoveAll(filepath.Join(mods, "extra")); err != nil {
+		t.Fatal(err)
+	}
+	result, err := install("gt3r-second", "1.0", map[string]string{"car/mod.ini": "second"})
+	if err != nil || keys(result) != "gt3r-second" {
+		t.Fatalf("stale record was not replaced: %+v, %v", result, err)
+	}
+	if result, err = install("gt3r-third", "1.0", map[string]string{"other/mod.ini": "third"}); err != nil {
+		t.Fatalf("ledger left invalid: %v", err)
+	}
+
+	// A ledger written by an older version with the folder under two mods heals: the matching record stays.
+	states, _ := filepath.Glob(filepath.Join(parent, statePrefix+"*", "state.json"))
+	if len(states) != 1 {
+		t.Fatalf("state files: %v", states)
+	}
+	data, err := os.ReadFile(states[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var db ledger
+	if err := json.Unmarshal(data, &db); err != nil {
+		t.Fatal(err)
+	}
+	stale := db.Mods["gt3r-second"]
+	stale.Key = "gt3r-a-stale"
+	stale.Current.Folders = slices.Clone(stale.Current.Folders)
+	stale.Current.Folders[0].Hash = strings.Repeat("0", 64)
+	db.Mods[stale.Key] = stale
+	if data, err = json.Marshal(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(states[0], data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if validateLedger(db) == nil {
+		t.Fatal("the test ledger should be invalid")
+	}
+	if result, err = install("gt3r-fourth", "1.0", map[string]string{"fourth/mod.ini": "fourth"}); err != nil {
+		t.Fatalf("broken ledger was not healed: %v", err)
+	}
+	if got := keys(result); got != "gt3r-fourth gt3r-second gt3r-third" {
+		t.Fatalf("healed ledger: %s", got)
 	}
 }
