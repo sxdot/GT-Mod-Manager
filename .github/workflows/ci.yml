@@ -6,6 +6,11 @@ on:
     tags: [v*, desktop-v*]
   pull_request:
   workflow_dispatch:
+    inputs:
+      android:
+        description: Also build the signed Android APK (always built for v* tags)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -119,9 +124,78 @@ jobs:
           path: GTModManager-macos.zip
           if-no-files-found: error
 
+  android:
+    # Signed arm64 APK, only for v* release tags or a manual run that asks for it.
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.android
+    runs-on: ubuntu-24.04
+    env:
+      NDK_VERSION: 30.0.16248370
+      # The release key's certificate (same as 1.0.2 and 1.2.0): the build fails if it signs with anything else.
+      RELEASE_CERT_SHA256: f68a8327b5df3a620204fb775ad74a59f918a1346f5c462392a94b5d4222629c
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.12.1'
+          host: linux
+          target: android
+          arch: android_arm64_v8a
+          aqtversion: '==3.3.*'
+      - name: Android NDK and OpenSSL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;37.0.0" > /dev/null
+          git clone https://github.com/KDAB/android_openssl.git "$RUNNER_TEMP/android_openssl"
+          git -C "$RUNNER_TEMP/android_openssl" checkout --quiet b71f1470962019bd89534a2919f5925f93bc5779
+      - name: Build the APK
+        run: |
+          host_qt=$(dirname "$QT_ROOT_DIR")/gcc_64
+          [ -d "$host_qt" ] || host_qt=$(dirname "$QT_ROOT_DIR")/linux_gcc_64
+          "$QT_ROOT_DIR/bin/qt-cmake" -S client -B build/android -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQT_HOST_PATH="$host_qt" -DANDROID_SDK_ROOT="$ANDROID_HOME" \
+            -DANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION" -DGTMM_ANDROID_OPENSSL="$RUNNER_TEMP/android_openssl"
+          cmake --build build/android --parallel 2 --target gtmodmanager_make_apk
+      - name: Sign the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          version=$(sed -n 's/^set(GTMM_DISPLAY_VERSION "\(.*\)")$/\1/p' client/CMakeLists.txt)
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          unsigned=$(find build/android/android-build/build/outputs/apk -name '*.apk' | sort | head -1)
+          mkdir dist
+          keystore="$RUNNER_TEMP/release.keystore"
+          base64 -d <<< "$KEYSTORE_BASE64" > "$keystore"
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          apk="dist/GTModManager-$version-android-arm64.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias gtmodmanager \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$keystore" "$apk.idsig"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certs.txt"
+          grep -q "SHA-256 digest: $RELEASE_CERT_SHA256" "$RUNNER_TEMP/certs.txt"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gtmodmanager-android-arm64
+          path: dist/*.apk
+          if-no-files-found: error
+
   draft-desktop-release:
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/desktop-v')
-    needs: [server, desktop-linux, desktop-windows, desktop-macos]
+    # desktop-v* tags have no Android job; v* tags need it.
+    if: >-
+      !cancelled() && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/desktop-v')) &&
+      needs.server.result == 'success' && needs.desktop-linux.result == 'success' &&
+      needs.desktop-windows.result == 'success' && needs.desktop-macos.result == 'success' &&
+      (needs.android.result == 'success' || (needs.android.result == 'skipped' && startsWith(github.ref, 'refs/tags/desktop-v')))
+    needs: [server, desktop-linux, desktop-windows, desktop-macos, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -138,11 +212,18 @@ jobs:
         with:
           name: gtmodmanager-macos
           path: release
+      - if: needs.android.result == 'success'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: gtmodmanager-android-arm64
+          path: release
       - name: Create a release draft
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: release
         run: |
-          sha256sum GTModManager-x86_64.AppImage GTModManager-windows-x64.zip GTModManager-macos.zip > SHA256SUMS
+          shopt -s nullglob
+          files=(GTModManager-x86_64.AppImage GTModManager-windows-x64.zip GTModManager-macos.zip GTModManager-*-android-arm64.apk)
+          sha256sum "${files[@]}" > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
-            GTModManager-x86_64.AppImage GTModManager-windows-x64.zip GTModManager-macos.zip SHA256SUMS
+            "${files[@]}" SHA256SUMS
