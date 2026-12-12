@@ -141,13 +141,20 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      # Qt 6.8+ keeps Android under the all_os host and needs a desktop Qt of the same version as its host tools.
       - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.12.1'
           host: linux
+          target: desktop
+          arch: linux_gcc_64
+      - run: echo "QT_HOST_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: '6.12.1'
+          host: all_os
           target: android
           arch: android_arm64_v8a
-          aqtversion: '==3.3.*'
       - name: Android NDK and OpenSSL
         run: |
           sudo apt-get update
@@ -157,10 +164,8 @@ jobs:
           git -C "$RUNNER_TEMP/android_openssl" checkout --quiet b71f1470962019bd89534a2919f5925f93bc5779
       - name: Build the APK
         run: |
-          host_qt=$(dirname "$QT_ROOT_DIR")/gcc_64
-          [ -d "$host_qt" ] || host_qt=$(dirname "$QT_ROOT_DIR")/linux_gcc_64
           "$QT_ROOT_DIR/bin/qt-cmake" -S client -B build/android -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DQT_HOST_PATH="$host_qt" -DANDROID_SDK_ROOT="$ANDROID_HOME" \
+            -DQT_HOST_PATH="$QT_HOST_PATH" -DANDROID_SDK_ROOT="$ANDROID_HOME" \
             -DANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION" -DGTMM_ANDROID_OPENSSL="$RUNNER_TEMP/android_openssl"
           cmake --build build/android --parallel 2 --target gtmodmanager_make_apk
       - name: Sign the APK
