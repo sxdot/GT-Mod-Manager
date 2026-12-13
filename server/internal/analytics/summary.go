@@ -36,24 +36,25 @@ type RecentView struct {
 }
 
 type Summary struct {
-	Sites         []Count      `json:"sites"`
-	Days          int          `json:"days"`
-	Views         int64        `json:"views"`
-	Visitors      int64        `json:"visitors"`
-	ViewsToday    int64        `json:"viewsToday"`
-	VisitorsToday int64        `json:"visitorsToday"`
-	BotViews      int64        `json:"botViews"`
-	AllTimeViews  int64        `json:"allTimeViews"`
-	Daily         []Day        `json:"daily"`
-	Pages         []Count      `json:"pages"`
-	Browsers      []Count      `json:"browsers"`
-	OS            []Count      `json:"os"`
-	Devices       []Count      `json:"devices"`
-	Countries     []Count      `json:"countries"`
-	Cities        []Count      `json:"cities"`
-	Referrers     []Count      `json:"referrers"`
-	TopVisitors   []Visitor    `json:"topVisitors"`
-	Recent        []RecentView `json:"recent"`
+	Sites                []Count      `json:"sites"`
+	SpecIIDownloadClicks []Count      `json:"speciiDownloadClicks"`
+	Days                 int          `json:"days"`
+	Views                int64        `json:"views"`
+	Visitors             int64        `json:"visitors"`
+	ViewsToday           int64        `json:"viewsToday"`
+	VisitorsToday        int64        `json:"visitorsToday"`
+	BotViews             int64        `json:"botViews"`
+	AllTimeViews         int64        `json:"allTimeViews"`
+	Daily                []Day        `json:"daily"`
+	Pages                []Count      `json:"pages"`
+	Browsers             []Count      `json:"browsers"`
+	OS                   []Count      `json:"os"`
+	Devices              []Count      `json:"devices"`
+	Countries            []Count      `json:"countries"`
+	Cities               []Count      `json:"cities"`
+	Referrers            []Count      `json:"referrers"`
+	TopVisitors          []Visitor    `json:"topVisitors"`
+	Recent               []RecentView `json:"recent"`
 }
 
 const locationExpr = `COALESCE(NULLIF(TRIM(
@@ -131,7 +132,7 @@ func BuildSummary(ctx context.Context, db *sql.DB, days int) (*Summary, error) {
 		limit int
 		join  bool
 	}{
-		{&s.Sites, "CASE WHEN p.path IN ('/gt3', '/gt3/', '/gt3/index.html') THEN 'GT3 Revisited Web' ELSE 'GT Mod Manager' END", 2, false},
+		{&s.Sites, "CASE WHEN p.path = '/gt4-re-specii' THEN 'GT4 SpecII Revisited' WHEN p.path IN ('/gt3', '/gt3/', '/gt3/index.html') THEN 'GT3 Revisited Web' ELSE 'GT Mod Manager' END", 3, false},
 		{&s.Pages, "p.path", 20, false},
 		{&s.Browsers, "p.browser", 12, false},
 		{&s.OS, "p.os", 12, false},
@@ -143,6 +144,39 @@ func BuildSummary(ctx context.Context, db *sql.DB, days int) (*Summary, error) {
 		if *c.dest, err = counts(c.expr, c.limit, c.join); err != nil {
 			return nil, err
 		}
+	}
+
+	clickCounts := map[string]int64{"Windows": 0, "Linux": 0, "Android": 0}
+	rows, err = db.QueryContext(ctx, `SELECT platform, COUNT(*) FROM specii_download_clicks
+		WHERE clicked_at >= datetime('now', ?) GROUP BY platform`, since)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var platform string
+		var count int64
+		if err := rows.Scan(&platform, &count); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		switch platform {
+		case "windows":
+			clickCounts["Windows"] = count
+		case "linux":
+			clickCounts["Linux"] = count
+		case "android":
+			clickCounts["Android"] = count
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	s.SpecIIDownloadClicks = []Count{
+		{Label: "Windows", Views: clickCounts["Windows"]},
+		{Label: "Linux", Views: clickCounts["Linux"]},
+		{Label: "Android", Views: clickCounts["Android"]},
 	}
 
 	rows, err = db.QueryContext(ctx, `SELECT p.ip, `+locationExpr+`, COUNT(*), MAX(p.viewed_at),

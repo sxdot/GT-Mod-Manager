@@ -1,5 +1,12 @@
 # Development status
 
+## December 13, 2026: SpecII page and download analytics
+
+Added a dedicated SpecII page-view total and anonymous per-platform download
+click counts to administrator analytics. Platform links now pass through a
+counting redirect before opening the matching GitHub release asset. Clicks
+indicate redirect requests, not confirmed completed downloads.
+
 ## December 13, 2026: SpecII Apex Line branding and page copy
 
 Added a wide Apex Line wordmark to the SpecII page header and a matching square

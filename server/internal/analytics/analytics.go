@@ -32,6 +32,14 @@ const Schema = `
 	CREATE INDEX IF NOT EXISTS idx_page_views_time ON page_views(viewed_at);
 	CREATE INDEX IF NOT EXISTS idx_page_views_ip ON page_views(ip);
 
+	CREATE TABLE IF NOT EXISTS specii_download_clicks (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		clicked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		platform TEXT NOT NULL CHECK(platform IN ('windows', 'linux', 'android'))
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_specii_download_clicks_time ON specii_download_clicks(clicked_at);
+
 	CREATE TABLE IF NOT EXISTS ip_geo (
 		ip TEXT PRIMARY KEY,
 		country TEXT NOT NULL DEFAULT '',
@@ -125,6 +133,11 @@ func (rec *Recorder) prune(ctx context.Context) {
 		`DELETE FROM page_views WHERE viewed_at < datetime('now', ?)`,
 		"-"+itoa(rec.RetentionDays)+" days"); err != nil {
 		log.Printf("Analytics: prune: %v", err)
+	}
+	if _, err := rec.DB.ExecContext(ctx,
+		`DELETE FROM specii_download_clicks WHERE clicked_at < datetime('now', ?)`,
+		"-"+itoa(rec.RetentionDays)+" days"); err != nil {
+		log.Printf("Analytics: prune SpecII downloads: %v", err)
 	}
 }
 

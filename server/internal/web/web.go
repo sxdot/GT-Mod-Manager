@@ -32,6 +32,12 @@ type homePage struct {
 	ScriptVersion string
 }
 
+var specIIDownloadURLs = map[string]string{
+	"windows": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/download/v0.2.1-specii/gt4r-specii-windows-x64.zip",
+	"linux":   "https://github.com/sxdot/GT4-SpecII-Revisited/releases/download/v0.2.1-specii/gt4r-specii-linux-x86_64.tar.gz",
+	"android": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/download/v0.2.1-specii/gt4r-specii-android.apk",
+}
+
 func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	templates, err := template.New("").Funcs(template.FuncMap{
 		"gameName": func(game string) string {
@@ -107,6 +113,19 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		if err := templates.ExecuteTemplate(w, "specii.html", page); err != nil {
 			log.Printf("Render GT4 SpecII Revisited page: %v", err)
 		}
+	})
+
+	mux.HandleFunc("GET /gt4-re-specii/download/{platform}", func(w http.ResponseWriter, r *http.Request) {
+		platform := r.PathValue("platform")
+		target, ok := specIIDownloadURLs[platform]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := db.ExecContext(r.Context(), `INSERT INTO specii_download_clicks (platform) VALUES (?)`, platform); err != nil {
+			log.Printf("Record SpecII %s download click: %v", platform, err)
+		}
+		http.Redirect(w, r, target, http.StatusFound)
 	})
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
