@@ -101,6 +101,14 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		json.NewEncoder(w).Encode(map[string]int{"gt3r": counts["gt3r"], "gt4r": counts["gt4r"]})
 	})
 
+	mux.HandleFunc("GET /gt4-re-specii", func(w http.ResponseWriter, r *http.Request) {
+		setPageHeaders(w)
+		page := struct{ StylesVersion string }{stylesVersion}
+		if err := templates.ExecuteTemplate(w, "specii.html", page); err != nil {
+			log.Printf("Render GT4 SpecII Revisited page: %v", err)
+		}
+	})
+
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		setPageHeaders(w)
 		var before int64

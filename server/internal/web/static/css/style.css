@@ -800,7 +800,36 @@ dialog .checkbox-label input {
 .support-cashapp { background: #00d64f; color: #04210f; }
 .support-venmo { background: #008cff; color: #fff; }
 .support-buymeacoffee { background: #ffdd00; color: #1b1400; }
+.support-paypal { background: #003087; color: #fff; }
 .hero-home .hero-donors { grid-area: donors; }
+
+.specii-page { min-height: 100vh; }
+.specii-topbar { justify-content: flex-start; }
+.specii-main { width: min(100% - 48px, 1120px); margin: 0 auto; padding: 64px 0 80px; }
+.specii-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); align-items: center; gap: 48px; margin-bottom: 48px; padding: 44px; }
+.specii-hero-copy { min-width: 0; }
+.specii-hero h1 { margin: 8px 0 12px; font-size: clamp(32px, 5vw, 52px); }
+.specii-hero p { max-width: 650px; color: var(--muted); font-size: 17px; }
+.specii-hero-support { min-width: 0; }
+.specii-section { margin-top: 36px; }
+.specii-section-heading { margin-bottom: 16px; }
+.specii-section-heading h2 { margin: 5px 0 0; font-size: 22px; }
+.specii-downloads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.specii-download-card { display: flex; min-height: 104px; flex-direction: column; justify-content: center; gap: 10px; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.specii-platform { font-weight: 750; font-size: 17px; }
+.specii-download-status { color: var(--muted); font-size: 13px; }
+.specii-support { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.specii-support .support-button { width: 100%; }
+@media (max-width: 900px) {
+    .specii-hero { grid-template-columns: 1fr; gap: 30px; }
+}
+@media (max-width: 700px) {
+    .specii-main { width: min(100% - 32px, 1120px); padding-top: 32px; }
+    .specii-hero { grid-template-columns: 1fr; gap: 30px; padding: 28px 22px; }
+    .specii-downloads { grid-template-columns: 1fr; }
+    .specii-support { grid-template-columns: 1fr; }
+}
+
 .hero-copy { min-width: 0; }
 .hero-copy p { margin-bottom: 0; }
 .hero-donors {

@@ -1,5 +1,26 @@
 # Development status
 
+## December 13, 2026: SpecII release downloads
+
+Linked the Windows x64 ZIP, Linux x86_64 archive and Android APK cards to the
+matching assets from the v0.2.1-specii GitHub release.
+
+## December 13, 2026: SpecII hero support layout
+
+Moved the four donation buttons into the right side of the SpecII hero section.
+They keep a two-column layout on desktop and stack below the intro on narrower screens.
+
+## December 13, 2026: GT4 SpecII Revisited landing page
+
+Added a standalone `/gt4-re-specii` page for the GT4 SpecII Revisited fork. It
+uses the site's dark theme, has Windows, Linux and Android download placeholders,
+and includes all four support buttons. No main-site navigation links to it.
+
+## December 13, 2026: PayPal support button
+
+Added a PayPal button to the top of the home page support links, using the
+existing button shape and layout, PayPal blue, and the PayPal.Me link for sxdot.
+
 ## December 11, 2026: Race Calendar navigation and Sunday event
 
 Renamed the Races navigation link to Race Calendar across the home, calendar,
