@@ -1,5 +1,11 @@
 # Development status
 
+## December 13, 2026: SpecII Apex Line branding and page copy
+
+Added a wide Apex Line wordmark to the SpecII page header and a matching square
+SVG browser icon. Updated the intro to describe SpecII support and forthcoming
+features and online play.
+
 ## December 13, 2026: SpecII release downloads
 
 Linked the Windows x64 ZIP, Linux x86_64 archive and Android APK cards to the
