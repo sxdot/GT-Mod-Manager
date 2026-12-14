@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const specIIReleasesAPI = "https://api.github.com/repos/sxdot/GT4-SpecII-Revisited/releases?per_page=1"
+const specIILatestReleaseURL = "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest"
 
 var specIIVersionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
@@ -41,12 +41,11 @@ func (w *specIIReleaseWatcher) run(ctx context.Context) {
 func (w *specIIReleaseWatcher) refresh(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, specIIReleasesAPI, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, specIILatestReleaseURL, nil)
 	if err != nil {
 		log.Printf("SpecII release lookup: %v", err)
 		return
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "gtmods-site")
 	resp, err := w.client.Do(req)
 	if err != nil {
@@ -58,20 +57,9 @@ func (w *specIIReleaseWatcher) refresh(ctx context.Context) {
 		log.Printf("SpecII release lookup: GitHub returned %s", resp.Status)
 		return
 	}
-	var releases []struct {
-		TagName string `json:"tag_name"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-		log.Printf("SpecII release lookup: decode: %v", err)
-		return
-	}
-	if len(releases) == 0 {
-		log.Printf("SpecII release lookup: no published releases found")
-		return
-	}
-	version := specIIVersionPattern.FindString(releases[0].TagName)
+	version := specIIVersionPattern.FindString(resp.Request.URL.Path)
 	if version == "" {
-		log.Printf("SpecII release lookup: tag %q has no semantic version", releases[0].TagName)
+		log.Printf("SpecII release lookup: final URL %q has no semantic version", resp.Request.URL)
 		return
 	}
 	w.mu.Lock()

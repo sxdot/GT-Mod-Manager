@@ -34,9 +34,9 @@ type homePage struct {
 }
 
 var specIIDownloadURLs = map[string]string{
-	"windows": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/download/v0.2.1-specii/gt4r-specii-windows-x64.zip",
-	"linux":   "https://github.com/sxdot/GT4-SpecII-Revisited/releases/download/v0.2.1-specii/gt4r-specii-linux-x86_64.tar.gz",
-	"android": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/download/v0.2.1-specii/gt4r-specii-android.apk",
+	"windows": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest",
+	"linux":   "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest",
+	"android": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest",
 }
 
 func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
