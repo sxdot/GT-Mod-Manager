@@ -806,8 +806,9 @@ dialog .checkbox-label input {
 .specii-page { min-height: 100vh; }
 .specii-topbar { justify-content: space-between; }
 .specii-topbar .brand { gap: 0; }
+.specii-nav { display: flex; flex: 1 1 680px; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .specii-brand-logo { display: block; width: min(360px, 55vw); height: auto; }
-.specii-online-nav { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 18px; border: 1px solid rgba(140,183,255,.38); border-radius: 8px; background: rgba(41,87,160,.25); color: #dbe8ff; font-weight: 700; white-space: nowrap; }
+.specii-online-nav { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 12px; border: 1px solid rgba(140,183,255,.38); border-radius: 8px; background: rgba(41,87,160,.25); color: #dbe8ff; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .specii-online-nav:hover { background: rgba(54,108,190,.4); border-color: #8cb7ff; }
 .specii-online-nav:focus-visible, .specii-refresh-button:focus-visible, .specii-join-button:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
 .specii-main { width: min(100% - 48px, 1120px); margin: 0 auto; padding: 64px 0 80px; }
@@ -869,15 +870,17 @@ dialog .checkbox-label input {
 .specii-feed-state { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--border); border-radius: 10px; background: rgba(255,255,255,.025); color: var(--muted); text-align: center; line-height: 1.6; }
 .specii-feed-error { border-color: rgba(255,111,111,.38); color: #ffb6b6; }
 @media (max-width: 900px) {
+    .specii-nav { flex-basis: 100%; justify-content: flex-start; }
     .specii-hero { grid-template-columns: 1fr; gap: 30px; }
     .specii-lobbies { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) {
+    .specii-nav { gap: 6px; }
     .specii-main { width: min(100% - 32px, 1120px); padding-top: 32px; }
     .specii-brand-logo { width: min(290px, 72vw); }
     .specii-title-row { align-items: flex-start; gap: 10px; }
     .specii-version { padding: 6px 9px; }
-    .specii-online-nav { min-height: 38px; padding: 0 12px; font-size: 13px; }
+    .specii-online-nav { min-height: 36px; padding: 0 10px; font-size: 12px; }
     .specii-hero { grid-template-columns: 1fr; gap: 30px; padding: 28px 22px; }
     .specii-downloads { grid-template-columns: 1fr; }
     .specii-support { grid-template-columns: 1fr; }

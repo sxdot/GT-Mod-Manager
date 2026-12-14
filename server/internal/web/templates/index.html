@@ -12,14 +12,15 @@
 
 <header class="topbar">
     <div class="brand-and-support">
-    <a href="/" class="brand">
+    <a href="/mod-manager" class="brand">
         <span class="logo">GT</span>
         <span>MOD MANAGER</span>
     </a>
     </div>
 
     <nav>
-        <a href="/" aria-current="page">Discover</a>
+        <a href="/mod-manager" aria-current="page">Discover</a>
+        <a href="/gt4-re-specii">GT4 SpecII Revisited</a>
         <a href="/races">Race Calendar</a>
         <a href="https://github.com/sxdot/GT-Mod-Manager/releases" target="_blank" rel="noopener">Download app</a>
         <a class="narrow-only" href="/gt3/">GT3 Revisited Web</a>
@@ -154,7 +155,7 @@
                 </article>
                 {{end}}
             </div>
-            <a id="catalog-more" class="catalog-more"{{if .CatalogNext}} href="/?before={{.CatalogNext}}#catalog-results" data-next="{{.CatalogNext}}"{{else}} hidden{{end}}>Load more mods</a>
+            <a id="catalog-more" class="catalog-more"{{if .CatalogNext}} href="/mod-manager?before={{.CatalogNext}}#catalog-results" data-next="{{.CatalogNext}}"{{else}} hidden{{end}}>Load more mods</a>
         </section>
 
         <footer>

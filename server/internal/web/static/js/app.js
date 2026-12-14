@@ -152,6 +152,10 @@ registerButton.addEventListener("click", () => {
     registerDialog.showModal();
 });
 
+const requestedDialog = new URLSearchParams(location.search).get("dialog");
+if (requestedDialog === "login") loginButton.click();
+if (requestedDialog === "register") registerButton.click();
+
 document.getElementById("cancel-register")
     .addEventListener("click", () => {
         registerForm.reset();

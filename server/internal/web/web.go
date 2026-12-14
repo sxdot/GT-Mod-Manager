@@ -118,13 +118,15 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		releaseWatcher.writeVersion(w)
 	})
 
-	mux.HandleFunc("GET /gt4-re-specii", func(w http.ResponseWriter, r *http.Request) {
+	speciiPageHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setPageHeaders(w)
 		page := struct{ StylesVersion, CurrentVersion string }{stylesVersion, releaseWatcher.current()}
 		if err := templates.ExecuteTemplate(w, "specii.html", page); err != nil {
 			log.Printf("Render GT4 SpecII Revisited page: %v", err)
 		}
 	})
+	mux.Handle("GET /{$}", speciiPageHandler)
+	mux.Handle("GET /gt4-re-specii", speciiPageHandler)
 
 	mux.HandleFunc("GET /gt4-re-specii/online-races", func(w http.ResponseWriter, r *http.Request) {
 		setPageHeaders(w)
@@ -147,7 +149,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		http.Redirect(w, r, target, http.StatusFound)
 	})
 
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	homeHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setPageHeaders(w)
 		var before int64
 		if raw := r.URL.Query().Get("before"); raw != "" {
@@ -183,6 +185,10 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		if err := templates.ExecuteTemplate(w, "index.html", page); err != nil {
 			log.Printf("Render home page: %v", err)
 		}
+	})
+	mux.Handle("GET /mod-manager", homeHandler)
+	mux.HandleFunc("GET /mod-manager/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/mod-manager", http.StatusPermanentRedirect)
 	})
 
 	registerJoinRoutes(mux, templates, stylesVersion)
