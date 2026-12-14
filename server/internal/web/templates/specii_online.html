@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <meta name="description" content="Current GT4 SpecII Revisited online lobbies, racers, tracks and live race positions.">
+    <title>Online Races · GT4 SpecII Revisited</title>
+    <link rel="icon" type="image/svg+xml" href="/static/images/specii-revisited-icon.svg">
+    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+    <script defer src="/static/js/specii-online.js?v={{.ScriptVersion}}"></script>
+</head>
+<body class="specii-page specii-online-page">
+<header class="topbar specii-topbar">
+    <a href="/gt4-re-specii" class="brand" aria-label="GT4 SpecII Revisited home">
+        <img class="specii-brand-logo" src="/static/images/specii-revisited-wordmark.svg" alt="GT4 SpecII Revisited">
+    </a>
+    <a class="specii-online-nav" href="/gt4-re-specii">SpecII Home</a>
+</header>
+
+<main class="specii-main">
+    <section class="specii-online-heading" aria-labelledby="online-races-title">
+        <div>
+            <div class="eyebrow">GT4 SPECII REVISITED</div>
+            <h1 id="online-races-title">Online Races</h1>
+            <p>Find an active lobby, see who's racing and jump in with one click.</p>
+        </div>
+        <button id="specii-refresh" class="specii-refresh-button" type="button">Refresh</button>
+    </section>
+
+    <section class="specii-online-summary" aria-live="polite" aria-atomic="true">
+        <span id="specii-online-count">Connecting to the live lobby feed…</span>
+        <span id="specii-online-updated">Updates automatically</span>
+    </section>
+    <section id="specii-lobbies" class="specii-lobbies" aria-label="Current online lobbies" aria-busy="true">
+        <div class="specii-feed-state">Loading online lobbies…</div>
+    </section>
+</main>
+</body>
+</html>

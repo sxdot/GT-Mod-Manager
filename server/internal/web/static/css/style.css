@@ -804,9 +804,12 @@ dialog .checkbox-label input {
 .hero-home .hero-donors { grid-area: donors; }
 
 .specii-page { min-height: 100vh; }
-.specii-topbar { justify-content: flex-start; }
+.specii-topbar { justify-content: space-between; }
 .specii-topbar .brand { gap: 0; }
 .specii-brand-logo { display: block; width: min(360px, 55vw); height: auto; }
+.specii-online-nav { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 18px; border: 1px solid rgba(140,183,255,.38); border-radius: 8px; background: rgba(41,87,160,.25); color: #dbe8ff; font-weight: 700; white-space: nowrap; }
+.specii-online-nav:hover { background: rgba(54,108,190,.4); border-color: #8cb7ff; }
+.specii-online-nav:focus-visible, .specii-refresh-button:focus-visible, .specii-join-button:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
 .specii-main { width: min(100% - 48px, 1120px); margin: 0 auto; padding: 64px 0 80px; }
 .specii-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); align-items: center; gap: 48px; margin-bottom: 48px; padding: 44px; }
 .specii-hero-copy { min-width: 0; }
@@ -822,15 +825,51 @@ dialog .checkbox-label input {
 .specii-download-status { color: var(--muted); font-size: 13px; }
 .specii-support { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .specii-support .support-button { width: 100%; }
+.specii-online-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 25px; }
+.specii-online-heading h1 { margin: 5px 0 8px; font-size: clamp(32px, 5vw, 48px); }
+.specii-online-heading p { margin: 0; color: var(--muted); }
+.specii-refresh-button, .specii-join-button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 18px; border: 1px solid rgba(140,183,255,.42); border-radius: 8px; background: #28549a; color: #fff; font: inherit; font-weight: 750; cursor: pointer; white-space: nowrap; }
+.specii-refresh-button:hover, .specii-join-button:hover { background: #356bb8; }
+.specii-refresh-button:disabled { opacity: .65; cursor: wait; }
+.specii-online-summary { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 14px; padding: 12px 15px; border: 1px solid var(--border); border-radius: 8px; background: rgba(255,255,255,.035); color: var(--muted); font-size: 14px; }
+.specii-online-summary span:first-child { color: var(--text); font-weight: 650; }
+.specii-lobbies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.specii-lobby-card { min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 28px rgba(0,0,0,.12); }
+.specii-lobby-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.specii-lobby-identity { min-width: 0; }
+.specii-lobby-name { overflow-wrap: anywhere; margin: 0 0 8px; font-size: 19px; }
+.specii-race-state { display: inline-flex; padding: 4px 9px; border: 1px solid rgba(140,183,255,.27); border-radius: 999px; background: rgba(74,112,173,.15); color: #b9d2ff; font-size: 12px; font-weight: 700; }
+.specii-race-state.is-racing { border-color: rgba(79,209,138,.34); background: rgba(49,163,100,.14); color: #91edb6; }
+.specii-join-button { flex: 0 0 auto; text-decoration: none; }
+.specii-join-button.is-disabled { opacity: .48; pointer-events: none; }
+.specii-track-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px 10px; margin: 20px 0 17px; padding: 13px 14px; border-radius: 7px; background: rgba(0,0,0,.16); }
+.specii-card-label { flex-basis: 100%; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .1em; }
+.specii-track-name { font-size: 16px; }
+.specii-track-code { color: var(--muted); font-size: 12px; }
+.specii-roster-title { margin: 0 0 7px; font-size: 13px; color: var(--muted); }
+.specii-player-list { list-style: none; padding: 0; margin: 0; }
+.specii-player { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 38px; border-top: 1px solid rgba(255,255,255,.07); }
+.specii-player-place { color: #9ec0ff; font-weight: 800; font-variant-numeric: tabular-nums; }
+.specii-place-empty { color: var(--muted); }
+.specii-player-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.specii-player-lap { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.specii-no-players, .specii-position-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.specii-feed-state { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--border); border-radius: 10px; background: rgba(255,255,255,.025); color: var(--muted); text-align: center; line-height: 1.6; }
+.specii-feed-error { border-color: rgba(255,111,111,.38); color: #ffb6b6; }
 @media (max-width: 900px) {
     .specii-hero { grid-template-columns: 1fr; gap: 30px; }
+    .specii-lobbies { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) {
     .specii-main { width: min(100% - 32px, 1120px); padding-top: 32px; }
     .specii-brand-logo { width: min(290px, 72vw); }
+    .specii-online-nav { min-height: 38px; padding: 0 12px; font-size: 13px; }
     .specii-hero { grid-template-columns: 1fr; gap: 30px; padding: 28px 22px; }
     .specii-downloads { grid-template-columns: 1fr; }
     .specii-support { grid-template-columns: 1fr; }
+    .specii-online-heading { align-items: flex-start; flex-direction: column; gap: 16px; }
+    .specii-online-summary { flex-direction: column; gap: 4px; }
+    .specii-lobby-card { padding: 16px; }
 }
 
 .hero-copy { min-width: 0; }

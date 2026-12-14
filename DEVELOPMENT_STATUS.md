@@ -468,6 +468,13 @@ Release assets: `GTModManager-0.2.1-linux-x86_64.AppImage`, `GTModManager-0.2.1-
 
 ## Race calendar
 
+The GT4 SpecII Revisited page now links to **Online Races**. The live lobby page
+loads all current public lobbies from the SpecII directory API, shows the lobby
+host, selected or active track, racers, live race positions and laps, and offers
+the game's `gt4specii://` join link. It refreshes automatically every 10 seconds
+and can be refreshed manually. The lobby feed exposes live race positions as the
+game client reports them; a lobby appears when an updated client registers it.
+
 `/races` shows a month calendar and upcoming multiplayer races for GT3/GT4-Revisited. Any signed-in user can schedule a race (title, game, start time, optional driver limit, details); the organizer or an admin can delete it. Anyone can RSVP with their Discord name without an account; the browser keeps a cancel token so people can drop their own spot, and organizers/admins can remove anyone. Signups are rate-limited per IP. Tables: `race_events`, `race_signups` (created at startup). Deployed December 4, 2026 after tests, vet, and a temp-DB API smoke test; SQLite backup `repository.db.bak-202612042234` in the database folder.
 
 Discord reminders are off until `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID` are set in `/etc/gt-mod-repo/config.env` (optional `DISCORD_REMINDER_CHANNEL_ID`, `RACE_REMINDER_LEAD`, default `1h`). The bot needs the Server Members intent. Once per race it matches each name to a server member (username, then nickname, then display name), DMs them, and posts a summary with mentions to the channel if one is configured. The reminder path has not been exercised against Discord yet.
