@@ -1,5 +1,11 @@
 # Development status
 
+## December 13, 2026: SpecII release links and live version
+
+Pointed all three platform buttons to the GitHub releases page and added Windows,
+Linux/Tux and Android marks. The hero displays the newest published release's
+semantic version from GitHub, refreshed server-side every ten minutes.
+
 ## December 13, 2026: SpecII page and download analytics
 
 Added a dedicated SpecII page-view total and anonymous per-platform download

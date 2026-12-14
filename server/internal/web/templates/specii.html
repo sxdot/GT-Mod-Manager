@@ -21,7 +21,13 @@
     <section class="hero specii-hero">
         <div class="specii-hero-copy">
             <div class="eyebrow">A NEW FORK OF GT4-REVISITED</div>
-            <h1>GT4 SpecII Revisited</h1>
+            <div class="specii-title-row">
+                <h1>GT4 SpecII Revisited</h1>
+                <a class="specii-version" href="https://github.com/sxdot/GT4-SpecII-Revisited/releases" target="_blank" rel="noopener noreferrer" aria-label="View the latest GT4 SpecII Revisited release">
+                    <small>Latest version</small>
+                    <strong id="specii-current-version">{{if .CurrentVersion}}v{{.CurrentVersion}}{{else}}Checking…{{end}}</strong>
+                </a>
+            </div>
             <p>A fresh direction for Gran Turismo 4 Revisited. GT4 SpecII Revisited, with full support for Gran Turismo 4 SpecII (Online Beta iso plus SpecII patch). More features and online coming soon</p>
         </div>
         <div class="specii-hero-support">
@@ -56,21 +62,53 @@
             <h2 id="specii-downloads-heading">Downloads</h2>
         </div>
         <div class="specii-downloads">
-            <a class="specii-download-card" href="/gt4-re-specii/download/windows" target="_blank" rel="noopener noreferrer">
-                <span class="specii-platform">Windows</span>
-                <span class="specii-download-status">Download x64 ZIP</span>
+            <a class="specii-download-card" href="https://github.com/sxdot/GT4-SpecII-Revisited/releases" target="_blank" rel="noopener noreferrer">
+                <svg class="specii-download-icon specii-windows-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M4 9.5 21 7v15H4zm20-3 20-3v18H24zM4 25h17v15L4 37.5zm20 0h20v18l-20-3z" fill="currentColor"/></svg>
+                <span class="specii-download-copy"><span class="specii-platform">Windows</span><span class="specii-download-status">View releases</span></span>
             </a>
-            <a class="specii-download-card" href="/gt4-re-specii/download/linux" target="_blank" rel="noopener noreferrer">
-                <span class="specii-platform">Linux</span>
-                <span class="specii-download-status">Download x86_64 archive</span>
+            <a class="specii-download-card" href="https://github.com/sxdot/GT4-SpecII-Revisited/releases" target="_blank" rel="noopener noreferrer">
+                <svg class="specii-download-icon specii-linux-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+                    <ellipse cx="24" cy="24" rx="15" ry="19" fill="#161a22"/><ellipse cx="24" cy="29" rx="10" ry="12" fill="#f1f4f8"/>
+                    <path d="M14 17c1-8 5-13 10-13s9 5 10 13l-5 4H19z" fill="#161a22"/>
+                    <ellipse cx="20" cy="16" rx="3" ry="4" fill="#fff"/><ellipse cx="28" cy="16" rx="3" ry="4" fill="#fff"/><circle cx="21" cy="17" r="1.5" fill="#171a22"/><circle cx="27" cy="17" r="1.5" fill="#171a22"/>
+                    <path d="m24 20-5 4 5 2 5-2zM14 41l-6 3 1 2h13l1-2-4-3zm20 0 6 3-1 2H26l-1-2 4-3z" fill="#f4bd30"/>
+                </svg>
+                <span class="specii-download-copy"><span class="specii-platform">Linux</span><span class="specii-download-status">View releases</span></span>
             </a>
-            <a class="specii-download-card" href="/gt4-re-specii/download/android" target="_blank" rel="noopener noreferrer">
-                <span class="specii-platform">Android</span>
-                <span class="specii-download-status">Download APK</span>
+            <a class="specii-download-card" href="https://github.com/sxdot/GT4-SpecII-Revisited/releases" target="_blank" rel="noopener noreferrer">
+                <svg class="specii-download-icon specii-android-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+                    <g fill="currentColor"><path d="m13 12-4-6 2-1 4 6a20 20 0 0 1 18 0l4-6 2 1-4 6a17 17 0 0 1 6 13H7a17 17 0 0 1 6-13"/><rect x="8" y="27" width="32" height="11" rx="5"/><rect x="3" y="28" width="5" height="14" rx="2.5"/><rect x="40" y="28" width="5" height="14" rx="2.5"/><rect x="13" y="37" width="6" height="9" rx="3"/><rect x="29" y="37" width="6" height="9" rx="3"/></g>
+                    <circle cx="17" cy="17" r="1.5" fill="#17221b"/><circle cx="31" cy="17" r="1.5" fill="#17221b"/>
+                </svg>
+                <span class="specii-download-copy"><span class="specii-platform">Android</span><span class="specii-download-status">View releases</span></span>
             </a>
         </div>
     </section>
 
 </main>
+<script>
+(() => {
+    const version = document.getElementById("specii-current-version");
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    async function loadLatestVersion() {
+        for (let attempt = 0; attempt < 8; attempt++) {
+            try {
+                const response = await fetch("/api/v1/specii/latest-release", { cache: "no-store" });
+                if (!response.ok) throw new Error(`Request failed (${response.status})`);
+                const data = await response.json();
+                if (data.version) {
+                    version.textContent = `v${data.version}`;
+                    return;
+                }
+            } catch (_) {
+                // The server refreshes GitHub in the background; retry briefly during startup.
+            }
+            await pause(1500);
+        }
+        if (version.textContent === "Checking…") version.textContent = "See releases";
+    }
+    loadLatestVersion();
+})();
+</script>
 </body>
 </html>

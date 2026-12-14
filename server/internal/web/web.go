@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"embed"
@@ -83,6 +84,8 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	speciiOnlineVersion := fmt.Sprintf("%x", sha256.Sum256(speciiOnlineScript))
 	stylesVersion := fmt.Sprintf("%x", sha256.Sum256(styles))
 	scriptVersion := fmt.Sprintf("%x", sha256.Sum256(script))
+	releaseWatcher := newSpecIIReleaseWatcher()
+	go releaseWatcher.run(context.Background())
 
 	coffeeSVG, err := fs.ReadFile(staticFiles, "images/buymeacoffee.svg")
 	if err != nil {
@@ -111,10 +114,13 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]int{"gt3r": counts["gt3r"], "gt4r": counts["gt4r"]})
 	})
+	mux.HandleFunc("GET /api/v1/specii/latest-release", func(w http.ResponseWriter, r *http.Request) {
+		releaseWatcher.writeVersion(w)
+	})
 
 	mux.HandleFunc("GET /gt4-re-specii", func(w http.ResponseWriter, r *http.Request) {
 		setPageHeaders(w)
-		page := struct{ StylesVersion string }{stylesVersion}
+		page := struct{ StylesVersion, CurrentVersion string }{stylesVersion, releaseWatcher.current()}
 		if err := templates.ExecuteTemplate(w, "specii.html", page); err != nil {
 			log.Printf("Render GT4 SpecII Revisited page: %v", err)
 		}

@@ -813,14 +813,26 @@ dialog .checkbox-label input {
 .specii-main { width: min(100% - 48px, 1120px); margin: 0 auto; padding: 64px 0 80px; }
 .specii-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); align-items: center; gap: 48px; margin-bottom: 48px; padding: 44px; }
 .specii-hero-copy { min-width: 0; }
-.specii-hero h1 { margin: 8px 0 12px; font-size: clamp(32px, 5vw, 52px); }
+.specii-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin: 8px 0 12px; }
+.specii-hero h1 { margin: 0; font-size: clamp(32px, 4.4vw, 52px); }
+.specii-version { display: inline-flex; flex-direction: column; gap: 3px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: #121722; text-decoration: none; white-space: nowrap; }
+.specii-version small { color: var(--muted); font-size: 10px; }
+.specii-version strong { color: #8cb7ff; font-size: 14px; }
+.specii-version:hover { border-color: #5683bc; }
 .specii-hero p { max-width: 650px; color: var(--muted); font-size: 17px; }
 .specii-hero-support { min-width: 0; }
 .specii-section { margin-top: 36px; }
 .specii-section-heading { margin-bottom: 16px; }
 .specii-section-heading h2 { margin: 5px 0 0; font-size: 22px; }
 .specii-downloads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.specii-download-card { display: flex; min-height: 104px; flex-direction: column; justify-content: center; gap: 10px; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.specii-download-card { display: flex; min-height: 104px; align-items: center; justify-content: flex-start; gap: 16px; padding: 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); text-decoration: none; transition: border-color .15s, background .15s; }
+.specii-download-card:hover { border-color: #5683bc; background: var(--surface-hover); }
+.specii-download-card:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
+.specii-download-icon { width: 48px; height: 48px; flex: 0 0 48px; }
+.specii-windows-logo { color: #00a4ef; }
+.specii-linux-logo { color: #fff; }
+.specii-android-logo { color: #3ddc84; }
+.specii-download-copy { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
 .specii-platform { font-weight: 750; font-size: 17px; }
 .specii-download-status { color: var(--muted); font-size: 13px; }
 .specii-support { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -863,6 +875,8 @@ dialog .checkbox-label input {
 @media (max-width: 700px) {
     .specii-main { width: min(100% - 32px, 1120px); padding-top: 32px; }
     .specii-brand-logo { width: min(290px, 72vw); }
+    .specii-title-row { align-items: flex-start; gap: 10px; }
+    .specii-version { padding: 6px 9px; }
     .specii-online-nav { min-height: 38px; padding: 0 12px; font-size: 13px; }
     .specii-hero { grid-template-columns: 1fr; gap: 30px; padding: 28px 22px; }
     .specii-downloads { grid-template-columns: 1fr; }
