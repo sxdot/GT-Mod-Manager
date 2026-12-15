@@ -82,6 +82,11 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		return err
 	}
 	speciiOnlineVersion := fmt.Sprintf("%x", sha256.Sum256(speciiOnlineScript))
+	speciiTimesScript, err := fs.ReadFile(staticFiles, "js/specii-times.js")
+	if err != nil {
+		return err
+	}
+	speciiTimesVersion := fmt.Sprintf("%x", sha256.Sum256(speciiTimesScript))
 	stylesVersion := fmt.Sprintf("%x", sha256.Sum256(styles))
 	scriptVersion := fmt.Sprintf("%x", sha256.Sum256(script))
 	releaseWatcher := newSpecIIReleaseWatcher()
@@ -133,6 +138,14 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		page := struct{ StylesVersion, ScriptVersion string }{stylesVersion, speciiOnlineVersion}
 		if err := templates.ExecuteTemplate(w, "specii_online.html", page); err != nil {
 			log.Printf("Render SpecII online races page: %v", err)
+		}
+	})
+
+	mux.HandleFunc("GET /gt4-re-specii/leaderboards", func(w http.ResponseWriter, r *http.Request) {
+		setPageHeaders(w)
+		page := struct{ StylesVersion, ScriptVersion string }{stylesVersion, speciiTimesVersion}
+		if err := templates.ExecuteTemplate(w, "specii_times.html", page); err != nil {
+			log.Printf("Render SpecII leaderboards page: %v", err)
 		}
 	})
 

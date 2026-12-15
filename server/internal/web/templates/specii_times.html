@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <meta name="description" content="The 20 fastest laps on every GT4 SpecII Revisited track, by track and car type.">
+    <title>Leaderboards · GT4 SpecII Revisited</title>
+    <link rel="icon" type="image/svg+xml" href="/static/images/specii-revisited-icon.svg">
+    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+    <script defer src="/static/js/specii-times.js?v={{.ScriptVersion}}"></script>
+</head>
+<body class="specii-page specii-online-page">
+<header class="topbar specii-topbar">
+    <a href="/gt4-re-specii" class="brand" aria-label="GT4 SpecII Revisited home">
+        <img class="specii-brand-logo" src="/static/images/specii-revisited-wordmark.svg" alt="GT4 SpecII Revisited">
+    </a>
+    <a class="specii-online-nav" href="/gt4-re-specii">SpecII Home</a>
+</header>
+
+<main class="specii-main">
+    <section class="specii-online-heading" aria-labelledby="times-title">
+        <div>
+            <div class="eyebrow">GT4 SPECII REVISITED</div>
+            <h1 id="times-title">Leaderboards</h1>
+            <p>Best laps uploaded by players. Pick a track for its top 20.</p>
+        </div>
+    </section>
+
+    <form id="times-filters" class="specii-times-filters">
+        <label>Track <select name="course"><option value="">All tracks (fastest of each)</option></select></label>
+        <label>Car class <select name="class">
+            <option value="">All classes</option><option value="gt300">GT300</option><option value="gt500">GT500</option><option value="rally">Rally</option>
+        </select></label>
+        <label>Drivetrain <select name="drivetrain">
+            <option value="">All drivetrains</option><option>FF</option><option>FR</option><option>MR</option><option>RR</option><option>4WD</option>
+        </select></label>
+        <label>Car <select name="car"><option value="">All cars</option></select></label>
+    </form>
+
+    <section class="specii-online-summary" aria-live="polite"><span id="times-count">Loading times…</span><span>Times are unverified</span></section>
+    <div class="specii-times-scroll">
+        <table class="specii-times">
+            <thead><tr id="times-head"></tr></thead>
+            <tbody id="times-rows"></tbody>
+        </table>
+    </div>
+    <p class="specii-times-note">To upload times, turn on Settings → Disc &amp; saves → Online scoreboard in the game. It asks after each race.</p>
+</main>
+</body>
+</html>

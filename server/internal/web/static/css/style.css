@@ -868,6 +868,21 @@ dialog .checkbox-label input {
 .specii-player-lap { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .specii-no-players, .specii-position-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .specii-feed-state { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--border); border-radius: 10px; background: rgba(255,255,255,.025); color: var(--muted); text-align: center; line-height: 1.6; }
+.specii-times-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.specii-times-filters label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
+.specii-times-filters select { width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #121722; color: var(--text); font: inherit; }
+.specii-times-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.specii-times { width: 100%; border-collapse: collapse; font-size: 14px; }
+.specii-times th, .specii-times td { padding: 11px 14px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.specii-times tbody tr:last-child td { border-bottom: 0; }
+.specii-times th button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.specii-times th button:hover { color: var(--text); }
+.specii-times .times-time_ms { color: #8cb7ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.specii-times .times-car_name { white-space: normal; min-width: 190px; }
+.times-admin button { margin-right: 6px; }
+.specii-times-note { color: var(--muted); font-size: 14px; }
+@media (max-width: 900px) { .specii-times-filters { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) { .specii-times-filters { grid-template-columns: 1fr; } }
 .specii-feed-error { border-color: rgba(255,111,111,.38); color: #ffb6b6; }
 @media (max-width: 900px) {
     .specii-nav { flex-basis: 100%; justify-content: flex-start; }

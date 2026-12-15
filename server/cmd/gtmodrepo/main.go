@@ -113,7 +113,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.SpecIITimesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
@@ -157,6 +157,7 @@ func main() {
 	analyticsAPI.RegisterRoutes(mux)
 	cmsAPI := &api.CMSAPI{Auth: authAPI, DataDir: downloads.DataDir}
 	cmsAPI.RegisterRoutes(mux)
+	(&api.SpecIITimesAPI{Auth: authAPI, Key: os.Getenv("SPECII_SCORES_KEY")}).RegisterRoutes(mux)
 	races := &api.RaceAPI{Auth: authAPI}
 	races.RegisterRoutes(mux)
 

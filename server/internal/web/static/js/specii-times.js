@@ -1,0 +1,149 @@
+(() => {
+    "use strict";
+
+    const form = document.getElementById("times-filters");
+    const head = document.getElementById("times-head");
+    const body = document.getElementById("times-rows");
+    const count = document.getElementById("times-count");
+    const classes = {gt300: "GT300", gt500: "GT500", rally: "Rally"};
+    const columns = [
+        {key: "rank", title: "#"},
+        {key: "course_name", title: "Track"},
+        {key: "time_ms", title: "Time"},
+        {key: "player", title: "Driver"},
+        {key: "car_name", title: "Car"},
+        {key: "class", title: "Class"},
+        {key: "drivetrain", title: "Drivetrain"},
+        {key: "set_at", title: "Date"},
+    ];
+    let rows = [];
+    let sort = {key: "", up: true};
+    let admin = false;
+    let asked = 0;
+
+    function element(tag, className, value) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (value !== undefined) node.textContent = value;
+        return node;
+    }
+
+    function lapTime(ms) {
+        const pad = (n, width) => String(n).padStart(width, "0");
+        return `${Math.floor(ms / 60000)}'${pad(Math.floor(ms / 1000) % 60, 2)}.${pad(ms % 1000, 3)}`;
+    }
+
+    function cell(row, key) {
+        switch (key) {
+        case "time_ms": return lapTime(row.time_ms);
+        case "class": return classes[row.class] || "–";
+        case "set_at": return new Date(row.set_at * 1000).toLocaleDateString();
+        default: return String(row[key]);
+        }
+    }
+
+    function shownColumns() {
+        return columns.filter(c => c.key !== (form.elements.course.value ? "course_name" : "rank"));
+    }
+
+    function draw() {
+        head.replaceChildren(...shownColumns().map(c => {
+            const th = element("th");
+            th.scope = "col";
+            if (sort.key === c.key) th.setAttribute("aria-sort", sort.up ? "ascending" : "descending");
+            const button = element("button", "", c.title + (sort.key === c.key ? (sort.up ? " ▲" : " ▼") : ""));
+            button.type = "button";
+            button.addEventListener("click", () => {
+                sort = {key: c.key, up: sort.key === c.key ? !sort.up : true};
+                draw();
+            });
+            th.append(button);
+            return th;
+        }));
+        if (admin) head.append(element("th", "", "Admin"));
+        const shown = [...rows];
+        if (sort.key) {
+            shown.sort((a, b) => {
+                const x = a[sort.key] ?? "", y = b[sort.key] ?? "";
+                const order = typeof x === "number" ? x - y : String(x).localeCompare(String(y));
+                return (sort.up ? order : -order) || a.time_ms - b.time_ms;
+            });
+        }
+        body.replaceChildren(...shown.map(row => {
+            const tr = element("tr");
+            for (const c of shownColumns()) tr.append(element("td", `times-${c.key}`, cell(row, c.key)));
+            if (admin) {
+                const td = element("td", "times-admin");
+                for (const [title, query, ask] of [
+                    ["Remove", "", `Remove ${row.player}'s time of ${lapTime(row.time_ms)}?`],
+                    ["Ban", "?ban=1", `Remove every time of ${row.player} and refuse new ones from that game?`],
+                ]) {
+                    const button = element("button", "", title);
+                    button.type = "button";
+                    button.addEventListener("click", async () => {
+                        if (!confirm(`${ask} This cannot be undone.`)) return;
+                        const response = await fetch(`/api/v1/admin/specii/times/${row.id}${query}`, {method: "DELETE"});
+                        if (!response.ok) alert("The time could not be removed.");
+                        load();
+                    });
+                    td.append(button);
+                }
+                tr.append(td);
+            }
+            return tr;
+        }));
+    }
+
+    async function load() {
+        const mine = ++asked;
+        const query = new URLSearchParams();
+        for (const name of ["course", "class", "drivetrain", "car"]) {
+            if (form.elements[name].value) query.set(name, form.elements[name].value);
+        }
+        history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
+        try {
+            const response = await fetch(`/api/v1/specii/times?${query}`, {cache: "no-store"});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const answer = await response.json();
+            if (mine !== asked) return;
+            rows = answer.times;
+            const one = rows.length === 1;
+            count.textContent = !rows.length ? "No times yet" :
+                form.elements.course.value ? `Top ${rows.length} ${one ? "time" : "times"}` : `${rows.length} ${one ? "track" : "tracks"} with times`;
+        } catch (error) {
+            if (mine !== asked) return;
+            rows = [];
+            count.textContent = "The times could not be loaded. Please try again later.";
+        }
+        draw();
+    }
+
+    async function start() {
+        try {
+            const catalog = await (await fetch("/api/v1/specii/times/catalog")).json();
+            for (const [name, list] of [["course", catalog.courses], ["car", catalog.cars]]) {
+                for (const item of list) form.elements[name].append(new Option(item.name, item.label));
+            }
+        } catch (error) {
+            count.textContent = "The track list could not be loaded.";
+        }
+        const wanted = new URLSearchParams(location.search);
+        for (const select of form.elements) {
+            const value = wanted.get(select.name);
+            if (value && [...select.options].some(o => o.value === value)) select.value = value;
+        }
+        form.addEventListener("change", () => {
+            sort = {key: "", up: true};
+            load();
+        });
+        form.addEventListener("submit", event => event.preventDefault());
+        load();
+        const me = await fetch("/api/v1/auth/me", {cache: "no-store"}).catch(() => null);
+        if (me && me.ok && (await me.json()).role === "admin") {
+            admin = true;
+            draw();
+        }
+    }
+
+    start();
+})();
