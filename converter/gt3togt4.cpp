@@ -25,6 +25,9 @@
 #include "formats/text/charset.h"
 #include "game/data/car_database.h"
 #include "game/gt_catalog.h"
+#include "menu/flow/menu_set.h"
+#include "menu/menu_scene.h"
+#include "formats/model/gltf.h"
 #include "race/paint.h"
 
 #include <algorithm>
@@ -644,6 +647,138 @@ int list_gt3_cars(const std::string& gt3_disc) {
         std::printf("%s\t%s\t%s\t%d\n", c.label.c_str(), name.c_str(), d.text(c.maker).c_str(), int(c.year));
     }
     return 0;
+}
+
+namespace {
+
+// The part of a menu picture an element shows.
+std::optional<Picture> shown_picture(const gt3r::menu::MenuScene& scene, const gt3r::menu::Element& e) {
+    if (!e.image || e.image->image >= scene.images().size()) return std::nullopt;
+    const gt3r::menu::MenuImage& img = scene.images()[e.image->image];
+    if (!img.width || !img.height || img.rgba.size() < size_t(img.width) * img.height) return std::nullopt;
+    float u0 = 1, u1 = 0, v0 = 1, v1 = 0;
+    for (int i = 0; i < 4; ++i) {
+        u0 = std::min(u0, e.image->uv[size_t(2 * i)]), u1 = std::max(u1, e.image->uv[size_t(2 * i)]);
+        v0 = std::min(v0, e.image->uv[size_t(2 * i + 1)]), v1 = std::max(v1, e.image->uv[size_t(2 * i + 1)]);
+    }
+    const auto at = [](float f, u32 size) { return u32(std::clamp(std::lround(f * float(size)), 0L, long(size))); };
+    const u32 x0 = at(u0, img.width), x1 = at(u1, img.width), y0 = at(v0, img.height), y1 = at(v1, img.height);
+    if (x1 <= x0 || y1 <= y0) return std::nullopt;
+    Picture p{x1 - x0, y1 - y0, {}};
+    for (u32 y = y0; y < y1; ++y) p.rgba.insert(p.rgba.end(), img.rgba.begin() + size_t(y) * img.width + x0, img.rgba.begin() + size_t(y) * img.width + x1);
+    return p;
+}
+
+// A drawn car in place of the pictures missing: the dealer's 640 x 448 and the strip's 51 x 27, on a dark backdrop.
+int write_pictures(std::optional<Picture> picture, std::optional<Picture> thumb, const std::function<gt3r::scene::Model()>& model,
+                   const std::string& out, const std::string& name) {
+    constexpr u32 kBackdrop = 0xFF1C1816; // (R in the low byte)
+    const char *from = "the disc's", *thumb_from = from;
+    if (!picture || !thumb) {
+        const gt3r::scene::Model m = model();
+        if (!picture) picture = fit(render_car(m, 576, 360), 640, 448, kBackdrop), from = "drawn";
+        if (!thumb) thumb = fit(render_car(m, 204, 108), 51 * 2, 27 * 2, kBackdrop), thumb_from = "drawn";
+    }
+    if (!write_png(out + "/" + name + ".png", *picture) || !write_png(out + "/" + name + "_thumb.png", *thumb)) {
+        std::fprintf(stderr, "error: could not write the pictures to %s\n", out.c_str());
+        return 1;
+    }
+    std::printf("picture\t%s\nthumb\t%s\n", from, thumb_from);
+    return 0;
+}
+
+} // namespace
+
+int car_pictures(const std::string& glb, const std::string& out, const std::string& name) {
+    const std::optional<Bytes> b = gt3r::read_host_file(glb);
+    if (!b) {
+        std::fprintf(stderr, "error: %s not read\n", glb.c_str());
+        return 1;
+    }
+    return write_pictures(std::nullopt, std::nullopt, [&] { return gt3r::load_glb(*b, {}, "body"); }, out, name);
+}
+
+int gt3_pictures(const std::string& gt3_disc, const std::string& label, const std::string& out, const std::string& name) {
+    Gt3Disc d;
+    if (!open_gt3(d, gt3_disc)) return 1;
+    const data::Car* car = d.db.car(label);
+    if (!car) {
+        std::fprintf(stderr, "error: the disc has no car %s\n", label.c_str());
+        return 1;
+    }
+    using gt3r::menu::MblFile;
+    using gt3r::menu::MenuScene;
+    using gt3r::menu::flow::MenuSet;
+    // The car itself, then the disc's other entries of the same car: the same body, or the label without a variant's ending.
+    const std::string body = d.db.model_of(*car);
+    std::vector<std::string> same{label};
+    for (const data::Car& c : d.db.cars())
+        if (c.label != label && !body.empty() && d.db.model_of(c) == body) same.push_back(c.label);
+    for (const char* ending : {"_ext", "_org", "_opt"})
+        if (const std::string e = ending; label.size() > e.size() && label.compare(label.size() - e.size(), e.size(), e) == 0 &&
+                                          d.db.car(label.substr(0, label.size() - e.size())))
+            same.push_back(label.substr(0, label.size() - e.size()));
+    auto flow_of = [&](const char* set) -> std::optional<MblFile> {
+        const std::optional<Bytes> b = d.read(std::string("menu/") + set + ".mbl");
+        if (!b) return std::nullopt;
+        try {
+            return MblFile::parse(*b);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    };
+    // A page's layout, in the first language the disc has it in.
+    auto scene_of = [&](const MblFile& flow, const char* set, const std::string& page) -> std::optional<MenuScene> {
+        for (const char* const* lang = gt3r::menu::kMenuLanguages; *lang; ++lang)
+            if (const auto b = d.read(MenuSet::pmb_path(*lang, set, MenuSet::page_pmb(flow, page)))) {
+                try {
+                    if (MenuScene s = MenuScene::load(*b); s.file().find_page(page) >= 0) return s;
+                } catch (const std::exception&) {
+                }
+            }
+        return std::nullopt;
+    };
+    std::optional<Picture> picture, thumb;
+    // The dealer's: the strip button is the thumbnail, the item's first layer the full picture.
+    if (const std::optional<MblFile> flow = flow_of("gt_mode")) {
+        const gt3r::game::Catalog catalog = gt3r::game::Catalog::from_mbl(*flow, &d.db);
+        for (const std::string& l : same) {
+            const gt3r::game::DealerCar* sold = catalog.dealer_car(l);
+            if (!sold) continue;
+            const std::optional<MenuScene> scene = scene_of(*flow, "gt_mode", sold->dealer);
+            if (!scene) continue;
+            const gt3r::menu::Page& page = scene->file().pages[size_t(scene->file().find_page(sold->dealer))];
+            for (const gt3r::menu::Element& e : page.items)
+                if (!thumb && e.name == sold->item) thumb = shown_picture(*scene, e);
+            for (const gt3r::menu::MblItem& it : flow->pages[size_t(flow->find_page(sold->dealer))].items)
+                for (const gt3r::menu::Layer& layer : page.layers)
+                    if (it.name == sold->item && layer.name == it.str40)
+                        for (const gt3r::menu::Element& e : layer.elements)
+                            if (!picture) picture = shown_picture(*scene, e);
+            if (picture && thumb) break;
+        }
+    }
+    // Arcade's car list has nearly every car's thumbnail ("<label>_mini").
+    if (!thumb)
+        if (const std::optional<MblFile> flow = flow_of("arcade"))
+            if (const std::optional<MenuScene> scene = scene_of(*flow, "arcade", "ar/select_car")) {
+                const gt3r::menu::Page& page = scene->file().pages[size_t(scene->file().find_page("ar/select_car"))];
+                for (const std::string& l : same)
+                    for (const gt3r::menu::Layer& layer : page.layers)
+                        for (const gt3r::menu::Element& e : layer.elements)
+                            if (!thumb && e.name == l + "_mini") thumb = shown_picture(*scene, e);
+            }
+    return write_pictures(std::move(picture), std::move(thumb), [&] {
+        const std::optional<Bytes> file = d.read("menu/cars/" + body);
+        if (!file) throw std::runtime_error("the disc has no showroom model of " + label);
+        gt3r::CarModelOptions w;
+        w.lod = 0;
+        w.reflection = false;
+        w.resolve_paint = false;
+        w.menu_tyres = true;
+        w.wheel_spec = gt3r::wheel_spec_from_database(d.db, body);
+        return gt3r::load_car_model(*file, w, body);
+    }, out, name);
 }
 
 int gt3_specs(const std::string& gt3_disc) {

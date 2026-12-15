@@ -2,6 +2,7 @@
 #include "gameprofiles.h"
 
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -11,6 +12,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEventLoop>
 #include <QEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -41,6 +43,7 @@
 #include <QStandardPaths>
 #include <QStringDecoder>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTimer>
 #include <QUrl>
@@ -50,6 +53,7 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -272,6 +276,50 @@ bool ask(QWidget *parent, const QString &title, const QString &words, const QStr
 QString restartHint(const CarServices &services, const QString &game)
 {
     return services.gameRunning(game) ? u" Restart %1 to see it."_s.arg(gameProfile(game).label) : QString();
+}
+
+// GT3 shows an empty thumbnail and dealer page for a mod car without pictures, so a car made here gets the original's
+// (GT4 shows its donor's by itself). `car`: as CarServices::pictures. Waits for the converter.
+struct CarPictures {
+    QByteArray picture, thumb;
+};
+CarPictures carPictures(const CarServices &services, const QString &car)
+{
+    QTemporaryDir folder;
+    if (!services.pictures || !folder.isValid())
+        return {};
+    auto waiting = std::make_shared<bool>(true);
+    QEventLoop loop;
+    QPointer<QEventLoop> guard(&loop);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    services.pictures(car, folder.path(), u"car"_s, [waiting, guard](const QString &) {
+        *waiting = false;
+        if (guard)
+            guard->quit();
+    });
+    QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+    if (*waiting)
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+    QApplication::restoreOverrideCursor();
+    const auto read = [&folder](const QString &name) {
+        QFile file(folder.filePath(name));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    return {read(u"car.png"_s), read(u"car_thumb.png"_s)};
+}
+
+// Writes them beside the car file and names them in it; false (with the error) when a file could not be written.
+bool addPictures(CarFile &file, const CarPictures &pictures, const QString &mod, const QString &id, QString *error)
+{
+    for (const auto &[key, data, tail] : {std::tuple{u"picture"_s, pictures.picture, u".png"_s}, std::tuple{u"thumb"_s, pictures.thumb, u"_thumb.png"_s}}) {
+        if (data.isEmpty())
+            continue;
+        const QString path = u"images/"_s + id + tail;
+        if (!writeFile(mod + u'/' + path, data, error))
+            return false;
+        file.set(u"dealer"_s, key, path);
+    }
+    return true;
 }
 
 // The torque curve (blue) with its power (orange). Points drag; a double click adds one, a right click removes one.
@@ -706,7 +754,7 @@ struct HybridPage::Private {
         const QString mods = services.modsFolder(key(), true);
         if (!b || mods.isEmpty())
             return;
-        const CarFile file = build();
+        CarFile file = build();
         const QString id = label->text(), to = folder(id);
         QStringList problems = carProblems(file, key());
         if (key() == u"gt3r"_s && dealer->currentData().toString().isEmpty())
@@ -748,7 +796,17 @@ struct HybridPage::Private {
         mod.set(u"mod"_s, u"version"_s, u"1.0"_s);
         mod.set(u"mod"_s, u"description"_s, u"A hybrid of "_s + b->car.title());
         QString error;
-        bool good = true;
+        bool good = true, pictured = true;
+        if (key() == u"gt3r"_s && file.value(u"dealer"_s, u"thumb"_s).isEmpty()) {
+            // The original's: its own body's when the base is a mod car with one, else the disc car's.
+            const QString body = file.value(u"model"_s, u"file"_s);
+            CarPictures pictures = carPictures(services, b->mod >= 0 && !body.isEmpty() ?
+                QFileInfo(modCars[b->mod].path).absoluteDir().absoluteFilePath(u"../"_s + body) : file.value(u"car"_s, u"donor"_s));
+            pictured = !pictures.thumb.isEmpty();
+            if (!file.value(u"dealer"_s, u"picture"_s).isEmpty())
+                pictures.picture.clear(); // (the base has its own)
+            good = addPictures(file, pictures, to, id, &error);
+        }
         for (const Asset &asset : assets)
             good = good && writeFile(to + u'/' + asset.path, asset.data, &error);
         // mod.ini last: an unfinished folder is never taken for a mod.
@@ -773,6 +831,8 @@ struct HybridPage::Private {
         const QString seller = key() == u"gt3r"_s ? u"the %1 dealer"_s.arg(file.value(u"car"_s, u"maker"_s)) : u"the base car's dealer"_s;
         made->setText(u"Made. Buy \"%1\" at %2.%3\nThe original %4 is still sold with its own power and weight, and a car you already own does not change."_s.arg(
             title, seller, restartHint(services, key()), original));
+        if (!pictured)
+            made->setText(made->text() + u"\nIts pictures could not be read from the disc, so the game shows none."_s);
         made->show();
         services.status(u"Made %1. It is for sale at %2."_s.arg(title, seller) + restartHint(services, key()));
     }
@@ -1598,6 +1658,8 @@ void IniEditorPage::Private::newCar()
                 good = false;
                 error = u"Could not make the folder %1."_s.arg(QDir::toNativeSeparators(to + u'/' + sub));
             }
+        if (good && gt3)
+            good = addPictures(out, carPictures(services, own ? body->text().trimmed() : donor), to, id, &error);
         if (good && own)
             good = writeFile(to + u"/models/"_s + id + u".glb"_s, model, &error);
         if (good && dealer->isChecked()) {

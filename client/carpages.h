@@ -17,6 +17,9 @@ struct CarServices {
     // Saves a car file of a mod through the installer: an empty error means it is saved.
     std::function<void(const QString &modsFolder, const QString &mod, const QString &file, const QString &source,
                        std::function<void(const QString &error)> done)> save;
+    // A GT3 car's dealer pictures, as <folder>/<name>.png and <folder>/<name>_thumb.png: of a car of the disc by its label,
+    // or of a .glb body by its path.
+    std::function<void(const QString &car, const QString &folder, const QString &name, std::function<void(const QString &error)> done)> pictures;
     std::function<bool(const QString &game)> gameRunning;
     std::function<void(const QString &text)> status;
     std::function<void(const QString &game, const QString &path)> edit;

@@ -511,4 +511,6 @@ The desktop app has two more sections in the left column (not on Android, where 
 
 Donor figures are read from the player's own disc by `gtcarport specs gt3|gt4 <disc>`; none are shipped. Saving goes through `gtmodinstall -operation edit -folder F -file cars/x.ini -source TMP`, which also updates the installer's record of the folder so edited mods can still be updated and uninstalled. GT3 cars exported from a disc (`records = ...`) ignore their INI's figures, so the editor disables those fields.
 
+GT3 shows nothing for a mod car without `[dealer] picture` and `thumb`, so hybrids and new cars get the original's from the player's disc (`gtcarport pictures gt3`: its dealer pages, then Arcade's `<label>_mini`, else drawn from the model; `pictures glb` for a mod body). GT4 falls back to the donor's itself. Hybrids choose their dealer, as some GT3 makers have none (`car.dealer` in `specs`).
+
 CI keeps compiled C++ in an Actions cache (`ccache-linux-*`, `ccache-macos-*`), and a manual run with `linux_only` skips Windows and macOS.

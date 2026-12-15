@@ -62,6 +62,10 @@ int list_gt3_cars(const std::string& gt3_disc);
 // The figures of every car of a disc as a car file's keys (the app's Hybrid and INI Editor pages): a line per car, its
 // label, name, maker and year, then section.key=value fields, all separated by tabs.
 int gt3_specs(const std::string& gt3_disc);
+// A GT3 disc car's dealer pictures as a mod car's [dealer] picture and thumb: <out>/<name>.png and <out>/<name>_thumb.png,
+// the disc's own where its menus have them, else drawn from the car's model. `car_pictures`: the same of a glTF body.
+int gt3_pictures(const std::string& gt3_disc, const std::string& label, const std::string& out, const std::string& name);
+int car_pictures(const std::string& glb, const std::string& out, const std::string& name);
 int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const std::string& out, const std::vector<std::string>& labels);
 // Circuits of a GT4 disc for GT3 Revisited (courses.cpp).
 int list_gt4_courses(const std::string& gt4_disc);

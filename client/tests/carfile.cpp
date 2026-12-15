@@ -108,6 +108,13 @@ int main(int argc, char **argv)
         write(folder + u'/' + mod + u'/' + name, read(from));
         done({});
     };
+    services.pictures = [&](const QString &car, const QString &folder, const QString &name, std::function<void(const QString &)> done) {
+        QTimer::singleShot(0, [=] {
+            write(folder + u'/' + name + u".png"_s, u"photo of "_s + QFileInfo(car).fileName());
+            write(folder + u'/' + name + u"_thumb.png"_s, u"thumb of "_s + QFileInfo(car).fileName());
+            done({});
+        });
+    };
     services.gameRunning = [](const QString &) { return false; };
     services.status = [&](const QString &words) { status = words; };
     services.edit = [&](const QString &, const QString &path) { opened = path; };
@@ -165,6 +172,10 @@ int main(int argc, char **argv)
     choose(box(hybrid, u"Base car"_s), u"Modded"_s);
     button(hybrid, u"Create hybrid"_s)->click();
     CHECK(read(mods + u"/hybrid_mod_car_hybrid/models/m.glb"_s) == u"glTF-body"_s);
+    CHECK(result.value(u"dealer"_s, u"thumb"_s) == u"images/base_99_hybrid_thumb.png"_s);
+    CHECK(read(mods + u"/hybrid_base_99_hybrid/images/base_99_hybrid_thumb.png"_s) == u"thumb of base_99"_s);
+    CHECK(read(mods + u"/hybrid_base_99_hybrid/images/base_99_hybrid.png"_s) == u"photo of base_99"_s);
+    CHECK(read(mods + u"/hybrid_mod_car_hybrid/images/mod_car_hybrid_thumb.png"_s) == u"thumb of m.glb"_s);
 
     IniEditorPage editor(services, nullptr);
     editor.resize(1000, 800);
@@ -206,6 +217,7 @@ int main(int argc, char **argv)
     CHECK(scratch.value(u"car"_s, u"donor"_s) == u"fast_01"_s && scratch.value(u"car"_s, u"maker"_s) == u"NEWMAKE"_s);
     CHECK(scratch.value(u"drivetrain"_s, u"gears"_s) == u"3.1 2.1 1.5 1.1 0.9"_s);
     CHECK(carProblems(scratch, u"gt3r"_s).isEmpty());
+    CHECK(read(mods + u"/my_car/"_s + scratch.value(u"dealer"_s, u"thumb"_s)) == u"thumb of fast_01"_s);
     CHECK(QFileInfo(mods + u"/my_car/models"_s).isDir() && CarFile(read(mods + u"/my_car/mod.ini"_s)).value(u"mod"_s, u"name"_s) == u"My Car"_s);
     return failures ? 1 : 0;
 }

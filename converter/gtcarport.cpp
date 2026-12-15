@@ -1466,6 +1466,8 @@ int gt3port_main(int argc, char** argv) {
             return rest[0] == "gt3" ? list_gt3_cars(rest[1]) : list_gt4_cars(rest[1]);
         if (mode == "specs" && rest.size() == 2 && (rest[0] == "gt3" || rest[0] == "gt4"))
             return rest[0] == "gt3" ? gt3_specs(rest[1]) : gt4_specs(rest[1]);
+        if (mode == "pictures" && rest.size() == 5 && rest[0] == "gt3") return gt3_pictures(rest[1], rest[2], rest[3], rest[4]);
+        if (mode == "pictures" && rest.size() == 4 && rest[0] == "glb") return car_pictures(rest[1], rest[2], rest[3]);
         if (mode == "gt3-to-gt4" && rest.size() >= 4)
             return gt3_to_gt4(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
         if (mode == "gt4-to-gt3" && rest.size() >= 4)
@@ -1481,7 +1483,7 @@ int gt3port_main(int argc, char** argv) {
             const gt3r::scene::Model m = gt3r::load_glb(*glb, {}, "body");
             return write_png(rest[1], render_car(m, 960, 600, rest.size() > 2 ? std::stof(rest[2]) : 35.0f)) ? 0 : 1;
         }
-        if (argc == 4 && mode != "list" && mode != "specs" && mode != "gt3-to-gt4" && mode != "gt4-to-gt3" && mode != "gt4-courses" && mode != "render") return run(argv[1], argv[2], argv[3]);
+        if (argc == 4 && mode != "list" && mode != "specs" && mode != "pictures" && mode != "gt3-to-gt4" && mode != "gt4-to-gt3" && mode != "gt4-courses" && mode != "render") return run(argv[1], argv[2], argv[3]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
@@ -1492,6 +1494,8 @@ int gt3port_main(int argc, char** argv) {
                          "         the disc's cars: label, name, maker, year (tab-separated)\n"
                          "       gtcarport specs gt3|gt4 <disc>\n"
                          "         the disc's cars with their figures as a car file's keys (tab-separated)\n"
+                         "       gtcarport pictures gt3 <disc> <label> <out folder> <name> | pictures glb <body.glb> <out folder> <name>\n"
+                         "         a car's GT3 dealer pictures: <name>.png and <name>_thumb.png\n"
                          "       gtcarport gt3-to-gt4 <GT3 disc> <GT4 disc> <out folder> <label>... | all\n"
                          "         Gran Turismo 3 cars as a car mod of GT4 Revisited\n"
                          "       gtcarport gt4-to-gt3 <GT4 disc> <GT3 disc> <out folder> <label>... | all\n"

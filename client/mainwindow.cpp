@@ -653,6 +653,22 @@ private:
                     done(code == 0 ? QString() : error.isEmpty() ? QStringLiteral("The mod installer failed.") : error);
                 });
         };
+        services.pictures = [this](const QString &car, const QString &folder, const QString &name, std::function<void(const QString &)> done) {
+            QStringList arguments{QStringLiteral("pictures")};
+            if (car.endsWith(QStringLiteral(".glb"), Qt::CaseInsensitive)) {
+                arguments << QStringLiteral("glb") << car;
+            } else {
+                const QString disc = knownDisc(QStringLiteral("gt3r"));
+                if (disc.isEmpty()) {
+                    done(QStringLiteral("No GT3 disc image is chosen."));
+                    return;
+                }
+                arguments << QStringLiteral("gt3") << disc << car;
+            }
+            installer_.runCarPort(arguments << folder << name, [done](int code, const QString &, const QString &errors) {
+                done(code == 0 ? QString() : errors.trimmed().isEmpty() ? QStringLiteral("The converter failed.") : errors.trimmed());
+            });
+        };
         services.gameRunning = [](const QString &game) { return gameProfile(game).running(); };
         services.status = [this](const QString &text) { statusBar()->showMessage(text); };
         services.edit = [this](const QString &game, const QString &path) {
