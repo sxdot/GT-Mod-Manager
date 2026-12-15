@@ -153,6 +153,7 @@ int main(int argc, char **argv)
     CHECK(result.value(u"drivetrain"_s, u"front_torque_pct"_s) == u"35"_s);
     CHECK(!result.has(u"drivetrain"_s, u"gears"_s));
     CHECK(carProblems(result, u"gt3r"_s).isEmpty());
+    CHECK(box(hybrid, u"Engine donor"_s)->currentText().contains(u"V12"_s) && box(hybrid, u"Drivetrain donor"_s)->currentText().contains(u"Fast"_s));
     button(hybrid, u"Edit in INI Editor"_s)->click();
     CHECK(opened == made);
     choose(box(hybrid, u"Base car"_s), u"Modded"_s);

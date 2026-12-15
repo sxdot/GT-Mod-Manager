@@ -208,6 +208,7 @@ QString partText(const CarSpec &car, CarPart part)
 void fillPart(QComboBox *box, const QStringList &first, const QList<CarSpec> &cars, CarPart part)
 {
     const QSignalBlocker block(box);
+    const QString before = box->currentText(); // the choice stays where the new list still has it
     box->clear();
     for (const QString &item : first)
         box->addItem(item, -1);
@@ -221,7 +222,7 @@ void fillPart(QComboBox *box, const QStringList &first, const QList<CarSpec> &ca
         used.insert(item);
         box->addItem(item, i);
     }
-    box->setCurrentIndex(0);
+    box->setCurrentIndex(std::max(0, box->findText(before)));
 }
 
 QScrollArea *scroller(QWidget *parent, QWidget *&inside)
@@ -521,6 +522,7 @@ struct HybridPage::Private {
         }
         fillPart(engine, {u"Keep the base car's engine"_s}, donors, CarPart::Engine);
         fillPart(sound, {u"Match the engine"_s, u"Keep the base car's sound"_s}, donors, CarPart::Sound);
+        const QString drivetrain = drive->currentText();
         fillPart(drive, {u"Keep the base car's drivetrain"_s}, donors, CarPart::Drive);
         // Plain layouts too, for a swap that needs no particular car.
         {
@@ -528,6 +530,7 @@ struct HybridPage::Private {
             int at = 1;
             for (const QString &type : {u"FF"_s, u"FR"_s, u"MR"_s, u"RR"_s, u"AWD"_s})
                 drive->insertItem(at++, u"Convert to "_s + type, type);
+            drive->setCurrentIndex(std::max(0, drive->findText(drivetrain)));
         }
         fillPart(gearbox, {u"Keep the base car's gearbox"_s}, donors, CarPart::Gearbox);
         fillPart(tires, {u"Keep the base car's tires"_s}, donors, CarPart::Tires);
