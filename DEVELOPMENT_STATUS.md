@@ -1,5 +1,13 @@
 # Development status
 
+## December 15, 2026: SpecII leaderboards
+
+Added `/gt4-re-specii/leaderboards`: the 20 fastest laps of each track, by car class,
+drivetrain and car. GT4 SpecII Revisited sends laps to the lobby directory, which posts
+them to `/api/v1/specii/times` with the key in `SPECII_SCORES_KEY` (the directory's
+`GT4R_SCORES_KEY`); without a key none are taken. Players are their Online battle names.
+Times are unverified; administrators can remove one or ban the game that sent it. Live.
+
 ## December 13, 2026: SpecII release links and live version
 
 Pointed all three platform buttons to the GitHub releases page and added Windows,
