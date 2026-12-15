@@ -11,19 +11,20 @@ import (
 )
 
 // SpecIITimesSchema holds the best laps GT4 SpecII Revisited players chose to upload: one row per player, track and car.
-// player_hash is a hash of the random id the player's game made for itself; there is no account behind it.
+// A player is the name set in the game's Online battle menu (no account behind it, letter case aside). player_hash is a hash
+// of the random id of the game that set the time, only to ban a game under any name.
 const SpecIITimesSchema = `
 	CREATE TABLE IF NOT EXISTS specii_times (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		player_hash TEXT NOT NULL,
-		player_name TEXT NOT NULL,
+		player_name TEXT NOT NULL COLLATE NOCASE,
 		course TEXT NOT NULL,
 		car TEXT NOT NULL,
 		time_ms INTEGER NOT NULL CHECK(time_ms > 0),
 		disc TEXT NOT NULL,
 		game_version TEXT NOT NULL DEFAULT '',
 		set_at INTEGER NOT NULL,
-		UNIQUE(player_hash, course, car)
+		UNIQUE(player_name, course, car)
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_specii_times_course ON specii_times(course, time_ms, set_at, id);
@@ -105,15 +106,15 @@ func SubmitSpecIITime(ctx context.Context, db *sql.DB, s SpecIISubmission, now t
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO specii_times
 		(player_hash, player_name, course, car, time_ms, disc, game_version, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(player_hash, course, car) DO UPDATE SET player_name = excluded.player_name, time_ms = excluded.time_ms,
+		ON CONFLICT(player_name, course, car) DO UPDATE SET player_hash = excluded.player_hash, player_name = excluded.player_name, time_ms = excluded.time_ms,
 			disc = excluded.disc, game_version = excluded.game_version, set_at = excluded.set_at
 		WHERE excluded.time_ms < specii_times.time_ms`,
 		s.PlayerHash, s.Name, s.Course, s.Car, s.TimeMS, s.Disc, s.Version, now.Unix()); err != nil {
 		return false, 0, err
 	}
 	var kept, setAt, id int64
-	if err := tx.QueryRowContext(ctx, `SELECT time_ms, set_at, id FROM specii_times WHERE player_hash = ? AND course = ? AND car = ?`,
-		s.PlayerHash, s.Course, s.Car).Scan(&kept, &setAt, &id); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT time_ms, set_at, id FROM specii_times WHERE player_name = ? AND course = ? AND car = ?`,
+		s.Name, s.Course, s.Car).Scan(&kept, &setAt, &id); err != nil {
 		return false, 0, err
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) + 1 FROM specii_times WHERE course = ? AND (time_ms, set_at, id) < (?, ?, ?)`,
@@ -190,7 +191,7 @@ func SpecIIBoard(ctx context.Context, db *sql.DB, f SpecIITimeFilter) ([]SpecIIT
 	return out, nil
 }
 
-// RemoveSpecIITime deletes a time; with ban, every time of its player, whose game may upload no more. False: no such time.
+// RemoveSpecIITime deletes a time; with ban, every time from the same game, which may upload no more. False: no such time.
 func RemoveSpecIITime(ctx context.Context, db *sql.DB, id int64, ban bool, now time.Time) (bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

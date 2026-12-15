@@ -84,7 +84,7 @@ func TestSpecIITimes(t *testing.T) {
 		}
 	}
 	for i := 1; i <= 25; i++ {
-		if w := speciiPost(mux, "secret", player(i), fmt.Sprintf("P%d", i), "tsukuba", gt500, 60000+i, disc); w.Code != 200 ||
+		if w := speciiPost(mux, "secret", player(i), fmt.Sprintf("Racer%d", i), "tsukuba", gt500, 60000+i, disc); w.Code != 200 ||
 			!strings.Contains(w.Body.String(), fmt.Sprintf(`"rank":%d`, i)) {
 			t.Fatalf("submission %d: %d %s", i, w.Code, w.Body)
 		}
@@ -92,7 +92,7 @@ func TestSpecIITimes(t *testing.T) {
 	speciiPost(mux, "secret", player(30), "R", "tsukuba", rally, 70000, disc)
 	speciiPost(mux, "secret", player(30), "R", "suzuka", rally, 130000, disc)
 
-	if got := speciiGet(t, mux, "?course=tsukuba"); len(got) != 20 || got[0].Player != "P1" || got[19].Rank != 20 {
+	if got := speciiGet(t, mux, "?course=tsukuba"); len(got) != 20 || got[0].Player != "Racer1" || got[19].Rank != 20 {
 		t.Fatalf("top 20: %+v", got)
 	}
 	if got := speciiGet(t, mux, "?course=tsukuba&class=rally"); len(got) != 1 || got[0].Player != "R" || got[0].Rank != 1 {
@@ -101,20 +101,24 @@ func TestSpecIITimes(t *testing.T) {
 	if got := speciiGet(t, mux, "?course=tsukuba&drivetrain=4WD"); len(got) != 1 || got[0].Car != rally {
 		t.Fatalf("by drivetrain: %+v", got)
 	}
-	if got := speciiGet(t, mux, ""); len(got) != 2 || got[0].Course != "suzuka" || got[1].Player != "P1" {
+	if got := speciiGet(t, mux, ""); len(got) != 2 || got[0].Course != "suzuka" || got[1].Player != "Racer1" {
 		t.Fatalf("every track: %+v", got)
 	}
+	if w := speciiPost(mux, "secret", player(40), "player1", "tsukuba", gt500, 50000, disc); w.Code != 422 {
+		t.Fatalf("the default name was answered %d", w.Code)
+	}
 	// The same time again (a packet sent twice) is as good as saved; a slower one is not and changes nothing.
-	if w := speciiPost(mux, "secret", player(1), "P1", "tsukuba", gt500, 60001, disc); !strings.Contains(w.Body.String(), `"saved":true`) {
+	if w := speciiPost(mux, "secret", player(1), "Racer1", "tsukuba", gt500, 60001, disc); !strings.Contains(w.Body.String(), `"saved":true`) {
 		t.Fatalf("the same time: %s", w.Body)
 	}
-	if w := speciiPost(mux, "secret", player(1), "P1", "tsukuba", gt500, 65000, disc); !strings.Contains(w.Body.String(), `"saved":false`) {
+	if w := speciiPost(mux, "secret", player(1), "Racer1", "tsukuba", gt500, 65000, disc); !strings.Contains(w.Body.String(), `"saved":false`) {
 		t.Fatalf("a slower time: %s", w.Body)
 	}
-	if w := speciiPost(mux, "secret", player(9), "Nine", "tsukuba", gt500, 59000, disc); !strings.Contains(w.Body.String(), `"rank":1`) {
+	// The name is the player, from any of their devices and in any letter case.
+	if w := speciiPost(mux, "secret", player(99), "RACER9", "tsukuba", gt500, 59000, disc); !strings.Contains(w.Body.String(), `"rank":1`) {
 		t.Fatalf("a faster time: %s", w.Body)
 	}
-	if got := speciiGet(t, mux, "?course=tsukuba"); got[0].Player != "Nine" || got[1].TimeMS != 60001 {
+	if got := speciiGet(t, mux, "?course=tsukuba"); len(got) != 20 || got[0].Player != "RACER9" || got[1].TimeMS != 60001 {
 		t.Fatalf("after a better time: %+v", got[:2])
 	}
 }

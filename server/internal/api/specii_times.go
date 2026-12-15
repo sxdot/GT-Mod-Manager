@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"gtmodmanager/server/internal/database"
@@ -86,6 +87,9 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !speciiPlayerID.MatchString(req.Player) || !ok || name == "" || !speciiVersion.MatchString(req.Version):
 		fail(w, 400, "Invalid player or name")
+		return
+	case strings.EqualFold(name, "Player1"): // the name every game starts with
+		fail(w, 422, "Set your name in Online battle first")
 		return
 	case !slices.Contains(database.SpecIIDiscs, req.Disc):
 		fail(w, 422, "Only an unmodified Spec II v1.10 disc is accepted")

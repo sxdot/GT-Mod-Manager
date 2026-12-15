@@ -76,7 +76,7 @@
                 const td = element("td", "times-admin");
                 for (const [title, query, ask] of [
                     ["Remove", "", `Remove ${row.player}'s time of ${lapTime(row.time_ms)}?`],
-                    ["Ban", "?ban=1", `Remove every time of ${row.player} and refuse new ones from that game?`],
+                    ["Ban", "?ban=1", `Remove every time sent by the game that set this one (${row.player}) and refuse new ones from that game?`],
                 ]) {
                     const button = element("button", "", title);
                     button.type = "button";
