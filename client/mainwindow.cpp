@@ -756,6 +756,7 @@ private:
         screenshot_->hide();
         layout->addWidget(screenshot_);
         details_ = new QPlainTextEdit(panel);
+        details_->setObjectName(QStringLiteral("modDetails"));
         details_->setReadOnly(true);
         details_->setAccessibleName(QStringLiteral("Mod description and release notes"));
         fingerScrolling(details_);
@@ -764,6 +765,7 @@ private:
         auto *actions = new QHBoxLayout();
         actions->addWidget(label(QStringLiteral("Version"), "muted", panel));
         versions_ = new QComboBox(panel);
+        versions_->setObjectName(QStringLiteral("modVersions"));
         versions_->setAccessibleName(QStringLiteral("Mod versions"));
         actions->addWidget(versions_, 1);
         fetch_ = new QPushButton(QStringLiteral("Download ZIP"), panel);

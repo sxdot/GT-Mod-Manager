@@ -50,6 +50,7 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -698,6 +699,13 @@ struct HybridPage::Private {
         edit->setEnabled(true);
         const QString made = name->text();
         modCars = scanCars(mods);
+        {
+            // The new car joins the lists; its own name and label stay, so making it again replaces it.
+            const bool named = std::exchange(nameTyped, true), labelled = std::exchange(labelTyped, true);
+            fill();
+            nameTyped = named;
+            labelTyped = labelled;
+        }
         services.status(u"Made %1. It is for sale at its maker's dealer."_s.arg(made) + restartHint(services, key()));
     }
 };

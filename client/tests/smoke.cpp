@@ -118,8 +118,8 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    auto *details = window->findChild<QPlainTextEdit *>();
-    auto *versions = window->findChild<QComboBox *>();
+    auto *details = window->findChild<QPlainTextEdit *>(QStringLiteral("modDetails"));
+    auto *versions = window->findChild<QComboBox *>(QStringLiteral("modVersions"));
     if (!waitFor([&] {
         return details && versions && versions->count() == 2 &&
             details->toPlainText().contains(QStringLiteral("Native mod details")) &&

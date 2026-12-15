@@ -208,7 +208,7 @@ void CarFile::set(const QString &section, const QString &key, const QString &val
         const qsizetype column = std::max<qsizetype>(comment, v.size() + 1);
         tail = QString(column - v.size(), u' ') + tail;
     }
-    text = text.left(equals + 1) + (start ? rest.left(start) : u" "_s) + v + tail;
+    text = text.left(equals + 1) + (old.isEmpty() && !start ? u" "_s : rest.left(start)) + v + tail;
 }
 
 void CarFile::remove(const QString &section, const QString &key)
