@@ -94,7 +94,7 @@ func TestCMSEventsAndNavigation(t *testing.T) {
 	if !strings.Contains(moderation, `id="moderation-dialog"`) {
 		t.Fatal("CMS moderation link has no page")
 	}
-	home := string(request("GET", "/", admin, "", nil, 200))
+	home := string(request("GET", "/mod-manager", admin, "", nil, 200))
 	header := strings.Split(home, "</header>")[0]
 	if strings.Contains(header, `id="moderation-button"`) || strings.Contains(header, `id="analytics-link"`) || !strings.Contains(header, `hidden>CMS</a>`) {
 		t.Fatal("public admin navigation was not simplified")

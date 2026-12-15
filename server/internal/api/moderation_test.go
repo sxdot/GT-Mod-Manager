@@ -209,7 +209,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	body = check("GET", "/", "", "", "", "", 200)
+	body = check("GET", "/mod-manager", "", "", "", "", 200)
 	if !strings.Contains(body, "before=102#catalog-results") || strings.Contains(body, "Fixture 101") {
 		t.Fatal("homepage did not show the first catalog page and cursor")
 	}

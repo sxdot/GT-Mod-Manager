@@ -34,7 +34,7 @@ func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
 		}
 		clone := r.Clone(r.Context())
 		u := *r.URL
-		u.Path = "/"
+		u.Path = "/mod-manager"
 		u.RawPath = ""
 		u.RawQuery = ""
 		clone.URL = &u
