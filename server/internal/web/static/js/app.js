@@ -754,7 +754,8 @@ async function loadSubmissions(append = false) {
             appendText(card, "h3", submission.name + " " + submission.version);
             appendText(card, "p", submissionLabels[submission.status] +
                 " · " + gameName(submission.game) + " · " + submission.category +
-                " · " + formatBytes(submission.size_bytes));
+                " · " + formatBytes(submission.size_bytes) +
+                (submission.private ? " · Private" : ""));
             if (submission.rejection_reason) {
                 appendText(card, "h4", "Moderator feedback");
                 appendText(card, "p", submission.rejection_reason);

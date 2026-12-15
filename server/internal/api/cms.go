@@ -20,6 +20,7 @@ var cmsPage []byte
 type CMSAPI struct {
 	Auth           *AuthAPI
 	DiscordEnabled bool
+	DataDir        string // where deleted mods' files are removed from
 }
 
 func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
@@ -49,6 +50,7 @@ func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/catalog", a.list)
 	mux.HandleFunc("GET /api/v1/admin/catalog/{id}", a.detail)
 	mux.HandleFunc("PUT /api/v1/admin/catalog/{id}", a.save)
+	mux.HandleFunc("DELETE /api/v1/admin/catalog/{id}", a.remove)
 	mux.HandleFunc("POST /api/v1/admin/categories", a.saveCategory)
 	mux.HandleFunc("PUT /api/v1/admin/categories/{slug}", a.saveCategory)
 	mux.HandleFunc("GET /api/v1/admin/catalog-history", a.history)

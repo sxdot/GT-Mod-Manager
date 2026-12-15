@@ -73,7 +73,7 @@ async function list(append = false) {
             b.setAttribute('aria-current', String(current?.id === m.id));
             b.append(
                 node('strong', m.name),
-                node('small', `${m.game} · ${m.status}${m.hidden ? ' · Hidden' : ''}`));
+                node('small', `${m.game} · ${m.status}${m.hidden ? ' · Private' : ''}`));
             b.addEventListener('click', () => {
                 if (discard()) openMod(m.id);
             });
@@ -121,6 +121,7 @@ async function openMod(id) {
             `${m.game} · /mods/${m.game}/${m.slug} · Owner: ${m.owner} · Moderation: ${m.status}`;
         $('public-link').href =
             '/mods/' + encodeURIComponent(m.game) + '/' + encodeURIComponent(m.slug);
+        $('public-link').hidden = m.hidden || m.status !== 'approved';
         form.elements.name.value = m.name;
         form.elements.description.value = m.description;
         form.elements.catalog_hidden.checked = m.hidden;
@@ -155,6 +156,11 @@ async function openMod(id) {
                     v.pcsx2 ? ' · PCSX2 texture pack' : ''}\nSHA-256: ${v.sha256}`);
             info.className = 'field-help';
             box.append(info);
+            if (v.status === 'approved' && m.status === 'approved') {
+                const download = node('a', 'Download ZIP');
+                download.href = '/api/v1/versions/' + v.id + '/download';
+                box.append(download);
+            }
             $('cms-versions').append(box);
         }
         dirty = false;
@@ -201,6 +207,37 @@ form.addEventListener('submit', async event => {
 });
 $('reload-mod').addEventListener('click', () => {
     if (current && discard()) openMod(current.id);
+});
+$('delete-mod').addEventListener('click', async () => {
+    if (!current) return;
+    const {id, name, game, revision, versions} = current;
+    const typed = prompt(
+        `Delete “${name}” (${game}) with its ${versions.length} version(s), archives and pictures?\n` +
+        'This cannot be undone. To only hide it, cancel and tick Private instead.\n\n' +
+        'Type the title to delete it:');
+    if (typed === null) return;
+    if (typed.trim() !== name.trim()) {
+        status('Not deleted: the title you typed does not match.', true);
+        return;
+    }
+    const main = document.querySelector('main.cms');
+    main.inert = true;
+    status('Deleting mod…');
+    try {
+        await api('/api/v1/admin/catalog/' + id, 'DELETE', {name, revision});
+        current = null;
+        dirty = false;
+        form.hidden = true;
+        $('editor-empty').hidden = false;
+        $('editor-empty').textContent = 'Mod deleted. Choose another mod to edit.';
+        await history('mod', id, $('cms-history'));
+        await list();
+        status(`Deleted “${name}” (${game}).`);
+    } catch (e) {
+        status(e.message, true);
+    } finally {
+        main.inert = false;
+    }
 });
 function renderCategories() {
     const list = $('category-list');

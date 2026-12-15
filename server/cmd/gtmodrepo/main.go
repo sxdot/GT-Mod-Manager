@@ -146,7 +146,7 @@ func main() {
 	}
 
 	authAPI.RegisterRoutes(mux)
-	downloads := &api.DownloadAPI{DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
+	downloads := &api.DownloadAPI{Auth: authAPI, DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
 	downloads.RegisterRoutes(mux)
 	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}
 	moderation.RegisterRoutes(mux)
@@ -155,7 +155,7 @@ func main() {
 	go recorder.Run(context.Background())
 	analyticsAPI := &api.AnalyticsAPI{Auth: authAPI}
 	analyticsAPI.RegisterRoutes(mux)
-	cmsAPI := &api.CMSAPI{Auth: authAPI}
+	cmsAPI := &api.CMSAPI{Auth: authAPI, DataDir: downloads.DataDir}
 	cmsAPI.RegisterRoutes(mux)
 	races := &api.RaceAPI{Auth: authAPI}
 	races.RegisterRoutes(mux)

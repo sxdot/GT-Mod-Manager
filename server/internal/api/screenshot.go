@@ -57,7 +57,8 @@ func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending
 		return
 	}
 	query := `
-		SELECT p.screenshot_path, p.screenshot_size
+		SELECT p.screenshot_path, p.screenshot_size, m.user_id,
+		       EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)
 		FROM version_presentation p
 		JOIN mod_versions v ON v.id = p.version_id
 		JOIN mods m ON m.id = v.mod_id
@@ -66,11 +67,12 @@ func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending
 	if pending {
 		query += " AND v.status = 'pending'"
 	} else {
-		query += " AND v.status = 'approved' AND m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)"
+		query += " AND v.status = 'approved' AND m.status = 'approved'"
 	}
 	var key string
-	var size int64
-	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &size)
+	var size, owner int64
+	var private bool
+	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &size, &owner, &private)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -78,6 +80,10 @@ func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending
 	if err != nil {
 		log.Printf("Lookup screenshot %d: %v", id, err)
 		fail(w, 500, "Unable to look up screenshot")
+		return
+	}
+	if !pending && private && !a.canSeePrivate(r, owner) {
+		http.NotFound(w, r)
 		return
 	}
 	file, err := openStoredArchive(a.DataDir, key, size)

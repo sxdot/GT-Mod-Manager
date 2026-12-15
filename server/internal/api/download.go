@@ -14,6 +14,7 @@ import (
 )
 
 type DownloadAPI struct {
+	Auth    *AuthAPI // lets owners and administrators download private mods
 	DB      *sql.DB
 	DataDir string
 }
@@ -39,15 +40,17 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	}
 
 	var key, filename string
-	var size int64
-	query := "SELECT v.storage_path, v.filename, v.size_bytes " +
+	var size, owner int64
+	var private bool
+	query := "SELECT v.storage_path, v.filename, v.size_bytes, m.user_id, " +
+		"EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1) " +
 		"FROM mod_versions v JOIN mods m ON m.id = v.mod_id WHERE v.id = ?"
 	if pending {
 		query += " AND v.status = 'pending'"
 	} else {
-		query += " AND v.status = 'approved' AND m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)"
+		query += " AND v.status = 'approved' AND m.status = 'approved'"
 	}
-	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &filename, &size)
+	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &filename, &size, &owner, &private)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -55,6 +58,12 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	if err != nil {
 		log.Printf("Lookup download %d: %v", id, err)
 		fail(w, 500, "Unable to look up archive")
+		return
+	}
+
+	// A private mod looks missing to everyone but its owner and administrators.
+	if !pending && private && !a.canSeePrivate(r, owner) {
+		http.NotFound(w, r)
 		return
 	}
 
@@ -75,6 +84,14 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, filename, time.Time{}, file)
+}
+
+func (a *DownloadAPI) canSeePrivate(r *http.Request, owner int64) bool {
+	if a.Auth == nil {
+		return false
+	}
+	user := a.Auth.sessionUser(r)
+	return user != nil && (user.Role == "admin" || user.ID == owner)
 }
 
 func openStoredArchive(dataDir, key string, size int64) (*os.File, error) {

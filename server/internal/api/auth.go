@@ -200,6 +200,19 @@ func (a *AuthAPI) Login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// sessionUser returns the signed-in user without writing a response, or nil.
+func (a *AuthAPI) sessionUser(r *http.Request) *database.User {
+	cookie, err := r.Cookie(cookieName)
+	if err != nil {
+		return nil
+	}
+	user, err := database.FindSessionUser(r.Context(), a.DB, auth.HashSessionToken(cookie.Value))
+	if err != nil {
+		return nil
+	}
+	return user
+}
+
 func (a *AuthAPI) requireSession(w http.ResponseWriter, r *http.Request) *database.User {
 	cookie, err := r.Cookie(cookieName)
 	if err != nil {

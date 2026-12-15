@@ -12,10 +12,15 @@ moderation state. Game, slug, ownership, archive filename, checksum and size are
 preserve stable URLs, installer keys and archive integrity. The newest approved upload remains
 the catalog release; changing a version label does not change release ordering.
 
-Use **Hide this mod** to remove a mod from public catalog results, detail pages and downloads.
-Uncheck it to restore access. Hiding preserves uploaded files and moderation decisions and is
+Tick **Private** to remove a mod from public catalog results, detail pages, pictures and downloads.
+Its owner and administrators can still download it while signed in, from **My submissions** or the
+editor; everyone else gets "not found". Untick it to make the mod public again. Being private preserves uploaded files and moderation decisions and is
 independent of approval. To add an archive or a new mod, use the existing home-page upload flow
 and moderation process.
+
+**Delete mod** permanently removes a mod, all its versions, and their archives and pictures, after
+you type its title. It cannot be undone, and the slug becomes free for a new upload. The mod's
+details stay in the change history (`catalog_audit`). The app keeps copies people already installed.
 
 Saves are transactional and reject stale revisions rather than overwriting another editor's
 changes. Reload the saved details after a conflict. Unsaved mod changes prompt before navigating
