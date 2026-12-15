@@ -102,6 +102,9 @@ QComboBox *searchBox(QWidget *parent, const QString &name)
     box->completer()->setFilterMode(Qt::MatchContains);
     box->completer()->setCaseSensitivity(Qt::CaseInsensitive);
     box->completer()->setMaxVisibleItems(14);
+    // A window of its own, which the main window's style does not reach.
+    box->completer()->popup()->setStyleSheet(
+        u"QAbstractItemView { background: #151922; color: #edf0f7; border: 1px solid #344d70; selection-background-color: #233f68; }"_s);
     guardWheel(box);
     // Words that are no item: back to the chosen one.
     QObject::connect(box->lineEdit(), &QLineEdit::editingFinished, box, [box] {
@@ -544,6 +547,10 @@ struct HybridPage::Private {
             name->setText(own + u" Hybrid"_s);
             if (!labelTyped)
                 label->setText(freeLabel(labelFrom(b->car.label.left(32) + u"_hybrid"_s)));
+        } else if (!b) {
+            name->clear();
+            label->clear();
+            nameTyped = labelTyped = false;
         }
         refresh();
     }
@@ -709,7 +716,9 @@ struct HybridPage::Private {
             nameTyped = named;
             labelTyped = labelled;
         }
-        services.status(u"Made %1. It is for sale at its maker's dealer."_s.arg(made) + restartHint(services, key()));
+        const bool dealer = file.value(u"car"_s, u"maker"_s) != u"-"_s;
+        services.status(u"Made %1. "_s.arg(made) + (dealer ? u"It is for sale at its maker's dealer."_s :
+            u"The game lists its base car without a maker, so no dealer sells it: choose a Maker in the INI Editor."_s) + restartHint(services, key()));
     }
 };
 
@@ -782,6 +791,7 @@ HybridPage::HybridPage(CarServices services, QWidget *parent) : QWidget(parent),
     row(grid, u"Tires"_s, d->tires);
     const auto percent = [this](const QString &name, int least, int most) {
         auto *spin = new QSpinBox(d->controls);
+        spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
         spin->setAccessibleName(name);
         spin->setRange(least, most);
         spin->setSingleStep(5);
@@ -1046,6 +1056,7 @@ struct IniEditorPage::Private {
             choices.sort(Qt::CaseInsensitive);
             box->addItem(QString());
             box->addItems(choices);
+            box->setCurrentIndex(box->findText(value)); // the list opens at the value
             box->setEditText(value);
             box->lineEdit()->setPlaceholderText(lent.isEmpty() ? QString() : u"Donor's: "_s + lent);
             QObject::connect(box, &QComboBox::currentTextChanged, q, [this, section, name](const QString &now) { set(section, name, now); });
@@ -1399,10 +1410,12 @@ void IniEditorPage::Private::newCar()
     form->addRow(QString(), dealer);
     form->addRow(u"Dealer country"_s, region);
     auto *year = new QSpinBox(&dialog);
+    year->setButtonSymbols(QAbstractSpinBox::NoButtons);
     year->setRange(1886, 2100);
     year->setValue(2000);
     form->addRow(u"Year"_s, year);
     auto *price = new QSpinBox(&dialog);
+    price->setButtonSymbols(QAbstractSpinBox::NoButtons);
     price->setRange(0, 100000000);
     price->setSingleStep(1000);
     price->setValue(30000);

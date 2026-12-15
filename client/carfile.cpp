@@ -353,7 +353,7 @@ QString sectionTitle(const QString &section)
 QString CarSpec::title() const
 {
     QString text = name.isEmpty() ? label : name;
-    if (!maker.isEmpty() && !text.startsWith(maker, Qt::CaseInsensitive))
+    if (!maker.isEmpty() && maker != u"-"_s && !text.startsWith(maker, Qt::CaseInsensitive))
         text = maker + u' ' + text;
     if (year > 0 && !text.contains(QString::number(year)) && !text.contains(u'`'))
         text += u" ("_s + QString::number(year) + u')';
@@ -364,7 +364,7 @@ QString CarSpec::engineText() const
 {
     QStringList parts;
     for (const QString &key : {u"powertrain.layout"_s, u"powertrain.aspiration"_s, u"powertrain.displacement"_s})
-        if (const QString v = value(key); !v.isEmpty() && v != u"-"_s)
+        if (const QString v = value(key); !v.isEmpty() && !v.startsWith(u'-'))
             parts.append(v);
     double power = value(u"powertrain.rated_kw"_s).toDouble() * 1.35962;
     if (power <= 0)
