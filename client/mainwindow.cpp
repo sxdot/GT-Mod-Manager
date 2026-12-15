@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "accountpanel.h"
+#include "carpages.h"
 #include <QPointer>
 #include "gameprofiles.h"
 #include "installerclient.h"
@@ -231,13 +232,20 @@ public:
         account_ = new AccountPanel(origin_, this);
         stats_ = [this](QLabel *gt3, QLabel *gt4) { loadSettingsStats(gt3, gt4); };
 
-        // Four sections on every platform: Mods and Installed share the mod list and details; Discs holds the disc
+        // Sections on every platform: Mods and Installed share the mod list and details; Discs holds the disc
         // converters; More holds the game folders, Upload, Settings and support. Phones show them as a bar along the
-        // bottom, desktops as a column on the left.
+        // bottom, desktops as a column on the left. Desktops also have Hybrid and INI Editor, which edit the car files in
+        // the mods folder (Android reaches that folder only through the game's documents provider).
         sections_ = new QStackedWidget(body);
         sections_->addWidget(buildCatalogPage(sections_));
         sections_->addWidget(buildDiscsPage(sections_));
         sections_->addWidget(buildMorePage(sections_));
+        if (!phone) {
+            hybrid_ = new HybridPage(carServices(), sections_);
+            iniEditor_ = new IniEditorPage(carServices(), sections_);
+            sections_->addWidget(hybrid_);
+            sections_->addWidget(iniEditor_);
+        }
         auto *navigation = new QWidget(body);
         navigation->setObjectName(QStringLiteral("navigation"));
         QBoxLayout *tabs = phone ? static_cast<QBoxLayout *>(new QHBoxLayout(navigation)) : new QVBoxLayout(navigation);
@@ -255,6 +263,12 @@ public:
         discoverTab_ = tab(QStringLiteral("Mods"), QStringLiteral("Find and download mods"));
         installedTab_ = tab(QStringLiteral("Installed"), QStringLiteral("Mods installed by GT Mod Manager"));
         discsTab_ = tab(QStringLiteral("Discs"), QStringLiteral("Cars and courses from your Gran Turismo discs"));
+        if (!phone) {
+            hybridTab_ = tab(QStringLiteral("Hybrid"), QStringLiteral("Build cars with the engines, sounds and drivetrains of others"));
+            iniTab_ = tab(QStringLiteral("INI Editor"), QStringLiteral("Edit car files, or make a new car"));
+            connect(hybridTab_, &QPushButton::clicked, this, [this] { showSection(3); });
+            connect(iniTab_, &QPushButton::clicked, this, [this] { showSection(4); });
+        }
         moreTab_ = tab(QStringLiteral("More"), QStringLiteral("Game folders, upload, settings and support"));
         connect(discoverTab_, &QPushButton::clicked, this, [this] { showSection(0, false); });
         connect(installedTab_, &QPushButton::clicked, this, [this] { showSection(0, true); });
@@ -319,6 +333,10 @@ protected:
     {
         if (installerBusy_) {
             statusBar()->showMessage(QStringLiteral("Wait for the mod changes to finish before closing."));
+            event->ignore();
+            return;
+        }
+        if (iniEditor_ && !iniEditor_->confirmLeave()) {
             event->ignore();
             return;
         }
@@ -612,13 +630,106 @@ private:
         return page;
     }
 
+    // What the Hybrid and INI Editor pages use of this window.
+    CarServices carServices()
+    {
+        CarServices services;
+        services.modsFolder = [this](const QString &game, bool choose) { return gameFolder(game, choose); };
+        services.specs = [this](const QString &game, bool ask, CarServices::SpecsDone done) { carSpecs(game, ask, std::move(done)); };
+        services.save = [this](const QString &folder, const QString &mod, const QString &file, const QString &source,
+                               std::function<void(const QString &)> done) {
+            if (installerBusy_ || !installer_.available()) {
+                done(installerBusy_ ? QStringLiteral("Wait for the mod changes to finish first.") :
+                                      QStringLiteral("The mod installer is missing from this installation."));
+                return;
+            }
+            installerBusy_ = true;
+            updateDownloadActions();
+            installer_.run(folder, {QStringLiteral("-operation"), QStringLiteral("edit"), QStringLiteral("-folder"), mod,
+                    QStringLiteral("-file"), file, QStringLiteral("-source"), source},
+                [this, done](int code, const QJsonObject &, const QString &error) {
+                    installerBusy_ = false;
+                    updateDownloadActions();
+                    done(code == 0 ? QString() : error.isEmpty() ? QStringLiteral("The mod installer failed.") : error);
+                });
+        };
+        services.gameRunning = [](const QString &game) { return gameProfile(game).running(); };
+        services.status = [this](const QString &text) { statusBar()->showMessage(text); };
+        services.edit = [this](const QString &game, const QString &path) {
+            showSection(4);
+            iniEditor_->open(game, path);
+        };
+        return services;
+    }
+
+    // A game's disc image without asking for one: the one chosen before, else the one the game last opened.
+    QString knownDisc(const QString &game)
+    {
+        const QSettings settings;
+        for (const QString &key : discSettings(game))
+            if (const QString disc = settings.value(key).toString(); !disc.isEmpty() && QFileInfo(disc).isFile())
+                return disc;
+        const QString mods = gameFolder(game, false);
+        if (mods.isEmpty())
+            return {};
+        const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
+        const QString used = config.value(QStringLiteral("game/disc")).toString();
+        return QFileInfo(used).isFile() && !settings.value(QStringLiteral("discs/rejected")).toStringList().contains(used) ? used : QString();
+    }
+
+    // The figures of a disc's cars (gtcarport specs), read once per disc while the app runs.
+    void carSpecs(const QString &game, bool ask, CarServices::SpecsDone done)
+    {
+        const QString title = game == QStringLiteral("gt3r") ? QStringLiteral("Choose your Gran Turismo 3 disc image") :
+                                                               QStringLiteral("Choose your Gran Turismo 4 disc image");
+        QString disc = knownDisc(game);
+        if (disc.isEmpty() && ask)
+            disc = chooseDisc(game, title);
+        if (disc.isEmpty()) {
+            done({}, {});
+            return;
+        }
+        if (const auto known = carSpecs_.constFind(disc); known != carSpecs_.constEnd()) {
+            done(*known, {});
+            return;
+        }
+        auto &waiting = specsWaiting_[disc];
+        waiting.append(std::move(done));
+        if (waiting.size() > 1)
+            return;
+        installer_.runCarPort({QStringLiteral("specs"), game == QStringLiteral("gt3r") ? QStringLiteral("gt3") : QStringLiteral("gt4"), disc},
+            [this, disc](int code, const QString &output, const QString &errors) {
+                const QList<CarSpec> cars = code == 0 ? parseCarSpecs(output) : QList<CarSpec>();
+                QString error;
+                if (!cars.isEmpty()) {
+                    carSpecs_.insert(disc, cars);
+                } else {
+                    error = QStringLiteral("Could not read the cars of %1. %2").arg(discName(disc), errors.trimmed());
+                    if (installer_.carPortProgram().isEmpty())
+                        error = QStringLiteral("The gtcarport converter is missing from this installation.");
+                    else
+                        forgetDisc(disc);
+                }
+                for (const auto &finish : specsWaiting_.take(disc))
+                    finish(cars, error);
+            });
+    }
+
     void showSection(int section, bool installed = false)
     {
         discoverTab_->setChecked(section == 0 && !installed);
         installedTab_->setChecked(section == 0 && installed);
         discsTab_->setChecked(section == 1);
         moreTab_->setChecked(section == 2);
+        if (hybridTab_)
+            hybridTab_->setChecked(section == 3);
+        if (iniTab_)
+            iniTab_->setChecked(section == 4);
         sections_->setCurrentIndex(section);
+        if (section == 3)
+            hybrid_->activate();
+        else if (section == 4)
+            iniEditor_->activate();
         if (section == 0)
             changeView(installed);
     }
@@ -2282,6 +2393,12 @@ private:
     QPushButton *installedTab_;
     QPushButton *discsTab_;
     QPushButton *moreTab_;
+    QPushButton *hybridTab_ = nullptr;
+    QPushButton *iniTab_ = nullptr;
+    HybridPage *hybrid_ = nullptr;
+    IniEditorPage *iniEditor_ = nullptr;
+    QHash<QString, QList<CarSpec>> carSpecs_; // by disc image
+    QHash<QString, QList<CarServices::SpecsDone>> specsWaiting_;
     QStackedWidget *sections_;
     AccountPanel::Stats stats_;
     QLabel *title_;

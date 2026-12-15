@@ -59,6 +59,9 @@ std::string rim_label(const std::string& prefix, const std::string& car);
 
 // The modes (gt3togt4.cpp).
 int list_gt3_cars(const std::string& gt3_disc);
+// The figures of every car of a disc as a car file's keys (the app's Hybrid and INI Editor pages): a line per car, its
+// label, name, maker and year, then section.key=value fields, all separated by tabs.
+int gt3_specs(const std::string& gt3_disc);
 int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const std::string& out, const std::vector<std::string>& labels);
 // Circuits of a GT4 disc for GT3 Revisited (courses.cpp).
 int list_gt4_courses(const std::string& gt4_disc);

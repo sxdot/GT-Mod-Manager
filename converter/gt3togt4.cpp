@@ -645,6 +645,73 @@ int list_gt3_cars(const std::string& gt3_disc) {
     return 0;
 }
 
+int gt3_specs(const std::string& gt3_disc) {
+    Gt3Disc d;
+    if (!open_gt3(d, gt3_disc)) return 1;
+    const data::CarDatabase& db = d.db;
+    std::printf("#disc\t%s\t%s\n", d.disc->info().serial.c_str(), d.disc->info().description.c_str());
+    for (const data::Car& c : db.cars()) {
+        if (!listed(c)) continue;
+        const auto ch = stock(db, c, data::TableId::Chassis, &data::CarDatabase::chassis);
+        const auto en = stock(db, c, data::TableId::Engine, &data::CarDatabase::engine);
+        const auto dt = stock(db, c, data::TableId::Drivetrain, &data::CarDatabase::drivetrain);
+        const auto bo = stock(db, c, data::TableId::RacingModify, &data::CarDatabase::body);
+        const auto ge = stock(db, c, data::TableId::Gear, &data::CarDatabase::gearbox);
+        if (!ch || !en || !dt) continue;
+        std::string line = c.label + "\t" + d.text(c.latin_name.empty() ? c.name : c.latin_name) + "\t" + d.text(c.maker) + "\t" + std::to_string(int(c.year));
+        auto put = [&](const char* key, const std::string& v) {
+            if (!v.empty()) line += "\t" + std::string(key) + "=" + v;
+        };
+        auto num = [&](const char* key, double v, int decimals = 0) {
+            if (v > 0) put(key, fmt(v, decimals));
+        };
+        const u8 category = c.bytes.size() > 0xF1 ? c.bytes[0xF1] : 0;
+        put("car.category", category == 1 ? "race" : category == 2 ? "rally" : "production");
+        num("car.price", price_for(db, c));
+        num("body.weight_kg", ch->weight_kg);
+        num("body.front_weight_pct", ch->front_weight_pct);
+        num("body.length_mm", ch->length_mm);
+        num("body.height_mm", ch->height_mm);
+        num("body.wheelbase_mm", ch->wheelbase_mm);
+        if (bo) {
+            num("body.width_mm", bo->width_mm);
+            num("body.front_track_mm", bo->front_tread_mm);
+            num("body.rear_track_mm", bo->rear_tread_mm);
+        }
+        num("body.ride_height_mm", stock_ride_height(db, c) * 1000.0);
+        // The curve as the car file loader stores it: 0.01 kgf m steps of 0.098 N m, the output factor beside it.
+        std::string curve;
+        for (size_t i = 0; i < en->rpm.size() && i < en->torque.size() && i < 16; ++i)
+            curve += (i ? " " : "") + std::to_string(en->rpm[i]) + ":" + fmt(en->torque[i] * 9.8, 1);
+        put("powertrain.type", "engine");
+        put("powertrain.curve", curve);
+        num("powertrain.rated_kw", en->power_ps / 1.35962, 2);
+        num("powertrain.torque_nm", en->torque_kgfm * 9.80665, 1);
+        num("powertrain.max_rpm", en->rpm_limit_x100 * 100);
+        num("powertrain.idle_rpm", en->unknown_44 * 10);
+        num("powertrain.output_pct", en->torque_scale_pct);
+        put("powertrain.layout", ini_safe(d.text(en->layout)));
+        put("powertrain.aspiration", ini_safe(d.text(en->aspiration)));
+        put("powertrain.displacement", ini_safe(d.text(en->displacement)));
+        num("powertrain.sound_id", en->sound_id);
+        static const char* kDrive[] = {"FR", "FF", "AWD", "MR", "RR"};
+        if (dt->drive_type <= 4) put("drivetrain.drive", kDrive[dt->drive_type]);
+        if (dt->drive_type == 2) num("drivetrain.front_torque_pct", dt->front_torque[2]);
+        if (ge && ge->gears > 0 && ge->gears <= 7 && ge->ratios.size() >= ge->gears &&
+            std::all_of(ge->ratios.begin(), ge->ratios.begin() + ge->gears, [](float r) { return r > 0.1f; })) {
+            std::string g;
+            for (int i = 0; i < ge->gears; ++i) g += (i ? " " : "") + fmt(ge->ratios[size_t(i)], 3);
+            put("drivetrain.gears", g);
+            num("drivetrain.final_drive", ge->final_drive, 3);
+            num("drivetrain.reverse", std::abs(ge->reverse), 3);
+        }
+        put("tires.front", tire_size(db, c, data::TableId::FrontTire));
+        put("tires.rear", tire_size(db, c, data::TableId::RearTire));
+        std::printf("%s\n", line.c_str());
+    }
+    return 0;
+}
+
 int gt3_to_gt4(const std::string& gt3_disc, const std::string& gt4_disc, const std::string& out, const std::vector<std::string>& labels) {
     Gt3Disc d;
     if (!open_gt3(d, gt3_disc)) return 1;

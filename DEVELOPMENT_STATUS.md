@@ -504,3 +504,11 @@ Upload archive rejections name the rule and the entry (`archive.Rejection`): the
 ## SpecII homepage
 
 The site root now serves GT4 SpecII Revisited. `/gt4-re-specii` remains an alias. The Mod Manager catalog remains available at `/mod-manager`, and its internal home links now point there. The SpecII top navigation includes the Mod Manager, race calendar, desktop app, both browser game links, online races, sign-in, and account creation; sign-in and account-creation links open the matching Mod Manager dialog. The Mod Manager top navigation links back to SpecII. No SpecII side menu was added. Deployed December 14, 2026 with a backup of the previous server binary and production config at `/var/backups/gt-mod-repo.layout-20261214T073301Z`. The service health endpoint and the `/`, `/gt4-re-specii`, and `/mod-manager` pages were checked after restart. The configured Podman build could not start because `newuidmap` lacks capabilities in this environment, so the Linux binary was built with the installed host Go toolchain.
+
+## Hybrid and INI Editor
+
+The desktop app has two more sections in the left column (not on Android, where the mods folder is only reachable through the game's documents provider). **Hybrid** makes a new car from any car of the disc or the mods folder, taking its engine, sound, drivetrain, gearbox, tires and so on from other cars. It is written to its own mod folder, `hybrid_<label>`, because the games do not let a mod car replace a disc car. **INI Editor** edits `cars/*.ini` files with dropdowns for the fixed choices, keeps comments and unknown keys, checks the games' limits, and creates cars from scratch.
+
+Donor figures are read from the player's own disc by `gtcarport specs gt3|gt4 <disc>`; none are shipped. Saving goes through `gtmodinstall -operation edit -folder F -file cars/x.ini -source TMP`, which also updates the installer's record of the folder so edited mods can still be updated and uninstalled. GT3 cars exported from a disc (`records = ...`) ignore their INI's figures, so the editor disables those fields.
+
+CI keeps compiled C++ in an Actions cache (`ccache-linux-*`, `ccache-macos-*`), and a manual run with `linux_only` skips Windows and macOS.

@@ -36,17 +36,23 @@ inline QString desktopTheme()
             border: 1px solid #2b3140; border-radius: 10px;
         }
         QFrame#panel { background: #151922; border: 1px solid #2b3140; border-radius: 8px; }
-        QPushButton, QLineEdit, QComboBox {
+        QPushButton, QLineEdit, QComboBox, QSpinBox {
             background: #192538; color: #edf0f7; border: 1px solid #344d70;
             border-radius: 6px; padding: 7px 11px;
         }
         QPushButton#pageTab:checked { background: #233f68; border-color: #5683bc; }
         QPushButton:hover { background: #253a56; }
-        QPushButton:focus, QLineEdit:focus, QComboBox:focus { border-color: #8bb3ff; }
-        QPushButton:disabled, QComboBox:disabled { color: #8290a8; background: #1a202d; }
+        QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: #8bb3ff; }
+        QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled, QLineEdit:read-only, QSpinBox:disabled { color: #8290a8; background: #1a202d; }
         QPushButton#download { background: #275eb8; border-color: #5683bc; font-weight: 700; }
         QPushButton#download:hover { background: #326fd1; }
         QPushButton#download:disabled { background: #26354e; color: #9daac0; }
+        QComboBox QLineEdit { background: transparent; border: 0; border-radius: 0; padding: 0; }
+        QTabWidget::pane { border: 0; border-top: 1px solid #2b3140; }
+        QTabBar::tab { background: transparent; color: #a5afc1; padding: 8px 16px; border-bottom: 2px solid transparent; }
+        QTabBar::tab:hover { color: #edf0f7; }
+        QTabBar::tab:selected { color: #edf5ff; border-bottom-color: #4285ff; }
+        QToolTip { background: #192538; color: #edf0f7; border: 1px solid #344d70; }
         QAbstractItemView { background: #151922; color: #edf0f7; selection-background-color: #233f68; }
         QListWidget#filters, QListWidget#catalog { background: transparent; border: 0; outline: 0; }
         QListWidget#filters::item { padding: 7px 9px; border-radius: 6px; }
