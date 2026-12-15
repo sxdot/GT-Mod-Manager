@@ -71,10 +71,11 @@ int main(int argc, char **argv)
     CHECK(labelFrom(u"Citroën C4 (WRC) '05"_s) == u"citroen_c4_wrc_05"_s);
 
     const QString specs = u"#disc\tX\tY\n"
-        "base_99\tBase\tMAKER\t1999\tcar.price=1000\tbody.weight_kg=1000\tpowertrain.type=engine\tpowertrain.curve=1000:100 6000:120\tpowertrain.rated_kw=75\t"
+        "base_99\tBase\tMAKER\t1999\tcar.price=1000\tcar.dealer=jp\tbody.weight_kg=1000\tpowertrain.type=engine\tpowertrain.curve=1000:100 6000:120\tpowertrain.rated_kw=75\t"
         "powertrain.output_pct=110\tpowertrain.max_rpm=7000\tpowertrain.layout=L4\tpowertrain.aspiration=NA\tpowertrain.sound_id=10\tdrivetrain.drive=FF\t"
         "drivetrain.gears=3 2 1\tdrivetrain.final_drive=4\ttires.front=195/60R15\ttires.rear=195/60R15\n"
-        "fast_01\tFast\tOTHER\t2001\tbody.weight_kg=1500\tpowertrain.type=engine\tpowertrain.curve=1000:400 7000:500\tpowertrain.rated_kw=366\tpowertrain.output_pct=100\t"
+        "fast_01\tFast\tOTHER\t2001\tcar.dealer=us\t"
+        "body.weight_kg=1500\tpowertrain.type=engine\tpowertrain.curve=1000:400 7000:500\tpowertrain.rated_kw=366\tpowertrain.output_pct=100\t"
         "powertrain.max_rpm=8000\tpowertrain.layout=V12\tpowertrain.aspiration=TURBO\tpowertrain.sound_id=20\tdrivetrain.drive=AWD\tdrivetrain.front_torque_pct=35\t"
         "drivetrain.gears=3.1 2.1 1.5 1.1 0.9\tdrivetrain.final_drive=3.5\ttires.front=245/40R18\ttires.rear=245/40R18\n"_s;
     const QList<CarSpec> cars = parseCarSpecs(specs);
@@ -149,6 +150,11 @@ int main(int argc, char **argv)
     const CarFile result(read(made));
     CHECK(result.value(u"car"_s, u"donor"_s) == u"base_99"_s);
     CHECK(result.value(u"powertrain"_s, u"aspiration"_s) == u"TURBO"_s);
+    CHECK(result.value(u"car"_s, u"maker"_s) == u"MAKER"_s);
+    const auto labels = hybrid.findChildren<QLabel *>();
+    CHECK(box(hybrid, u"Dealer"_s)->findText(u"OTHER"_s) > 0);
+    CHECK(std::any_of(labels.cbegin(), labels.cend(),
+        [](const QLabel *words) { return words->isVisibleTo(words->window()) && words->text().contains(u"the MAKER dealer"_s); }));
     CHECK(result.value(u"powertrain"_s, u"sound_id"_s) == u"20"_s);
     CHECK(result.value(u"drivetrain"_s, u"front_torque_pct"_s) == u"35"_s);
     CHECK(!result.has(u"drivetrain"_s, u"gears"_s));

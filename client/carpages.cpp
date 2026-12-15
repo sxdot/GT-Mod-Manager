@@ -434,17 +434,17 @@ struct HybridPage::Private {
     };
     HybridPage *q;
     CarServices services;
-    QComboBox *game, *base, *engine, *sound, *drive, *gearbox, *tires;
+    QComboBox *game, *base, *dealer, *engine, *sound, *drive, *gearbox, *tires;
     QSpinBox *power, *weight;
     QLineEdit *name, *label;
-    QLabel *summary, *notice;
+    QLabel *summary, *notice, *dealerCaption, *made;
     QPushButton *disc, *create, *edit;
     QPlainTextEdit *preview;
     QWidget *controls;
     QList<CarSpec> discCars, donors;
     QList<ModCar> modCars;
     QList<Base> bases;
-    QString lastPath;
+    QString lastPath, dealerFor;
     bool labelTyped = false, nameTyped = false;
     int request = 0;
 
@@ -523,6 +523,7 @@ struct HybridPage::Private {
             if (!bases.isEmpty())
                 base->setCurrentIndex(at);
         }
+        fillDealers();
         fillPart(engine, {u"Keep the base car's engine"_s}, donors, CarPart::Engine);
         fillPart(sound, {u"Match the engine"_s, u"Keep the base car's sound"_s}, donors, CarPart::Sound);
         const QString drivetrain = drive->currentText();
@@ -540,8 +541,56 @@ struct HybridPage::Private {
         baseChanged();
     }
 
+    // GT3 sells a car at its maker's dealer, and some makers (tuners, the cars without one) have none. In GT4 a mod car
+    // keeps its donor's.
+    void fillDealers()
+    {
+        const bool gt3 = key() == u"gt3r"_s;
+        dealer->setVisible(gt3);
+        dealerCaption->setVisible(gt3);
+        const QSignalBlocker block(dealer);
+        const QString before = dealer->currentData().toString();
+        dealer->clear();
+        dealer->addItem(u"Choose a dealer…"_s, QString());
+        QStringList makers;
+        const auto add = [&makers](const QString &maker) {
+            if (!maker.isEmpty() && maker != u"-"_s && !makers.contains(maker, Qt::CaseInsensitive))
+                makers.append(maker);
+        };
+        for (const CarSpec &car : std::as_const(discCars))
+            if (!car.value(u"car.dealer"_s).isEmpty())
+                add(car.maker);
+        if (makers.isEmpty()) // (a disc whose dealers could not be read)
+            for (const CarSpec &car : std::as_const(discCars))
+                add(car.maker);
+        const QDir mods(services.modsFolder(key(), false));
+        if (gt3 && !services.modsFolder(key(), false).isEmpty())
+            for (const QString &mod : mods.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                const QDir brands(mods.filePath(mod + u"/makers"_s));
+                for (const QString &brand : brands.entryList({u"*.ini"_s}, QDir::Files))
+                    add(CarFile(readText(brands.filePath(brand)).value_or(QString())).value(u"maker"_s, u"name"_s));
+            }
+        makers.sort(Qt::CaseInsensitive);
+        for (const QString &maker : std::as_const(makers))
+            dealer->addItem(maker, maker);
+        dealer->setCurrentIndex(std::max(0, dealer->findData(before)));
+    }
+
     void baseChanged()
     {
+        made->hide();
+        if (const Base *b = chosen(); b && dealerFor != key() + b->car.label) {
+            dealerFor = key() + b->car.label;
+            QString maker = b->car.maker;
+            if (b->mod >= 0) {
+                const CarFile &file = modCars[b->mod].file;
+                maker = file.value(u"car"_s, u"maker"_s);
+                if (const CarSpec *donor = findCar(discCars, file.value(u"car"_s, u"donor"_s)); maker.isEmpty() && donor)
+                    maker = donor->maker;
+            }
+            const QSignalBlocker block(dealer);
+            dealer->setCurrentIndex(maker.isEmpty() ? 0 : std::max(0, dealer->findText(maker, Qt::MatchFixedString)));
+        }
         if (const Base *b = chosen(); b && !nameTyped) {
             const QString own = b->mod < 0 ? b->car.name : modCars[b->mod].file.value(u"car"_s, u"name"_s);
             name->setText(own + u" Hybrid"_s);
@@ -625,6 +674,8 @@ struct HybridPage::Private {
             applyPart(file, CarPart::Gearbox, *from);
         if (const CarSpec *from = part(tires))
             applyPart(file, CarPart::Tires, *from);
+        if (const QString maker = dealer->currentData().toString(); key() == u"gt3r"_s && !maker.isEmpty())
+            file.set(car, u"maker"_s, maker);
         file.set(u"dealer"_s, u"for_sale"_s, u"yes"_s);
         return file;
     }
@@ -658,6 +709,8 @@ struct HybridPage::Private {
         const CarFile file = build();
         const QString id = label->text(), to = folder(id);
         QStringList problems = carProblems(file, key());
+        if (key() == u"gt3r"_s && dealer->currentData().toString().isEmpty())
+            problems.append(u"Dealer: choose who sells it. The base car's maker has no dealer in the game."_s);
         if (validLabel(id) && taken(id, false))
             problems.append(u"Label: another car already has \"%1\"."_s.arg(id));
         if (problems.isEmpty() && QFileInfo::exists(to)) {
@@ -707,7 +760,8 @@ struct HybridPage::Private {
         }
         lastPath = to + u"/cars/"_s + id + u".ini"_s;
         edit->setEnabled(true);
-        const QString made = name->text();
+        const QString title = name->text();
+        const QString original = b->car.title();
         modCars = scanCars(mods);
         {
             // The new car joins the lists; its own name and label stay, so making it again replaces it.
@@ -716,9 +770,11 @@ struct HybridPage::Private {
             nameTyped = named;
             labelTyped = labelled;
         }
-        const bool dealer = file.value(u"car"_s, u"maker"_s) != u"-"_s;
-        services.status(u"Made %1. "_s.arg(made) + (dealer ? u"It is for sale at its maker's dealer."_s :
-            u"The game lists its base car without a maker, so no dealer sells it: choose a Maker in the INI Editor."_s) + restartHint(services, key()));
+        const QString seller = key() == u"gt3r"_s ? u"the %1 dealer"_s.arg(file.value(u"car"_s, u"maker"_s)) : u"the base car's dealer"_s;
+        made->setText(u"Made. Buy \"%1\" at %2.%3\nThe original %4 is still sold with its own power and weight, and a car you already own does not change."_s.arg(
+            title, seller, restartHint(services, key()), original));
+        made->show();
+        services.status(u"Made %1. It is for sale at %2."_s.arg(title, seller) + restartHint(services, key()));
     }
 };
 
@@ -774,6 +830,12 @@ HybridPage::HybridPage(CarServices services, QWidget *parent) : QWidget(parent),
     row(grid, u"Car"_s, d->base);
     row(grid, u"New name"_s, d->name);
     row(grid, u"Label"_s, d->label);
+    d->dealer = new QComboBox(d->controls);
+    d->dealer->setAccessibleName(u"Dealer"_s);
+    d->dealer->setToolTip(u"The maker whose dealer sells the hybrid in GT Mode."_s);
+    guardWheel(d->dealer);
+    row(grid, u"Dealer"_s, d->dealer);
+    d->dealerCaption = qobject_cast<QLabel *>(grid->itemAtPosition(grid->rowCount() - 1, 0)->widget());
 
     parts->addWidget(panel(d->controls, u"Parts from other cars"_s, box));
     box->addWidget(text(u"Type part of a car's name, or an engine such as V12 or TURBO, to search a list."_s, "muted", d->controls));
@@ -823,6 +885,9 @@ HybridPage::HybridPage(CarServices services, QWidget *parent) : QWidget(parent),
     actions->addWidget(d->edit);
     actions->addStretch();
     box->addLayout(actions);
+    d->made = text({}, "status", d->controls);
+    d->made->hide();
+    box->addWidget(d->made);
     column->addStretch();
 
     connect(d->game, &QComboBox::currentIndexChanged, this, [this] {
@@ -832,6 +897,7 @@ HybridPage::HybridPage(CarServices services, QWidget *parent) : QWidget(parent),
     });
     connect(d->disc, &QPushButton::clicked, this, [this] { d->load(true); });
     connect(d->base, &QComboBox::currentIndexChanged, this, [this] { d->baseChanged(); });
+    connect(d->dealer, &QComboBox::currentIndexChanged, this, [this] { d->refresh(); });
     for (QComboBox *part : {d->engine, d->sound, d->drive, d->gearbox, d->tires})
         connect(part, &QComboBox::currentIndexChanged, this, [this] { d->refresh(); });
     for (QSpinBox *spin : {d->power, d->weight})

@@ -24,6 +24,7 @@
 #include "formats/model/wheel_spec.h"
 #include "formats/text/charset.h"
 #include "game/data/car_database.h"
+#include "game/gt_catalog.h"
 #include "race/paint.h"
 
 #include <algorithm>
@@ -649,6 +650,14 @@ int gt3_specs(const std::string& gt3_disc) {
     Gt3Disc d;
     if (!open_gt3(d, gt3_disc)) return 1;
     const data::CarDatabase& db = d.db;
+    // The makers with a dealer in GT Mode: the menus list no other maker's cars.
+    std::map<u16, std::string> dealers;
+    if (const auto flow = d.read("menu/gt_mode.mbl")) {
+        try {
+            dealers = gt3r::game::maker_countries(gt3r::game::Catalog::from_mbl(gt3r::menu::MblFile::parse(*flow), &db), db);
+        } catch (const std::exception&) {
+        }
+    }
     std::printf("#disc\t%s\t%s\n", d.disc->info().serial.c_str(), d.disc->info().description.c_str());
     for (const data::Car& c : db.cars()) {
         if (!listed(c)) continue;
@@ -668,6 +677,7 @@ int gt3_specs(const std::string& gt3_disc) {
         const u8 category = c.bytes.size() > 0xF1 ? c.bytes[0xF1] : 0;
         put("car.category", category == 1 ? "race" : category == 2 ? "rally" : "production");
         num("car.price", price_for(db, c));
+        if (const auto country = dealers.find(c.maker_id); country != dealers.end()) put("car.dealer", country->second);
         num("body.weight_kg", ch->weight_kg);
         num("body.front_weight_pct", ch->front_weight_pct);
         num("body.length_mm", ch->length_mm);
