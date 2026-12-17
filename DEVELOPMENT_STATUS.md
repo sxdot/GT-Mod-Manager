@@ -1,5 +1,11 @@
 # Development status
 
+## December 16, 2026: car packages for online races
+
+`GET /api/v1/car-packages/{sha256}` gives GT4 SpecII Revisited one mod car out of a public archive, so players no longer fetch
+opponents' cars from each other. Needs a new server binary and a plain-HTTP route in Caddy: see `docs/car-packages.md`. Not
+deployed yet.
+
 ## December 15, 2026: SpecII leaderboards
 
 Added `/gt4-re-specii/leaderboards`: the 20 fastest laps of each track, by car class,
