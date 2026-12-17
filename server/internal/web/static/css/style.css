@@ -749,10 +749,10 @@ dialog .checkbox-label input {
 
 .hero-home {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(220px, 270px);
-    grid-template-areas: "copy support donors";
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "copy support" "donors donors";
     align-items: center;
-    gap: 32px;
+    gap: 24px 32px;
 }
 .hero-home .hero-copy { grid-area: copy; }
 .hero-support {
@@ -907,29 +907,37 @@ dialog .checkbox-label input {
 .hero-copy { min-width: 0; }
 .hero-copy p { margin-bottom: 0; }
 .hero-donors {
-    border-left: 1px solid var(--border);
-    padding-left: 28px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
 }
 .hero-donors h2 {
     font-size: 15px;
-    margin: 0 0 14px;
+    margin: 0 0 10px;
     color: #8cb7ff;
 }
-.hero-donors ul { list-style: none; padding: 0; margin: 0; }
+.hero-donors ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
 .hero-donors li {
     display: flex;
-    justify-content: space-between;
-    gap: 20px;
-    padding: 9px 0;
+    gap: 8px;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
 }
-.hero-donors li + li { border-top: 1px solid var(--border); }
 .hero-donors strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-@media (max-width: 1400px) {
+@media (min-width: 701px) and (max-width: 1000px) {
     .hero-home {
         grid-template-columns: auto minmax(0, 1fr);
         grid-template-areas: "copy copy" "support donors";
-        gap: 24px 32px;
     }
+    .hero-donors { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 700px) {
     .hero-home {
@@ -937,11 +945,6 @@ dialog .checkbox-label input {
         grid-template-areas: "copy" "support" "donors";
     }
     .hero-support { width: 100%; max-width: 320px; justify-self: center; }
-    .hero-donors {
-        border-left: 0;
-        border-top: 1px solid var(--border);
-        padding: 20px 0 0;
-    }
 }
 
 .category .count {
