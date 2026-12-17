@@ -832,7 +832,7 @@ dialog .checkbox-label input {
 .specii-download-card:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
 .specii-download-icon { width: 48px; height: 48px; flex: 0 0 48px; }
 .specii-windows-logo { color: #00a4ef; }
-.specii-linux-logo { color: #fff; }
+.specii-linux-logo, .specii-macos-logo, .specii-oculus-logo { color: #fff; }
 .specii-android-logo { color: #3ddc84; }
 .specii-download-copy { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
 .specii-platform { font-weight: 750; font-size: 17px; }
