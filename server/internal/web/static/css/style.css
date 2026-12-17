@@ -812,7 +812,7 @@ dialog .checkbox-label input {
 .specii-online-nav:hover { background: rgba(54,108,190,.4); border-color: #8cb7ff; }
 .specii-online-nav:focus-visible, .specii-refresh-button:focus-visible, .specii-join-button:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
 .specii-main { width: min(100% - 48px, 1120px); margin: 0 auto; padding: 64px 0 80px; }
-.specii-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); align-items: center; gap: 48px; margin-bottom: 48px; padding: 44px; }
+.specii-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); align-items: center; gap: 28px 48px; margin-bottom: 48px; padding: 44px; }
 .specii-hero-copy { min-width: 0; }
 .specii-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin: 8px 0 12px; }
 .specii-hero h1 { margin: 0; font-size: clamp(32px, 4.4vw, 52px); }
@@ -822,6 +822,7 @@ dialog .checkbox-label input {
 .specii-version:hover { border-color: #5683bc; }
 .specii-hero p { max-width: 650px; color: var(--muted); font-size: 17px; }
 .specii-hero-support { min-width: 0; }
+.specii-hero .hero-donors { grid-column: 1 / -1; }
 .specii-section { margin-top: 36px; }
 .specii-section-heading { margin-bottom: 16px; }
 .specii-section-heading h2 { margin: 5px 0 0; font-size: 22px; }
@@ -937,7 +938,7 @@ dialog .checkbox-label input {
         grid-template-columns: auto minmax(0, 1fr);
         grid-template-areas: "copy copy" "support donors";
     }
-    .hero-donors { border-top: 0; padding-top: 0; }
+    .hero-home .hero-donors { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 700px) {
     .hero-home {
