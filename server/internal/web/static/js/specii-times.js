@@ -42,6 +42,48 @@
         }
     }
 
+    function laps(list) {
+        return String(list || "").split(",").filter(Boolean).map(ms => lapTime(Number(ms))).join(", ");
+    }
+
+    function lasted(ms) {
+        return ms ? `${Math.round(ms / 60000)} min` : "–";
+    }
+
+    async function loadHeld() {
+        const section = document.getElementById("held-times");
+        const list = document.getElementById("held-rows");
+        const response = await fetch("/api/v1/admin/specii/held", {cache: "no-store"}).catch(() => null);
+        if (!response || !response.ok) return;
+        const held = (await response.json()).times;
+        section.hidden = held.length === 0;
+        list.replaceChildren(...held.map(row => {
+            const tr = element("tr");
+            for (const text of [row.course_name, lapTime(row.time_ms), row.player, row.car_name, laps(row.laps), lasted(row.elapsed_ms), row.reason]) {
+                tr.append(element("td", "", text));
+            }
+            const td = element("td", "times-admin");
+            for (const [title, method, query, ask] of [
+                ["Approve", "POST", "/approve", ""],
+                ["Reject", "DELETE", "", `Reject ${row.player}'s time of ${lapTime(row.time_ms)}?`],
+                ["Ban", "DELETE", "?ban=1", `Reject this time, remove every time sent by the game that set it (${row.player}) and refuse new ones from that game?`],
+            ]) {
+                const button = element("button", "", title);
+                button.type = "button";
+                button.addEventListener("click", async () => {
+                    if (ask && !confirm(`${ask} This cannot be undone.`)) return;
+                    const answer = await fetch(`/api/v1/admin/specii/held/${row.id}${query}`, {method});
+                    if (!answer.ok) alert("The time could not be reviewed.");
+                    loadHeld();
+                    load();
+                });
+                td.append(button);
+            }
+            tr.append(td);
+            return tr;
+        }));
+    }
+
     function shownColumns() {
         return columns.filter(c => c.key !== (form.elements.course.value ? "course_name" : "rank"));
     }
@@ -71,7 +113,11 @@
         }
         body.replaceChildren(...shown.map(row => {
             const tr = element("tr");
-            for (const c of shownColumns()) tr.append(element("td", `times-${c.key}`, cell(row, c.key)));
+            for (const c of shownColumns()) {
+                const td = element("td", `times-${c.key}`, cell(row, c.key));
+                if (c.key === "time_ms" && row.laps) td.title = `Laps of the run: ${laps(row.laps)}\nRace lasted ${lasted(row.elapsed_ms)}`;
+                tr.append(td);
+            }
             if (admin) {
                 const td = element("td", "times-admin");
                 for (const [title, query, ask] of [
@@ -141,7 +187,8 @@
         const me = await fetch("/api/v1/auth/me", {cache: "no-store"}).catch(() => null);
         if (me && me.ok && (await me.json()).role === "admin") {
             admin = true;
-            draw();
+            load();
+            loadHeld();
         }
     }
 

@@ -882,6 +882,10 @@ dialog .checkbox-label input {
 .specii-times .times-car_name { white-space: normal; min-width: 190px; }
 .times-admin button { margin-right: 6px; }
 .specii-times-note { color: var(--muted); font-size: 14px; }
+.specii-times-held { margin-bottom: 18px; padding: 16px; border: 1px solid #b8862f; border-radius: 10px; background: rgba(184,134,47,.08); }
+.specii-times-held h2 { margin: 0 0 4px; font-size: 18px; }
+.specii-times-held p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.specii-times-held td:nth-child(5) { white-space: normal; min-width: 160px; }
 @media (max-width: 900px) { .specii-times-filters { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) { .specii-times-filters { grid-template-columns: 1fr; } }
 @media (min-width: 901px) {

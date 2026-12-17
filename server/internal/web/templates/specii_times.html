@@ -38,7 +38,12 @@
         <label>Car <select name="car"><option value="">All cars</option></select></label>
     </form>
 
-    <section class="specii-online-summary" aria-live="polite"><span id="times-count">Loading times…</span><span>Times are unverified</span></section>
+    <section id="held-times" class="specii-times-held" hidden aria-labelledby="held-title">
+        <h2 id="held-title">Held for review</h2>
+        <p>Times the site found suspicious. Nobody sees them until you approve them.</p>
+        <div class="specii-times-scroll"><table class="specii-times"><thead><tr><th>Track</th><th>Time</th><th>Driver</th><th>Car</th><th>Laps of the run</th><th>Race lasted</th><th>Why</th><th>Admin</th></tr></thead><tbody id="held-rows"></tbody></table></div>
+    </section>
+    <section class="specii-online-summary" aria-live="polite"><span id="times-count">Loading times…</span><span title="Checked automatically when uploaded: a race ticket, the run's laps, the game build and the speed. Not checked against a replay.">Checked automatically, not by replay</span></section>
     <div class="specii-times-scroll">
         <table class="specii-times">
             <thead><tr id="times-head"></tr></thead>

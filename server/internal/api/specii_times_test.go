@@ -37,18 +37,55 @@ func speciiServer(t *testing.T) (*http.ServeMux, *sql.DB) {
 			t.Fatal(err)
 		}
 	}
+	if err := database.MigrateSpecIITimes(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
-	(&SpecIITimesAPI{Auth: &AuthAPI{DB: db, PublicURL: speciiOrigin}, Key: "secret"}).RegisterRoutes(mux)
+	(&SpecIITimesAPI{Auth: &AuthAPI{DB: db, PublicURL: speciiOrigin}, Key: "secret", BuildKeys: [][]byte{speciiBuildKey},
+		Now: func() time.Time { return speciiNow }}).RegisterRoutes(mux)
 	return mux, db
 }
 
-func speciiPost(mux http.Handler, key, player, name, course, car string, ms int, disc string) *httptest.ResponseRecorder {
-	body, _ := json.Marshal(map[string]any{"player": player, "name": name, "disc": disc, "course": course, "car": car, "time_ms": ms, "version": "0.9.9"})
+var (
+	speciiNow      = time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	speciiBuildKey = []byte("official-build-key-for-tests")
+	speciiNonces   = 0
+)
+
+// speciiLap is an upload as an official build sends it: a race ticket from an hour ago, the run's laps, signed.
+type speciiLap struct {
+	key, player, name, disc, course, car string
+	ms                                   int64
+	laps                                 []int64
+	ticket, signature                    string
+	signKey                              []byte
+}
+
+func (l speciiLap) post(mux http.Handler) *httptest.ResponseRecorder {
+	if l.laps == nil {
+		l.laps = []int64{l.ms + 1500, l.ms}
+	}
+	if l.ticket == "" {
+		speciiNonces++
+		l.ticket = SpecIITicket("secret", l.player, l.course, l.car, speciiNow.Add(-time.Hour), fmt.Sprintf("%032x", speciiNonces))
+	}
+	if l.signature == "" {
+		if l.signKey == nil {
+			l.signKey = speciiBuildKey
+		}
+		l.signature = SpecIILapSignature(l.signKey, l.player, l.name, l.disc, l.course, l.car, l.ms, l.laps, "0.9.9", l.ticket)
+	}
+	body, _ := json.Marshal(map[string]any{"player": l.player, "name": l.name, "disc": l.disc, "course": l.course, "car": l.car,
+		"time_ms": l.ms, "version": "0.9.9", "laps": l.laps, "ticket": l.ticket, "signature": l.signature})
 	r := httptest.NewRequest("POST", "/api/v1/specii/times", strings.NewReader(string(body)))
-	r.Header.Set("X-SpecII-Key", key)
+	r.Header.Set("X-SpecII-Key", l.key)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	return w
+}
+
+func speciiPost(mux http.Handler, key, player, name, course, car string, ms int, disc string) *httptest.ResponseRecorder {
+	return speciiLap{key: key, player: player, name: name, disc: disc, course: course, car: car, ms: int64(ms)}.post(mux)
 }
 
 func speciiGet(t *testing.T, mux http.Handler, query string) []database.SpecIITime {
@@ -126,8 +163,8 @@ func TestSpecIITimes(t *testing.T) {
 func TestSpecIITimeRemoval(t *testing.T) {
 	mux, _ := speciiServer(t)
 	disc, cheat := database.SpecIIDiscs[0], strings.Repeat("ab", 16)
-	speciiPost(mux, "secret", cheat, "Cheat", "tsukuba", "calsonic_gtr_00", 20000, disc)
-	speciiPost(mux, "secret", cheat, "Cheat", "suzuka", "calsonic_gtr_00", 20000, disc)
+	speciiPost(mux, "secret", cheat, "Cheat", "tsukuba", "calsonic_gtr_00", 60000, disc)
+	speciiPost(mux, "secret", cheat, "Cheat", "suzuka", "calsonic_gtr_00", 130000, disc)
 	id := speciiGet(t, mux, "?course=tsukuba")[0].ID
 	remove := func(token, origin, query string) int {
 		r := httptest.NewRequest("DELETE", fmt.Sprintf("/api/v1/admin/specii/times/%d%s", id, query), nil)
@@ -148,7 +185,112 @@ func TestSpecIITimeRemoval(t *testing.T) {
 	if got := speciiGet(t, mux, ""); len(got) != 0 {
 		t.Fatalf("times left after the ban: %+v", got)
 	}
-	if w := speciiPost(mux, "secret", cheat, "Cheat", "tsukuba", "calsonic_gtr_00", 20000, disc); w.Code != 422 {
+	if w := speciiPost(mux, "secret", cheat, "Cheat", "tsukuba", "calsonic_gtr_00", 60000, disc); w.Code != 422 {
 		t.Fatalf("a banned player's time: %d", w.Code)
+	}
+}
+
+func TestSpecIITimeChecks(t *testing.T) {
+	mux, _ := speciiServer(t)
+	disc, gt500 := database.SpecIIDiscs[0], "calsonic_gtr_00"
+	lap := func() speciiLap {
+		return speciiLap{key: "secret", player: strings.Repeat("c", 32), name: "Checker", disc: disc, course: "tsukuba", car: gt500, ms: 60000}
+	}
+	refused := func(what string, l speciiLap, want string) {
+		t.Helper()
+		if w := l.post(mux); w.Code != 422 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s: %d %s", what, w.Code, w.Body)
+		}
+	}
+	ticket := func(issued time.Time, course string) string {
+		speciiNonces++
+		return SpecIITicket("secret", strings.Repeat("c", 32), course, gt500, issued, fmt.Sprintf("%032x", speciiNonces))
+	}
+	l := lap()
+	l.ticket, l.signature = "none", "x"
+	refused("no ticket", l, "no valid ticket")
+	l = lap()
+	l.ticket = ticket(speciiNow.Add(-time.Hour), "suzuka")
+	refused("another track's ticket", l, "no valid ticket")
+	l = lap()
+	l.ticket = SpecIITicket("guessed", l.player, l.course, l.car, speciiNow.Add(-time.Hour), strings.Repeat("d", 32))
+	refused("a ticket not the directory's", l, "no valid ticket")
+	l = lap()
+	l.ticket = ticket(speciiNow.Add(-25*time.Hour), "tsukuba")
+	refused("an old ticket", l, "no valid ticket")
+	l = lap()
+	l.ticket = ticket(speciiNow.Add(-100*time.Second), "tsukuba")
+	refused("laps longer than the race", l, "longer than the race")
+	l = lap()
+	l.signKey = []byte("a key of my own")
+	refused("a build of one's own", l, "official builds")
+	l = lap()
+	l.laps = []int64{61000, 62000}
+	refused("a best lap not run", l, "not one of the run's laps")
+	l = lap()
+	l.laps = []int64{60000, 5}
+	refused("a lap out of range", l, "out of range")
+	l = lap()
+	l.ms, l.laps = 14000, []int64{14000} // (544 km/h at Tsukuba)
+	refused("an impossible speed", l, "that fast")
+
+	// A ticket is good for one time; the same upload again (a packet sent twice) gets the same answer.
+	l = lap()
+	l.ticket = ticket(speciiNow.Add(-time.Hour), "tsukuba")
+	if w := l.post(mux); w.Code != 200 || !strings.Contains(w.Body.String(), `"saved":true`) {
+		t.Fatalf("a good lap: %d %s", w.Code, w.Body)
+	}
+	if w := l.post(mux); w.Code != 200 || !strings.Contains(w.Body.String(), `"saved":true`) {
+		t.Fatalf("the same upload again: %d %s", w.Code, w.Body)
+	}
+	l.ms, l.laps, l.signature = 59000, []int64{59000}, ""
+	refused("a used ticket", l, "already uploaded")
+
+	// Far under the record, or too fast on average: held, shown nowhere until an administrator approves it.
+	jump := lap()
+	jump.player, jump.name, jump.ms = strings.Repeat("e", 32), "Jumper", 55000
+	held := lap()
+	held.player, held.name, held.course, held.ms = strings.Repeat("f", 32), "Oval", "oval", 25000 // (2421 m: 349 km/h)
+	for _, x := range []speciiLap{jump, held} {
+		if w := x.post(mux); w.Code != 200 || !strings.Contains(w.Body.String(), `"held":true`) {
+			t.Fatalf("not held: %d %s", w.Code, w.Body)
+		}
+	}
+	if got := speciiGet(t, mux, "?course=tsukuba"); len(got) != 1 || got[0].Player != "Checker" || got[0].Laps != "" {
+		t.Fatalf("a held time is shown, or the laps to the public: %+v", got)
+	}
+	call := func(method, path, token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		r.Header.Set("Origin", speciiOrigin)
+		if token != "" {
+			r.AddCookie(&http.Cookie{Name: cookieName, Value: token})
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	if w := call("GET", "/api/v1/admin/specii/held", "user-token"); w.Code != 403 {
+		t.Fatalf("held times to a non-administrator: %d", w.Code)
+	}
+	w := call("GET", "/api/v1/admin/specii/held", "admin-token")
+	var list struct{ Times []database.SpecIIHeldTime }
+	if json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Times) != 2 || list.Times[0].Laps != "56500,55000" || !strings.Contains(list.Times[0].Reason, "record") ||
+		list.Times[0].ElapsedMS != 3600000 || !strings.Contains(list.Times[1].Reason, "km/h") {
+		t.Fatalf("held: %s", w.Body)
+	}
+	if w := call("POST", fmt.Sprintf("/api/v1/admin/specii/held/%d/approve", list.Times[0].ID), "admin-token"); w.Code != 200 {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if w := call("DELETE", fmt.Sprintf("/api/v1/admin/specii/held/%d?ban=1", list.Times[1].ID), "admin-token"); w.Code != 200 {
+		t.Fatalf("reject: %d %s", w.Code, w.Body)
+	}
+	if got := speciiGet(t, mux, "?course=tsukuba"); len(got) != 2 || got[0].Player != "Jumper" {
+		t.Fatalf("after approval: %+v", got)
+	}
+	if w := call("GET", "/api/v1/specii/times?course=tsukuba", "admin-token"); !strings.Contains(w.Body.String(), `"laps":"56500,55000"`) {
+		t.Fatalf("an administrator sees no laps: %s", w.Body)
+	}
+	if w := held.post(mux); w.Code != 422 {
+		t.Fatalf("the rejected and banned player: %d", w.Code)
 	}
 }

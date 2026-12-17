@@ -119,6 +119,9 @@ func main() {
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
 		log.Fatal("Race table migration failed: ", err)
 	}
+	if err := database.MigrateSpecIITimes(context.Background(), db); err != nil {
+		log.Fatal("SpecII times migration failed: ", err)
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "create-admin":
@@ -160,7 +163,7 @@ func main() {
 	analyticsAPI.RegisterRoutes(mux)
 	cmsAPI := &api.CMSAPI{Auth: authAPI, DataDir: downloads.DataDir}
 	cmsAPI.RegisterRoutes(mux)
-	(&api.SpecIITimesAPI{Auth: authAPI, Key: os.Getenv("SPECII_SCORES_KEY")}).RegisterRoutes(mux)
+	(&api.SpecIITimesAPI{Auth: authAPI, Key: os.Getenv("SPECII_SCORES_KEY"), BuildKeys: api.SpecIIBuildKeys(os.Getenv("SPECII_BUILD_KEYS"))}).RegisterRoutes(mux)
 	races := &api.RaceAPI{Auth: authAPI}
 	races.RegisterRoutes(mux)
 
