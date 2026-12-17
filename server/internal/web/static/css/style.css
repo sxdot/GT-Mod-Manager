@@ -884,6 +884,20 @@ dialog .checkbox-label input {
 .specii-times-note { color: var(--muted); font-size: 14px; }
 @media (max-width: 900px) { .specii-times-filters { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) { .specii-times-filters { grid-template-columns: 1fr; } }
+@media (min-width: 901px) {
+    .specii-main { padding-top: 28px; }
+    .specii-hero { gap: 18px 40px; margin-bottom: 28px; padding: 28px 36px; }
+    .specii-hero h1 { font-size: clamp(30px, 3vw, 40px); white-space: nowrap; }
+    .specii-title-row { margin: 6px 0 8px; }
+    .specii-hero p { margin: 0; font-size: 15px; line-height: 1.55; }
+    .specii-hero-support .specii-section-heading { margin-bottom: 10px; }
+    .specii-hero-support .specii-section-heading h2 { margin-top: 3px; font-size: 18px; }
+    .specii-hero .support-button { height: 44px; }
+    .specii-support { gap: 10px; }
+    .specii-hero .hero-donors { padding-top: 14px; }
+    .specii-hero .hero-donors h2 { margin-bottom: 8px; }
+    .specii-hero + .specii-section { margin-top: 0; }
+}
 .specii-feed-error { border-color: rgba(255,111,111,.38); color: #ffb6b6; }
 @media (max-width: 900px) {
     .specii-nav { flex-basis: 100%; justify-content: flex-start; }
