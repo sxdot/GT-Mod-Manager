@@ -177,6 +177,11 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Invalid request")
 		return
 	}
+	// (every refusal from here on is logged: a player's missing time can be traced in the journal)
+	fail := func(w http.ResponseWriter, code int, message string) {
+		log.Printf("SpecII time refused: %q on %s with %s, %d ms, version %s: %s", req.Name, req.Course, req.Car, req.TimeMS, req.Version, message)
+		fail(w, code, message)
+	}
 	name, ok := cleanText(req.Name, 16, false)
 	switch {
 	case !speciiPlayerID.MatchString(req.Player) || !ok || name == "" || !speciiVersion.MatchString(req.Version):
