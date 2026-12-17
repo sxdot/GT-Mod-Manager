@@ -101,7 +101,7 @@ func speciiGet(t *testing.T, mux http.Handler, query string) []database.SpecIITi
 
 func TestSpecIITimes(t *testing.T) {
 	mux, _ := speciiServer(t)
-	disc := database.SpecIIDiscs[0]
+	disc := "gt4:20cef37740c50897"
 	const gt500, rally = "calsonic_gtr_00", "impreza_wrc_01"
 	player := func(i int) string { return fmt.Sprintf("%032x", i) }
 
@@ -114,7 +114,7 @@ func TestSpecIITimes(t *testing.T) {
 		speciiPost(mux, "secret", player(1), "A", "nowhere", gt500, 60000, disc),
 		speciiPost(mux, "secret", player(1), "A", "tsukuba", "a_mod_car", 60000, disc),
 		speciiPost(mux, "secret", player(1), "A", "tsukuba", gt500, 12, disc),
-		speciiPost(mux, "secret", player(1), "A", "tsukuba", gt500, 60000, "gt4:0000000000000000"),
+		speciiPost(mux, "secret", player(1), "A", "tsukuba", gt500, 60000, "gt4-us"),
 	} {
 		if bad.Code != 400 && bad.Code != 422 {
 			t.Fatalf("bad submission answered %d %s", bad.Code, bad.Body)
@@ -162,7 +162,7 @@ func TestSpecIITimes(t *testing.T) {
 
 func TestSpecIITimeRemoval(t *testing.T) {
 	mux, _ := speciiServer(t)
-	disc, cheat := database.SpecIIDiscs[0], strings.Repeat("ab", 16)
+	disc, cheat := "gt4:20cef37740c50897", strings.Repeat("ab", 16)
 	speciiPost(mux, "secret", cheat, "Cheat", "tsukuba", "calsonic_gtr_00", 60000, disc)
 	speciiPost(mux, "secret", cheat, "Cheat", "suzuka", "calsonic_gtr_00", 130000, disc)
 	id := speciiGet(t, mux, "?course=tsukuba")[0].ID
@@ -192,7 +192,7 @@ func TestSpecIITimeRemoval(t *testing.T) {
 
 func TestSpecIITimeChecks(t *testing.T) {
 	mux, _ := speciiServer(t)
-	disc, gt500 := database.SpecIIDiscs[0], "calsonic_gtr_00"
+	disc, gt500 := "gt4:20cef37740c50897", "calsonic_gtr_00"
 	lap := func() speciiLap {
 		return speciiLap{key: "secret", player: strings.Repeat("c", 32), name: "Checker", disc: disc, course: "tsukuba", car: gt500, ms: 60000}
 	}

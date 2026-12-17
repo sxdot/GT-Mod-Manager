@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -127,8 +128,10 @@ var speciiCourseByLabel, speciiCarByLabel = func() (map[string]SpecIICourse, map
 func KnownSpecIICourse(label string) bool { _, ok := speciiCourseByLabel[label]; return ok }
 func KnownSpecIICar(label string) bool    { _, ok := speciiCarByLabel[label]; return ok }
 
-// SpecIIDiscs are the disc copies times are taken from (the game's fingerprint of the disc's files): Spec II v1.10.
-var SpecIIDiscs = []string{"gt4:20cef37740c50897"}
+// SpecIIDisc tells a disc id the game sends: "gt4:" and the fingerprint of the disc's files. The game itself starts only Spec
+// II's images (made from the Online Public Beta, the USA or the Japan / South Korea one, with or without the PSP cars patch)
+// and signs its uploads (official builds), so any of them is taken; the id is kept with the time.
+var SpecIIDisc = regexp.MustCompile(`^gt4:[0-9a-f]{16}$`)
 
 // SpecIITopTimes is how many times a board shows.
 const SpecIITopTimes = 20

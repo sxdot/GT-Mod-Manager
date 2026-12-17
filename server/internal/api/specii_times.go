@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -172,8 +171,8 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 	case strings.EqualFold(name, "Player1"): // the name every game starts with
 		fail(w, 422, "Set your name in Online battle first")
 		return
-	case !slices.Contains(database.SpecIIDiscs, req.Disc):
-		fail(w, 422, "Only an unmodified Spec II v1.10 disc is accepted")
+	case !database.SpecIIDisc.MatchString(req.Disc):
+		fail(w, 422, "Only Spec II discs are accepted")
 		return
 	case !database.KnownSpecIICourse(req.Course):
 		fail(w, 422, "This track has no scoreboard")
