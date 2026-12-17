@@ -113,7 +113,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.SpecIITimesSchema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.CarPackagesSchema + database.SpecIITimesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
@@ -148,6 +148,9 @@ func main() {
 	authAPI.RegisterRoutes(mux)
 	downloads := &api.DownloadAPI{Auth: authAPI, DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
 	downloads.RegisterRoutes(mux)
+	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir}
+	packages.RegisterRoutes(mux)
+	go packages.Run(context.Background(), 2*time.Minute)
 	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}
 	moderation.RegisterRoutes(mux)
 	retention, _ := strconv.Atoi(env("ANALYTICS_RETENTION_DAYS", "365"))
