@@ -93,7 +93,7 @@
     }
 
     function shownColumns() {
-        return columns.filter(c => c.key !== (form.elements.course.value ? "course_name" : "rank"));
+        return columns.filter(c => !(form.elements.course.value && c.key === "course_name"));
     }
 
     function draw() {
@@ -156,6 +156,8 @@
             if (form.elements[name].value) query.set(name, form.elements[name].value);
         }
         history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
+        // With no track: every track's top 20, by track, each numbered on its track.
+        if (!form.elements.course.value) query.set("per_track", "20");
         try {
             const response = await fetch(`/api/v1/specii/times?${query}`, {cache: "no-store"});
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -164,7 +166,8 @@
             rows = answer.times;
             const one = rows.length === 1;
             count.textContent = !rows.length ? "No times yet" :
-                form.elements.course.value ? `Top ${rows.length} ${one ? "time" : "times"}` : `${rows.length} ${one ? "track" : "tracks"} with times`;
+                form.elements.course.value ? `Top ${rows.length} ${one ? "time" : "times"}` :
+                `${rows.length} ${one ? "time" : "times"} on ${new Set(rows.map(r => r.course)).size} ${new Set(rows.map(r => r.course)).size === 1 ? "track" : "tracks"}`;
         } catch (error) {
             if (mine !== asked) return;
             rows = [];

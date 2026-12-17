@@ -337,3 +337,38 @@ func TestSpecIIStockAndTuned(t *testing.T) {
 		t.Fatalf("migrated: %+v", got)
 	}
 }
+
+func TestSpecIIEveryTracksTop(t *testing.T) {
+	mux, _ := speciiServer(t)
+	for i, l := range []struct {
+		name, course string
+		ms           int64
+	}{{"A", "tsukuba", 61000}, {"B", "tsukuba", 60000}, {"C", "tsukuba", 62000}, {"D", "suzuka", 130000}} {
+		lap := speciiLap{key: "secret", player: strings.Repeat(string(rune('a'+i)), 32), name: l.name, disc: "gt4:20cef37740c50897", course: l.course, car: "calsonic_gtr_00", ms: l.ms}
+		if w := lap.post(mux); w.Code != 200 {
+			t.Fatalf("%s: %d %s", l.name, w.Code, w.Body)
+		}
+	}
+	// The game's list: each track's fastest only.
+	if got := speciiGet(t, mux, ""); len(got) != 2 {
+		t.Fatalf("fastest of each: %+v", got)
+	}
+	// The page's front: each track's top, by track, numbered on its track.
+	got := speciiGet(t, mux, "?per_track=20")
+	if len(got) != 4 || got[0].Course != "suzuka" || got[0].Rank != 1 {
+		t.Fatalf("every track's top: %+v", got)
+	}
+	for i, want := range []string{"B", "A", "C"} {
+		if got[i+1].Player != want || got[i+1].Rank != i+1 || got[i+1].Course != "tsukuba" {
+			t.Fatalf("tsukuba's %d: %+v", i+1, got[i+1])
+		}
+	}
+	if got := speciiGet(t, mux, "?per_track=2"); len(got) != 3 {
+		t.Fatalf("two of each: %+v", got)
+	}
+	req := httptest.NewRequest("GET", "/api/v1/specii/times?per_track=21", nil)
+	w := httptest.NewRecorder()
+	if mux.ServeHTTP(w, req); w.Code != 400 {
+		t.Fatalf("per_track 21: %d", w.Code)
+	}
+}

@@ -393,6 +393,7 @@ func banSpecIIPlayer(ctx context.Context, tx *sql.Tx, player string, now time.Ti
 type SpecIITimeFilter struct {
 	Course, Car, Drivetrain, Class string
 	Tune                           string // "stock", "tuned" or "" (both)
+	PerTrack                       int    // with no Course: each track's this many fastest (0 or 1: its fastest; at most SpecIITopTimes)
 	Details                        bool   // each time's laps and run length too (administrators)
 }
 
@@ -424,7 +425,8 @@ func SpecIIBoard(ctx context.Context, db *sql.DB, f SpecIITimeFilter) ([]SpecIIT
 		return nil, err
 	}
 	defer rows.Close()
-	seen := map[string]bool{}
+	perTrack := min(max(f.PerTrack, 1), SpecIITopTimes)
+	shown := map[string]int{} // (with no course: each track's times so far)
 	for rows.Next() {
 		var t SpecIITime
 		if err := rows.Scan(&t.ID, &t.Player, &t.Course, &t.Car, &t.TimeMS, &t.SetAt, &t.Laps, &t.ElapsedMS, &t.Tune); err != nil {
@@ -440,11 +442,11 @@ func SpecIIBoard(ctx context.Context, db *sql.DB, f SpecIITimeFilter) ([]SpecIIT
 			t.Laps, t.ElapsedMS = "", 0
 		}
 		if f.Course == "" {
-			if seen[t.Course] {
+			if shown[t.Course] == perTrack {
 				continue
 			}
-			seen[t.Course] = true
-			t.Rank = 1
+			shown[t.Course]++
+			t.Rank = shown[t.Course]
 		} else {
 			t.Rank = len(out) + 1
 		}
@@ -457,12 +459,8 @@ func SpecIIBoard(ctx context.Context, db *sql.DB, f SpecIITimeFilter) ([]SpecIIT
 		return nil, err
 	}
 	if f.Course == "" {
-		slices.SortFunc(out, func(a, b SpecIITime) int {
-			if a.CourseName < b.CourseName {
-				return -1
-			}
-			return 1
-		})
+		// By track, each track's times in their order (fastest first).
+		slices.SortStableFunc(out, func(a, b SpecIITime) int { return strings.Compare(a.CourseName, b.CourseName) })
 	}
 	return out, nil
 }

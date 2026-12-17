@@ -122,6 +122,15 @@ func (a *SpecIITimesAPI) board(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Unknown tuning filter")
 		return
 	}
+	// per_track: with no track, each track's this many fastest (the page's front: its top 20; the game's list: the fastest)
+	if v := q.Get("per_track"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > database.SpecIITopTimes {
+			fail(w, 400, "per_track must be 1 to 20")
+			return
+		}
+		filter.PerTrack = n
+	}
 	if (filter.Course != "" && !database.KnownSpecIICourse(filter.Course)) || (filter.Car != "" && !database.KnownSpecIICar(filter.Car)) {
 		fail(w, 400, "Unknown track or car")
 		return
