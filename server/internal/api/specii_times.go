@@ -81,10 +81,10 @@ func (a *SpecIITimesAPI) checkTicket(ticket, player, course, car string) (time.T
 }
 
 // SpecIILapSignature is what an official build signs (the game's net/time_upload.cpp lap_signature).
-func SpecIILapSignature(key []byte, player, name, disc, course, car string, timeMS int64, laps []int64, version, ticket string) string {
+func SpecIILapSignature(key []byte, player, name, disc, course, car string, timeMS int64, laps []int64, version, ticket string, tune int) string {
 	m := hmac.New(sha256.New, key)
 	m.Write([]byte(strings.Join([]string{"specii-lap-v1", player, name, disc, course, car, strconv.FormatInt(timeMS, 10),
-		database.SpecIILapList(laps), version, ticket}, "\n")))
+		database.SpecIILapList(laps), version, ticket, strconv.Itoa(tune)}, "\n")))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
@@ -117,7 +117,11 @@ func (a *SpecIITimesAPI) RegisterRoutes(mux *http.ServeMux) {
 
 func (a *SpecIITimesAPI) board(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	filter := database.SpecIITimeFilter{Course: q.Get("course"), Car: q.Get("car"), Drivetrain: q.Get("drivetrain"), Class: q.Get("class")}
+	filter := database.SpecIITimeFilter{Course: q.Get("course"), Car: q.Get("car"), Drivetrain: q.Get("drivetrain"), Class: q.Get("class"), Tune: q.Get("tune")}
+	if filter.Tune != "" && filter.Tune != "stock" && filter.Tune != "tuned" {
+		fail(w, 400, "Unknown tuning filter")
+		return
+	}
 	if (filter.Course != "" && !database.KnownSpecIICourse(filter.Course)) || (filter.Car != "" && !database.KnownSpecIICar(filter.Car)) {
 		fail(w, 400, "Unknown track or car")
 		return
@@ -156,6 +160,7 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 		Laps      []int64 `json:"laps"`
 		Ticket    string  `json:"ticket"`
 		Signature string  `json:"signature"`
+		Tune      int     `json:"tune"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -183,6 +188,9 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 	case req.TimeMS < speciiMinTimeMS || req.TimeMS > speciiMaxTimeMS:
 		fail(w, 422, "This time is out of range")
 		return
+	case req.Tune < 0 || req.Tune > 7:
+		fail(w, 400, "Invalid tuning")
+		return
 	case req.Ticket == "" || len(req.Laps) == 0:
 		fail(w, 422, "Update the game to upload times")
 		return
@@ -196,7 +204,7 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 	if len(a.BuildKeys) > 0 {
 		signed := false
 		for _, key := range a.BuildKeys {
-			want := SpecIILapSignature(key, req.Player, req.Name, req.Disc, req.Course, req.Car, req.TimeMS, req.Laps, req.Version, req.Ticket)
+			want := SpecIILapSignature(key, req.Player, req.Name, req.Disc, req.Course, req.Car, req.TimeMS, req.Laps, req.Version, req.Ticket, req.Tune)
 			signed = signed || hmac.Equal([]byte(want), []byte(req.Signature))
 		}
 		if !signed {
@@ -231,7 +239,7 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 	hash := sha256.Sum256([]byte(req.Player))
 	out, err := database.SubmitSpecIITime(r.Context(), a.Auth.DB, database.SpecIISubmission{
 		PlayerHash: hex.EncodeToString(hash[:]), Name: name, Course: req.Course, Car: req.Car, Disc: req.Disc,
-		Version: req.Version, TimeMS: req.TimeMS, Laps: req.Laps, ElapsedMS: elapsed, Nonce: nonce,
+		Version: req.Version, TimeMS: req.TimeMS, Laps: req.Laps, ElapsedMS: elapsed, Nonce: nonce, Tune: req.Tune,
 	}, now)
 	if errors.Is(err, database.ErrSpecIIBanned) {
 		fail(w, 422, "Times from this player are not accepted")

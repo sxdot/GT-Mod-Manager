@@ -869,7 +869,7 @@ dialog .checkbox-label input {
 .specii-player-lap { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .specii-no-players, .specii-position-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .specii-feed-state { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--border); border-radius: 10px; background: rgba(255,255,255,.025); color: var(--muted); text-align: center; line-height: 1.6; }
-.specii-times-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.specii-times-filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .specii-times-filters label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
 .specii-times-filters select { width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #121722; color: var(--text); font: inherit; }
 .specii-times-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
@@ -885,7 +885,7 @@ dialog .checkbox-label input {
 .specii-times-held { margin-bottom: 18px; padding: 16px; border: 1px solid #b8862f; border-radius: 10px; background: rgba(184,134,47,.08); }
 .specii-times-held h2 { margin: 0 0 4px; font-size: 18px; }
 .specii-times-held p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
-.specii-times-held td:nth-child(5) { white-space: normal; min-width: 160px; }
+.specii-times-held td:nth-child(6) { white-space: normal; min-width: 160px; }
 @media (max-width: 900px) { .specii-times-filters { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) { .specii-times-filters { grid-template-columns: 1fr; } }
 @media (min-width: 901px) {

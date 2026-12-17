@@ -27,8 +27,12 @@ const SpecIITimesSchema = `
 		time_ms INTEGER NOT NULL CHECK(time_ms > 0),
 		disc TEXT NOT NULL,
 		game_version TEXT NOT NULL DEFAULT '',
+		laps TEXT NOT NULL DEFAULT '',
+		elapsed_ms INTEGER NOT NULL DEFAULT 0,
+		tune INTEGER NOT NULL DEFAULT 0,
+		stock INTEGER NOT NULL DEFAULT 1,
 		set_at INTEGER NOT NULL,
-		UNIQUE(player_name, course, car)
+		UNIQUE(player_name, course, car, stock)
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_specii_times_course ON specii_times(course, time_ms, set_at, id);
@@ -38,7 +42,7 @@ const SpecIITimesSchema = `
 		banned_at INTEGER NOT NULL
 	);
 
-	-- Times held for an administrator's look (SpecIIHoldReason): shown nowhere until approved.
+	-- Times held for an administrator's look (SubmitSpecIITime): shown nowhere until approved.
 	CREATE TABLE IF NOT EXISTS specii_held_times (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		player_hash TEXT NOT NULL,
@@ -50,9 +54,11 @@ const SpecIITimesSchema = `
 		game_version TEXT NOT NULL DEFAULT '',
 		laps TEXT NOT NULL DEFAULT '',
 		elapsed_ms INTEGER NOT NULL DEFAULT 0,
+		tune INTEGER NOT NULL DEFAULT 0,
+		stock INTEGER NOT NULL DEFAULT 1,
 		reason TEXT NOT NULL DEFAULT '',
 		set_at INTEGER NOT NULL,
-		UNIQUE(player_name, course, car)
+		UNIQUE(player_name, course, car, stock)
 	);
 
 	-- Race tickets already used (a ticket is good for one time): kept two days, longer than a ticket lives.
@@ -66,24 +72,32 @@ const SpecIITimesSchema = `
 	);
 `
 
-// MigrateSpecIITimes adds the columns later versions keep with each time: every lap of the run it came from and how long
-// the run took by the server's clock (from its race ticket to the upload), for an administrator to look at.
+// MigrateSpecIITimes brings a first version's specii_times (one time per player, track and car, nothing about the run) to
+// this one: a stock and a tuned time each, with the run's laps. Its times are kept as stock times; it had none when this ran
+// on the live site.
 func MigrateSpecIITimes(ctx context.Context, db *sql.DB) error {
-	for _, c := range []struct{ name, def string }{
-		{"laps", "TEXT NOT NULL DEFAULT ''"},
-		{"elapsed_ms", "INTEGER NOT NULL DEFAULT 0"},
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('specii_times') WHERE name = 'stock'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`ALTER TABLE specii_times RENAME TO specii_times_v1`,
+		`DROP INDEX IF EXISTS idx_specii_times_course`,
+		SpecIITimesSchema,
+		`INSERT INTO specii_times (id, player_hash, player_name, course, car, time_ms, disc, game_version, set_at)
+			SELECT id, player_hash, player_name, course, car, time_ms, disc, game_version, set_at FROM specii_times_v1`,
+		`DROP TABLE specii_times_v1`,
 	} {
-		var n int
-		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('specii_times') WHERE name = ?`, c.name).Scan(&n); err != nil {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
-		if n == 0 {
-			if _, err := db.ExecContext(ctx, `ALTER TABLE specii_times ADD COLUMN `+c.name+` `+c.def); err != nil {
-				return err
-			}
-		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // SpecIICourse and SpecIICar are the tracks and cars of the Spec II disc a time may be set with.
@@ -165,6 +179,21 @@ type SpecIISubmission struct {
 	Laps                                         []int64 // every lap of the run, in order
 	ElapsedMS                                    int64   // from the race's ticket to now, by the server's clock
 	Nonce                                        string  // the race ticket's (empty: none; tests)
+	Tune                                         int     // how the car differed from the car as sold (SpecIITune*; 0: stock)
+}
+
+// SpecIITime.Tune's bits, as the game sends them: the car's settings, its parts other than tires, its tires.
+const (
+	SpecIITuneSetup = 1
+	SpecIITuneParts = 2
+	SpecIITuneTires = 4
+)
+
+func stockOf(tune int) int {
+	if tune == 0 {
+		return 1
+	}
+	return 0
 }
 
 type SpecIIOutcome struct {
@@ -226,8 +255,8 @@ func SubmitSpecIITime(ctx context.Context, db *sql.DB, s SpecIISubmission, now t
 	}
 	// A time no faster than the one kept changes nothing.
 	var kept, setAt, id int64
-	err = tx.QueryRowContext(ctx, `SELECT time_ms, set_at, id FROM specii_times WHERE player_name = ? AND course = ? AND car = ?`,
-		s.Name, s.Course, s.Car).Scan(&kept, &setAt, &id)
+	err = tx.QueryRowContext(ctx, `SELECT time_ms, set_at, id FROM specii_times WHERE player_name = ? AND course = ? AND car = ? AND stock = ?`,
+		s.Name, s.Course, s.Car, stockOf(s.Tune)).Scan(&kept, &setAt, &id)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
@@ -243,7 +272,7 @@ func SubmitSpecIITime(ctx context.Context, db *sql.DB, s SpecIISubmission, now t
 		out.Reason = fmt.Sprintf("average %.0f km/h", kmh)
 	} else {
 		var record sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT MIN(time_ms) FROM specii_times WHERE course = ?`, s.Course).Scan(&record); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT MIN(time_ms) FROM specii_times WHERE course = ? AND stock = ?`, s.Course, stockOf(s.Tune)).Scan(&record); err != nil {
 			return out, err
 		}
 		if record.Valid && float64(s.TimeMS) < float64(record.Int64)*(1-SpecIIRecordJump) {
@@ -252,12 +281,12 @@ func SubmitSpecIITime(ctx context.Context, db *sql.DB, s SpecIISubmission, now t
 	}
 	if out.Reason != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO specii_held_times
-			(player_hash, player_name, course, car, time_ms, disc, game_version, laps, elapsed_ms, reason, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(player_name, course, car) DO UPDATE SET player_hash = excluded.player_hash, player_name = excluded.player_name,
+			(player_hash, player_name, course, car, time_ms, disc, game_version, laps, elapsed_ms, tune, stock, reason, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(player_name, course, car, stock) DO UPDATE SET player_hash = excluded.player_hash, player_name = excluded.player_name,
 				time_ms = excluded.time_ms, disc = excluded.disc, game_version = excluded.game_version, laps = excluded.laps,
-				elapsed_ms = excluded.elapsed_ms, reason = excluded.reason, set_at = excluded.set_at
+				elapsed_ms = excluded.elapsed_ms, tune = excluded.tune, reason = excluded.reason, set_at = excluded.set_at
 			WHERE excluded.time_ms <= specii_held_times.time_ms`,
-			s.PlayerHash, s.Name, s.Course, s.Car, s.TimeMS, s.Disc, s.Version, SpecIILapList(s.Laps), s.ElapsedMS, out.Reason, now.Unix()); err != nil {
+			s.PlayerHash, s.Name, s.Course, s.Car, s.TimeMS, s.Disc, s.Version, SpecIILapList(s.Laps), s.ElapsedMS, s.Tune, stockOf(s.Tune), out.Reason, now.Unix()); err != nil {
 			return out, err
 		}
 		out.Held = true
@@ -266,8 +295,8 @@ func SubmitSpecIITime(ctx context.Context, db *sql.DB, s SpecIISubmission, now t
 	if err := keepSpecIITime(ctx, tx, s, SpecIILapList(s.Laps), now.Unix()); err != nil {
 		return out, err
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT set_at, id FROM specii_times WHERE player_name = ? AND course = ? AND car = ?`,
-		s.Name, s.Course, s.Car).Scan(&setAt, &id); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT set_at, id FROM specii_times WHERE player_name = ? AND course = ? AND car = ? AND stock = ?`,
+		s.Name, s.Course, s.Car, stockOf(s.Tune)).Scan(&setAt, &id); err != nil {
 		return out, err
 	}
 	out.Saved = true
@@ -280,11 +309,11 @@ func SubmitSpecIITime(ctx context.Context, db *sql.DB, s SpecIISubmission, now t
 
 func keepSpecIITime(ctx context.Context, tx *sql.Tx, s SpecIISubmission, laps string, setAt int64) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO specii_times
-		(player_hash, player_name, course, car, time_ms, disc, game_version, laps, elapsed_ms, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(player_name, course, car) DO UPDATE SET player_hash = excluded.player_hash, player_name = excluded.player_name, time_ms = excluded.time_ms,
-			disc = excluded.disc, game_version = excluded.game_version, laps = excluded.laps, elapsed_ms = excluded.elapsed_ms, set_at = excluded.set_at
+		(player_hash, player_name, course, car, time_ms, disc, game_version, laps, elapsed_ms, tune, stock, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(player_name, course, car, stock) DO UPDATE SET player_hash = excluded.player_hash, player_name = excluded.player_name, time_ms = excluded.time_ms,
+			disc = excluded.disc, game_version = excluded.game_version, laps = excluded.laps, elapsed_ms = excluded.elapsed_ms, tune = excluded.tune, set_at = excluded.set_at
 		WHERE excluded.time_ms < specii_times.time_ms`,
-		s.PlayerHash, s.Name, s.Course, s.Car, s.TimeMS, s.Disc, s.Version, laps, s.ElapsedMS, setAt)
+		s.PlayerHash, s.Name, s.Course, s.Car, s.TimeMS, s.Disc, s.Version, laps, s.ElapsedMS, s.Tune, stockOf(s.Tune), setAt)
 	return err
 }
 
@@ -299,7 +328,7 @@ type SpecIIHeldTime struct {
 
 func SpecIIHeldTimes(ctx context.Context, db *sql.DB) ([]SpecIIHeldTime, error) {
 	out := []SpecIIHeldTime{}
-	rows, err := db.QueryContext(ctx, `SELECT id, player_name, course, car, time_ms, set_at, laps, elapsed_ms, game_version, reason
+	rows, err := db.QueryContext(ctx, `SELECT id, player_name, course, car, time_ms, set_at, laps, elapsed_ms, game_version, reason, tune
 		FROM specii_held_times ORDER BY set_at, id`)
 	if err != nil {
 		return nil, err
@@ -307,7 +336,7 @@ func SpecIIHeldTimes(ctx context.Context, db *sql.DB) ([]SpecIIHeldTime, error) 
 	defer rows.Close()
 	for rows.Next() {
 		var t SpecIIHeldTime
-		if err := rows.Scan(&t.ID, &t.Player, &t.Course, &t.Car, &t.TimeMS, &t.SetAt, &t.Laps, &t.ElapsedMS, &t.Version, &t.Reason); err != nil {
+		if err := rows.Scan(&t.ID, &t.Player, &t.Course, &t.Car, &t.TimeMS, &t.SetAt, &t.Laps, &t.ElapsedMS, &t.Version, &t.Reason, &t.Tune); err != nil {
 			return nil, err
 		}
 		course, car := speciiCourseByLabel[t.Course], speciiCarByLabel[t.Car]
@@ -328,8 +357,8 @@ func ReviewSpecIIHeldTime(ctx context.Context, db *sql.DB, id int64, approve, ba
 	var s SpecIISubmission
 	var laps string
 	var setAt int64
-	if err := tx.QueryRowContext(ctx, `SELECT player_hash, player_name, course, car, time_ms, disc, game_version, laps, elapsed_ms, set_at
-		FROM specii_held_times WHERE id = ?`, id).Scan(&s.PlayerHash, &s.Name, &s.Course, &s.Car, &s.TimeMS, &s.Disc, &s.Version, &laps, &s.ElapsedMS, &setAt); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, `SELECT player_hash, player_name, course, car, time_ms, disc, game_version, laps, elapsed_ms, tune, set_at
+		FROM specii_held_times WHERE id = ?`, id).Scan(&s.PlayerHash, &s.Name, &s.Course, &s.Car, &s.TimeMS, &s.Disc, &s.Version, &laps, &s.ElapsedMS, &s.Tune, &setAt); errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	} else if err != nil {
 		return false, err
@@ -363,7 +392,8 @@ func banSpecIIPlayer(ctx context.Context, tx *sql.Tx, player string, now time.Ti
 // SpecIITimeFilter narrows a board; empty fields match everything.
 type SpecIITimeFilter struct {
 	Course, Car, Drivetrain, Class string
-	Details                        bool // each time's laps and run length too (administrators)
+	Tune                           string // "stock", "tuned" or "" (both)
+	Details                        bool   // each time's laps and run length too (administrators)
 }
 
 type SpecIITime struct {
@@ -378,6 +408,7 @@ type SpecIITime struct {
 	Class      string `json:"class,omitempty"`
 	TimeMS     int64  `json:"time_ms"`
 	SetAt      int64  `json:"set_at"`
+	Tune       int    `json:"tune"`                 // SpecIITune* bits; 0: stock
 	Laps       string `json:"laps,omitempty"`       // administrators only (SpecIITimeFilter.Details)
 	ElapsedMS  int64  `json:"elapsed_ms,omitempty"` // (the same)
 }
@@ -386,8 +417,9 @@ type SpecIITime struct {
 // tracks' names.
 func SpecIIBoard(ctx context.Context, db *sql.DB, f SpecIITimeFilter) ([]SpecIITime, error) {
 	out := []SpecIITime{}
-	rows, err := db.QueryContext(ctx, `SELECT id, player_name, course, car, time_ms, set_at, laps, elapsed_ms FROM specii_times
-		WHERE (? = '' OR course = ?) AND (? = '' OR car = ?) ORDER BY time_ms, set_at, id`, f.Course, f.Course, f.Car, f.Car)
+	rows, err := db.QueryContext(ctx, `SELECT id, player_name, course, car, time_ms, set_at, laps, elapsed_ms, tune FROM specii_times
+		WHERE (? = '' OR course = ?) AND (? = '' OR car = ?) AND (? = '' OR stock = (? = 'stock')) ORDER BY time_ms, set_at, id`,
+		f.Course, f.Course, f.Car, f.Car, f.Tune, f.Tune)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +427,7 @@ func SpecIIBoard(ctx context.Context, db *sql.DB, f SpecIITimeFilter) ([]SpecIIT
 	seen := map[string]bool{}
 	for rows.Next() {
 		var t SpecIITime
-		if err := rows.Scan(&t.ID, &t.Player, &t.Course, &t.Car, &t.TimeMS, &t.SetAt, &t.Laps, &t.ElapsedMS); err != nil {
+		if err := rows.Scan(&t.ID, &t.Player, &t.Course, &t.Car, &t.TimeMS, &t.SetAt, &t.Laps, &t.ElapsedMS, &t.Tune); err != nil {
 			return nil, err
 		}
 		course, known := speciiCourseByLabel[t.Course]

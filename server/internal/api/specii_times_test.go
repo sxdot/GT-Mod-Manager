@@ -59,6 +59,7 @@ type speciiLap struct {
 	laps                                 []int64
 	ticket, signature                    string
 	signKey                              []byte
+	tune                                 int
 }
 
 func (l speciiLap) post(mux http.Handler) *httptest.ResponseRecorder {
@@ -73,10 +74,10 @@ func (l speciiLap) post(mux http.Handler) *httptest.ResponseRecorder {
 		if l.signKey == nil {
 			l.signKey = speciiBuildKey
 		}
-		l.signature = SpecIILapSignature(l.signKey, l.player, l.name, l.disc, l.course, l.car, l.ms, l.laps, "0.9.9", l.ticket)
+		l.signature = SpecIILapSignature(l.signKey, l.player, l.name, l.disc, l.course, l.car, l.ms, l.laps, "0.9.9", l.ticket, l.tune)
 	}
 	body, _ := json.Marshal(map[string]any{"player": l.player, "name": l.name, "disc": l.disc, "course": l.course, "car": l.car,
-		"time_ms": l.ms, "version": "0.9.9", "laps": l.laps, "ticket": l.ticket, "signature": l.signature})
+		"time_ms": l.ms, "version": "0.9.9", "laps": l.laps, "ticket": l.ticket, "signature": l.signature, "tune": l.tune})
 	r := httptest.NewRequest("POST", "/api/v1/specii/times", strings.NewReader(string(body)))
 	r.Header.Set("X-SpecII-Key", l.key)
 	w := httptest.NewRecorder()
@@ -292,5 +293,47 @@ func TestSpecIITimeChecks(t *testing.T) {
 	}
 	if w := held.post(mux); w.Code != 422 {
 		t.Fatalf("the rejected and banned player: %d", w.Code)
+	}
+}
+
+func TestSpecIIStockAndTuned(t *testing.T) {
+	mux, db := speciiServer(t)
+	lap := speciiLap{key: "secret", player: strings.Repeat("a", 32), name: "Tuner", disc: "gt4:20cef37740c50897", course: "tsukuba", car: "calsonic_gtr_00", ms: 62000}
+	if w := lap.post(mux); w.Code != 200 {
+		t.Fatalf("stock: %d %s", w.Code, w.Body)
+	}
+	// A tuned lap is an entry of its own: it does not replace the stock one, and a tuned lap is held only against tuned ones.
+	tuned := lap
+	tuned.ms, tuned.tune = 59000, database.SpecIITuneParts|database.SpecIITuneSetup
+	if w := tuned.post(mux); w.Code != 200 || !strings.Contains(w.Body.String(), `"saved":true`) {
+		t.Fatalf("tuned: %d %s", w.Code, w.Body)
+	}
+	if got := speciiGet(t, mux, "?course=tsukuba"); len(got) != 2 || got[0].Tune != 3 || got[1].Tune != 0 {
+		t.Fatalf("both: %+v", got)
+	}
+	if got := speciiGet(t, mux, "?course=tsukuba&tune=stock"); len(got) != 1 || got[0].TimeMS != 62000 {
+		t.Fatalf("stock only: %+v", got)
+	}
+	if got := speciiGet(t, mux, "?course=tsukuba&tune=tuned"); len(got) != 1 || got[0].TimeMS != 59000 {
+		t.Fatalf("tuned only: %+v", got)
+	}
+	// A tuning claimed that the signature does not cover is refused.
+	forged := lap
+	forged.ms, forged.signature = 61000, SpecIILapSignature(speciiBuildKey, lap.player, lap.name, lap.disc, lap.course, lap.car, 61000, []int64{62500, 61000}, "0.9.9", "x", 4)
+	if w := forged.post(mux); w.Code != 422 {
+		t.Fatalf("a signature over other fields: %d", w.Code)
+	}
+	// A first version's table becomes this one's, its times kept as stock times.
+	if _, err := db.Exec(`DROP TABLE specii_times; CREATE TABLE specii_times (id INTEGER PRIMARY KEY AUTOINCREMENT, player_hash TEXT NOT NULL,
+		player_name TEXT NOT NULL COLLATE NOCASE, course TEXT NOT NULL, car TEXT NOT NULL, time_ms INTEGER NOT NULL, disc TEXT NOT NULL,
+		game_version TEXT NOT NULL DEFAULT '', set_at INTEGER NOT NULL, UNIQUE(player_name, course, car));
+		INSERT INTO specii_times (player_hash, player_name, course, car, time_ms, disc, set_at) VALUES ('h', 'Old', 'suzuka', 'calsonic_gtr_00', 130000, 'gt4:1', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.MigrateSpecIITimes(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if got := speciiGet(t, mux, "?course=suzuka&tune=stock"); len(got) != 1 || got[0].Player != "Old" {
+		t.Fatalf("migrated: %+v", got)
 	}
 }

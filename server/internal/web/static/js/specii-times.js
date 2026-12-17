@@ -14,6 +14,7 @@
         {key: "car_name", title: "Car"},
         {key: "class", title: "Class"},
         {key: "drivetrain", title: "Drivetrain"},
+        {key: "tune", title: "Tuning"},
         {key: "set_at", title: "Date"},
     ];
     let rows = [];
@@ -37,9 +38,16 @@
         switch (key) {
         case "time_ms": return lapTime(row.time_ms);
         case "class": return classes[row.class] || "–";
+        case "tune": return row.tune ? "Tuned" : "Stock";
         case "set_at": return new Date(row.set_at * 1000).toLocaleDateString();
         default: return String(row[key]);
         }
+    }
+
+    // What a tuned car had changed (the game's bits: settings, parts, tires).
+    function tuning(bits) {
+        const what = [[1, "setup changed"], [2, "upgraded parts"], [4, "other tires"]].filter(([bit]) => bits & bit).map(([, text]) => text);
+        return what.length ? what.join(", ") : "stock";
     }
 
     function laps(list) {
@@ -59,7 +67,7 @@
         section.hidden = held.length === 0;
         list.replaceChildren(...held.map(row => {
             const tr = element("tr");
-            for (const text of [row.course_name, lapTime(row.time_ms), row.player, row.car_name, laps(row.laps), lasted(row.elapsed_ms), row.reason]) {
+            for (const text of [row.course_name, lapTime(row.time_ms), row.player, row.car_name, tuning(row.tune), laps(row.laps), lasted(row.elapsed_ms), row.reason]) {
                 tr.append(element("td", "", text));
             }
             const td = element("td", "times-admin");
@@ -115,6 +123,7 @@
             const tr = element("tr");
             for (const c of shownColumns()) {
                 const td = element("td", `times-${c.key}`, cell(row, c.key));
+                if (c.key === "tune" && row.tune) td.title = tuning(row.tune);
                 if (c.key === "time_ms" && row.laps) td.title = `Laps of the run: ${laps(row.laps)}\nRace lasted ${lasted(row.elapsed_ms)}`;
                 tr.append(td);
             }
@@ -143,7 +152,7 @@
     async function load() {
         const mine = ++asked;
         const query = new URLSearchParams();
-        for (const name of ["course", "class", "drivetrain", "car"]) {
+        for (const name of ["course", "class", "drivetrain", "car", "tune"]) {
             if (form.elements[name].value) query.set(name, form.elements[name].value);
         }
         history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
