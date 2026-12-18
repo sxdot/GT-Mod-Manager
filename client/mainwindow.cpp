@@ -472,10 +472,10 @@ private:
         game_->setObjectName(QStringLiteral("filters"));
         game_->setAccessibleName(QStringLiteral("Game filter"));
         addFilter(game_, QStringLiteral("All games"));
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")})
+        for (const QString &key : gameKeys())
             addFilter(game_, gameProfile(key).label, key);
         game_->setCurrentRow(0);
-        game_->setFixedHeight(108);
+        game_->setFixedHeight(28 + 26 * gameKeys().size());
         filters->addWidget(game_);
 
         filters->addWidget(label(QStringLiteral("CATEGORIES"), "sectionLabel", sidebar));
@@ -567,6 +567,11 @@ private:
         add(cars, QStringLiteral("GT3 cars for GT4 Revisited"),
             QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 Revisited"),
             [this] { chooseDiscCars(QStringLiteral("gt4r")); });
+#ifndef Q_OS_ANDROID
+        add(cars, QStringLiteral("GT3 cars for GT4 SpecII Revisited"),
+            QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 SpecII Revisited"),
+            [this] { chooseDiscCars(QStringLiteral("specii")); });
+#endif
         add(cars, QStringLiteral("GT4 cars for GT3 Revisited"),
             QStringLiteral("Choose cars from your Gran Turismo 4 disc and install them in GT3 Revisited"),
             [this] { chooseDiscCars(QStringLiteral("gt3r")); });
@@ -578,8 +583,8 @@ private:
         // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
         auto *discs = panel(column, QStringLiteral("Disc images"),
             QStringLiteral("The app remembers the disc images you choose. Pick another, such as another region's disc, here."));
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
-            const QString game = key == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") : QStringLiteral("Gran Turismo 4");
+        for (const QString &key : gameKeys()) {
+            const QString game = discTitle(key);
             add(discs, QStringLiteral("Choose %1 disc…").arg(game), QStringLiteral("Choose your %1 disc image").arg(game), [this, key, game] {
                 const QString chosen = chooseDisc(key, QStringLiteral("Choose your %1 disc image").arg(game));
                 if (!chosen.isEmpty())
@@ -602,7 +607,7 @@ private:
         auto *folders = panel(column, QStringLiteral("Game folders"),
             QStringLiteral("Open a game's mods folder, or choose where the game keeps it."));
         auto *folderRow = new QHBoxLayout();
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+        for (const QString &key : gameKeys()) {
             auto *button = new QPushButton(gameProfile(key).label, folders->parentWidget());
             button->setAccessibleName(QStringLiteral("%1 mods folder").arg(gameProfile(key).label));
             connect(button, &QPushButton::clicked, this, [this, key] { openGameFolder(key); });
@@ -685,7 +690,7 @@ private:
         for (const QString &key : discSettings(game))
             if (const QString disc = settings.value(key).toString(); !disc.isEmpty() && QFileInfo(disc).isFile())
                 return disc;
-        const QString mods = gameFolder(game, false);
+        const QString mods = game == QStringLiteral("specii") ? QString() : gameFolder(game, false);
         if (mods.isEmpty())
             return {};
         const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
@@ -1055,7 +1060,7 @@ private:
         }
         QMap<QString, QStringList> folders;
         const QString gameFilter = filterValue(game_);
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+        for (const QString &key : gameKeys()) {
             if (!gameFilter.isEmpty() && gameFilter != key)
                 continue;
             const auto folder = gameFolder(key, false);
@@ -1081,8 +1086,8 @@ private:
                     const auto item = value.toObject();
                     const QString key = item.value(QStringLiteral("key")).toString();
                     CatalogEntry entry;
-                    entry.game = key.left(4);
-                    entry.slug = key.mid(5);
+                    entry.game = key.section(u'-', 0, 0);
+                    entry.slug = key.section(u'-', 1);
                     entry.name = entry.slug;
                     const auto current = item.value(QStringLiteral("current")).toObject();
                     entry.version = current.value(QStringLiteral("version")).toString();
@@ -1123,7 +1128,9 @@ private:
             previous->abort();
         QUrl url = endpoint(QStringLiteral("/api/v1/mods"));
         QUrlQuery query;
-        query.addQueryItem(QStringLiteral("game"), filterValue(game_));
+        // GT4 SpecII Revisited plays GT4 Revisited's mods (the two share a mods folder); the site lists them as gt4r.
+        const QString catalogGame = filterValue(game_);
+        query.addQueryItem(QStringLiteral("game"), catalogGame == QStringLiteral("specii") ? QStringLiteral("gt4r") : catalogGame);
         query.addQueryItem(QStringLiteral("category"), catalogCategory_);
         if (!catalogCollection_.isEmpty())
             query.addQueryItem(QStringLiteral("collection"), catalogCollection_);
@@ -1545,9 +1552,18 @@ private:
         return QDir::toNativeSeparators(disc);
     }
 
+    // The disc a game plays, as the player knows it.
+    static QString discTitle(const QString &game)
+    {
+        return game == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") :
+               game == QStringLiteral("specii") ? QStringLiteral("Gran Turismo 4 Online Public Beta") : QStringLiteral("Gran Turismo 4");
+    }
+
     // The settings that keep a game's disc image: the PCSX2 converter's and the car converter's.
     static QStringList discSettings(const QString &game)
     {
+        if (game == QStringLiteral("specii"))
+            return {QStringLiteral("carport/speciidisc")};
         return game == QStringLiteral("gt3r") ?
             QStringList{QStringLiteral("pcsx2/gt3r/disc"), QStringLiteral("carport/gt3disc")} :
             QStringList{QStringLiteral("pcsx2/gt4r/disc"), QStringLiteral("carport/gt4disc")};
@@ -1574,7 +1590,8 @@ private:
 #else
         if (!ask && !saved.isEmpty() && QFileInfo(saved).isFile())
             return saved;
-        const QString mods = ask ? QString() : gameFolder(game, false);
+        // (GT4 SpecII Revisited's config.ini is GT4 Revisited's too: its disc could be either game's.)
+        const QString mods = ask || game == QStringLiteral("specii") ? QString() : gameFolder(game, false);
         if (!mods.isEmpty()) {
             const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
             const QString used = config.value(QStringLiteral("game/disc")).toString();
@@ -1628,7 +1645,7 @@ private:
         if (disc.isEmpty())
             return;
         QSettings settings;
-        for (const QString &game : {QStringLiteral("gt3r"), QStringLiteral("gt4r")})
+        for (const QString &game : gameKeys())
             for (const QString &key : discSettings(game))
                 if (settings.value(key).toString() == disc)
                     settings.remove(key);
@@ -1759,7 +1776,10 @@ private:
             statusBar()->showMessage(QStringLiteral("The gtcarport converter is missing from this installation."));
             return;
         }
-        const bool toGt4 = game == QStringLiteral("gt4r");
+        const bool specii = game == QStringLiteral("specii");
+        if (specii && courses)
+            return; // GT4 SpecII Revisited takes only GT3's cars
+        const bool toGt4 = game == QStringLiteral("gt4r") || specii;
         const QString other = toGt4 ? QStringLiteral("gt3r") : QStringLiteral("gt4r");
         const QString folder = gameFolder(game, true);
         if (folder.isEmpty())
@@ -1770,7 +1790,8 @@ private:
                                QStringLiteral("Choose your Gran Turismo 4 disc image (the cars to convert)")));
         if (otherDisc.isEmpty())
             return;
-        const QString ownDisc = discImage(game, toGt4 ? QStringLiteral("carport/gt4disc") : QStringLiteral("carport/gt3disc"),
+        const QString ownDisc = discImage(game, specii ? QStringLiteral("carport/speciidisc") : toGt4 ? QStringLiteral("carport/gt4disc") : QStringLiteral("carport/gt3disc"),
+            specii ? QStringLiteral("Choose your Gran Turismo 4 Online Public Beta disc image (the cars they borrow from)") :
             toGt4 ? QStringLiteral("Choose your Gran Turismo 4 disc image (the cars they borrow from)") :
                     (courses ? QStringLiteral("Choose your Gran Turismo 3 disc image (it lends the tire smoke)") :
                                QStringLiteral("Choose your Gran Turismo 3 disc image (the cars they borrow from)")));
@@ -1828,7 +1849,9 @@ private:
             if ((c >= u'a' && c <= u'z') || (c >= u'0' && c <= u'9'))
                 suffix += c;
         suffix.truncate(20);
-        const QString base = courses ? QStringLiteral("gt4_disc_courses") : toGt4 ? QStringLiteral("gt3_disc_cars") : QStringLiteral("gt4_disc_cars");
+        // GT4 SpecII Revisited's sets: specii_gt3_disc_cars_<serial>, apart from GT4 Revisited's in the folder they share.
+        const QString prefix = game == QStringLiteral("specii") ? QStringLiteral("specii_") : QString();
+        const QString base = prefix + (courses ? QStringLiteral("gt4_disc_courses") : toGt4 ? QStringLiteral("gt3_disc_cars") : QStringLiteral("gt4_disc_cars"));
         const QString own = suffix.isEmpty() ? base : base + u'_' + suffix;
         // The mods folder's entries under sub ("d name" or "f name" per line).
         auto entries = [&](const QString &sub) {
@@ -1897,7 +1920,7 @@ private:
         };
 
         QDialog dialog(this);
-        dialog.setWindowTitle(courses ? QStringLiteral("Gran Turismo 4 courses for GT3 Revisited") : toGt4 ? QStringLiteral("Gran Turismo 3 cars for GT4 Revisited") : QStringLiteral("Gran Turismo 4 cars for GT3 Revisited"));
+        dialog.setWindowTitle(courses ? QStringLiteral("Gran Turismo 4 courses for GT3 Revisited") : toGt4 ? QStringLiteral("Gran Turismo 3 cars for ") + gameProfile(game).label : QStringLiteral("Gran Turismo 4 cars for GT3 Revisited"));
         dialog.resize(560, 640);
         if (phone)
             dialog.setWindowState(Qt::WindowMaximized); // a phone screen: the list fills it
@@ -1905,8 +1928,8 @@ private:
         auto *intro = new QLabel(courses ?
             QStringLiteral("Choose the courses of your Gran Turismo 4 disc to race on in GT3 Revisited. They appear in custom races and "
                            "the Event creator. GT3 Revisited 0.9.4 and older do not show added courses.") : toGt4 ?
-            QStringLiteral("Choose the cars of your Gran Turismo 3 disc to drive in GT4 Revisited. Each keeps its own body, "
-                           "colors, wheels, power, gearing and tires; the most similar Gran Turismo 4 car lends its lamps and driver.") :
+            QStringLiteral("Choose the cars of your Gran Turismo 3 disc to drive in %1. Each keeps its own body, "
+                           "colors, wheels, power, gearing and tires; the most similar Gran Turismo 4 car lends its lamps and driver.").arg(gameProfile(game).label) :
             QStringLiteral("Choose the cars of your Gran Turismo 4 disc to drive in GT3 Revisited. Each keeps its own body, "
                            "figures and pictures; a similar Gran Turismo 3 car lends its suspension, brakes, tires and engine sound."), &dialog);
         if (additive)
@@ -2031,7 +2054,7 @@ private:
         QStringList labels = chosen();
         CatalogEntry entry;
         entry.game = game;
-        entry.slug = QString(own).replace(u'_', u'-');
+        entry.slug = own.mid(prefix.size()).replace(u'_', u'-');
         entry.name = (courses ? QStringLiteral("Gran Turismo 4 courses") : toGt4 ? QStringLiteral("Gran Turismo 3 cars") : QStringLiteral("Gran Turismo 4 cars")) +
                      (serial.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(serial));
         entry.version = QStringLiteral("1");
@@ -2053,7 +2076,7 @@ private:
                 .arg(n).arg(n == 1 ? what.chopped(1) : what, n == 1 ? QStringLiteral("it") : QStringLiteral("them"),
                      profile.label, phone ? profile.label + QStringLiteral(" › mods") : QDir::toNativeSeparators(folder),
                      toGt4 ? QStringLiteral("Gran Turismo 3 disc") : QStringLiteral("Gran Turismo 4 disc"), discName(otherDisc),
-                     toGt4 ? QStringLiteral("Gran Turismo 4 disc") : QStringLiteral("Gran Turismo 3 disc"))
+                     prefix.isEmpty() ? (toGt4 ? QStringLiteral("Gran Turismo 4 disc") : QStringLiteral("Gran Turismo 3 disc")) : QStringLiteral("GT4 Online Public Beta disc"))
                 .arg(discName(ownDisc), what, additive ? QStringLiteral("Only selected cars are converted. Existing cars stay; selected installed cars are reinstalled.") : QStringLiteral("They replace the courses installed before from this disc; courses from your other discs stay."))))
             return;
         InstallRequest request{folder, QStringLiteral("install"), entry, {}};

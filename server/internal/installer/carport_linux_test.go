@@ -350,3 +350,18 @@ func TestDiscCarsAdditive(t *testing.T) {
 		}
 	}
 }
+
+func TestSpecIIDiscCarsFolder(t *testing.T) {
+	for key, want := range map[string]string{
+		"specii-gt3-disc-cars-scus97102": "specii_gt3_disc_cars_scus97102",
+		"specii-gt3-disc-cars":           "specii_gt3_disc_cars",
+		"gt4r-gt3-disc-cars-scus97102":   "gt3_disc_cars_scus97102",
+	} {
+		if got := DiscCarsFolder(key); got != want {
+			t.Errorf("DiscCarsFolder(%q) = %q, want %q", key, got, want)
+		}
+	}
+	if _, err := Run(context.Background(), Options{Command: "install", Key: "specii-some-mod", Version: "1.0.0"}); err == nil {
+		t.Error("a SpecII key installed an archive")
+	}
+}

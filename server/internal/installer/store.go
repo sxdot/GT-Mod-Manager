@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var keyPattern = regexp.MustCompile(`^gt[34]r-[a-z0-9][a-z0-9-]{1,79}$`)
+var keyPattern = regexp.MustCompile(`^(gt[34]r|specii)-[a-z0-9][a-z0-9-]{1,79}$`)
 var versionPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$`)
 var checksumPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var folderPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$`)
@@ -91,6 +91,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	var result Result
 	if opts.Command != "list" && opts.Command != "edit" && !keyPattern.MatchString(opts.Key) {
 		return result, fmt.Errorf("invalid game or mod key")
+	}
+	// GT4 SpecII Revisited shares GT4 Revisited's mods folder: its own keys are only its conversions of GT3 disc cars.
+	if opts.Command == "install" && strings.HasPrefix(opts.Key, "specii-") && !opts.DiscCars {
+		return result, fmt.Errorf("GT4 SpecII Revisited installs only GT3 disc cars")
 	}
 	if opts.Command == "install" && opts.DiscCars {
 		if !versionPattern.MatchString(opts.Version) || opts.CarPort == "" || len(opts.Cars) == 0 {
