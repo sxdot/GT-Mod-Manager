@@ -72,12 +72,15 @@ QPushButton *linkButton(const QString &title, const QUrl &url, QWidget *parent) 
 
 // The three ways to support the app, as in Settings and the support notice.
 void addSupportLinks(QVBoxLayout *layout, QWidget *parent) {
-    // Cash App, Venmo, then BuyMeACoffee, each in its own brand colour.
+    // PayPal, Cash App, Venmo, then BuyMeACoffee, as on gtmods.site, each in its own brand colour.
     const auto add = [layout, parent](const QString &title, const char *url, const char *style) {
         auto *button = linkButton(title, QUrl(QString::fromLatin1(url)), parent);
         button->setStyleSheet(QString::fromLatin1(style));
         layout->addWidget(button);
     };
+    add(QStringLiteral("PayPal"), "https://www.paypal.com/paypalme/sxdot",
+        "QPushButton { background: #003087; border-color: #002569; color: #ffffff; font-weight: bold; }"
+        "QPushButton:hover { background: #0a3d9e; }");
     add(QStringLiteral("Cash App"), "https://cash.app/$DylanHarkleroad4",
         "QPushButton { background: #00d632; border-color: #00b82b; color: #ffffff; font-weight: bold; }"
         "QPushButton:hover { background: #12e544; }");
