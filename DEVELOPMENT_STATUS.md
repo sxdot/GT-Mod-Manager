@@ -1,5 +1,15 @@
 # Development status
 
+## December 18, 2026: GT Mod Manager 1.6
+
+- GT4 SpecII Revisited is a game of its own (desktop): sidebar, Installed, folders and its own disc (the Online Public
+  Beta). It shares GT4 Revisited's mods folder; the catalog shows GT4 Revisited's mods for it. Its only conversion is GT3
+  disc cars (key `specii-gt3-disc-cars-<serial>`, folder `specii_gt3_disc_cars_<serial>`). Not on Android yet.
+- Validate (Installed, desktop): chosen or all installed mods; car file settings, named files, donors against the disc, and
+  the game's own `modcar` when its tool is installed. Every install is validated; a report shows only on problems.
+- Disc car picker: Remove selected takes out ticked installed cars (installer `remove-cars`; Rollback restores them).
+- PayPal button with the other support links.
+
 ## December 16, 2026: car packages for online races
 
 `GET /api/v1/car-packages/{sha256}` gives GT4 SpecII Revisited one mod car out of a public archive, so players no longer fetch

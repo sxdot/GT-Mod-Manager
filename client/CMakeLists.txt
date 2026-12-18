@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(GTModManager VERSION 1.5.1 LANGUAGES CXX)
-set(GTMM_DISPLAY_VERSION "1.5.1")
+project(GTModManager VERSION 1.6.0 LANGUAGES CXX)
+set(GTMM_DISPLAY_VERSION "1.6")
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 get_filename_component(repository_root ".." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
