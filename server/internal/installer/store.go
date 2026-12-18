@@ -184,7 +184,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}
 	switch opts.Command {
 	case "list":
-	case "install", "rollback", "uninstall":
+	case "install", "rollback", "uninstall", "remove-cars":
 		result.Conflicts, err = m.change(ctx, &db, opts)
 		if err != nil {
 			return result, err
@@ -365,6 +365,11 @@ func (m Manager) change(ctx context.Context, db *ledger, opts Options) ([]string
 		}
 		next.Folders, err = stageArchive(ctx, opts, m.fs, workRel)
 		if err != nil {
+			return nil, err
+		}
+	case "remove-cars":
+		next.Version = current.Current.Version
+		if next.Folders, err = m.stageRemoveCars(ctx, opts, current.Current, incoming); err != nil {
 			return nil, err
 		}
 	case "rollback":

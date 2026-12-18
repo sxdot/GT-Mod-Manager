@@ -365,3 +365,79 @@ func TestSpecIIDiscCarsFolder(t *testing.T) {
 		t.Error("a SpecII key installed an archive")
 	}
 }
+
+func TestRemoveCars(t *testing.T) {
+	for _, documents := range []bool{false, true} {
+		t.Run(fmt.Sprintf("documents=%v", documents), func(t *testing.T) {
+			root := t.TempDir()
+			os.Mkdir(filepath.Join(root, "mods"), 0700)
+			disc := filepath.Join(root, "disc.iso")
+			os.WriteFile(disc, []byte("fixture"), 0600)
+			local, err := openLocalFS(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer local.Close()
+			var fsys FileSystem = local
+			if documents {
+				fsys = documentsFS{local}
+			}
+			files := func(stem string) []string {
+				return []string{"cars/" + stem + ".ini", "files/" + stem + "/model.bin", "images/" + stem + ".png",
+					"images/" + stem + "_thumb.png", "models/g3_" + stem + "_menu.glb"}
+			}
+			run := func(ctx context.Context, args []string, out io.Writer) error {
+				output := args[3]
+				os.MkdirAll(output, 0700)
+				os.WriteFile(filepath.Join(output, "mod.ini"), []byte("[mod]\n"), 0600)
+				for _, label := range args[4:] {
+					for _, name := range files(label + "_gt3") {
+						path := filepath.Join(output, name)
+						os.MkdirAll(filepath.Dir(path), 0700)
+						os.WriteFile(path, []byte(label), 0600)
+					}
+				}
+				return nil
+			}
+			opts := Options{Command: "install", ModsDir: "mods", FS: fsys, TempDir: t.TempDir(), Key: "gt4r-gt3-disc-cars-scus97102", Version: "1", CarPort: CarPortProgram, RunCarPort: run, DiscImage: disc, OtherDisc: disc, DiscCars: true, Cars: []string{"mini", "mini_cooper", "nsx"}}
+			if _, err := Run(context.Background(), opts); err != nil {
+				t.Fatal(err)
+			}
+			set := filepath.Join(root, "mods", DiscCarsFolder(opts.Key))
+			present := func(stem string) bool {
+				t.Helper()
+				n := 0
+				for _, name := range files(stem) {
+					if _, err := os.Stat(filepath.Join(set, name)); err == nil {
+						n++
+					}
+				}
+				if n != 0 && n != len(files(stem)) {
+					t.Fatalf("%s: %d of its files", stem, n)
+				}
+				return n != 0
+			}
+			opts = Options{Command: "remove-cars", ModsDir: "mods", FS: fsys, TempDir: opts.TempDir, Key: opts.Key, Cars: []string{"mini_gt3", "nsx_gt3"}}
+			if _, err := Run(context.Background(), opts); err != nil {
+				t.Fatal(err)
+			}
+			if present("mini_gt3") || present("nsx_gt3") || !present("mini_cooper_gt3") {
+				t.Fatal("removed the wrong cars")
+			}
+			if _, err := os.Stat(filepath.Join(set, "mod.ini")); err != nil {
+				t.Fatal("removed mod.ini")
+			}
+			opts.Cars = []string{"nsx_gt3"}
+			if _, err := Run(context.Background(), opts); err == nil {
+				t.Fatal("removed a car that is not there")
+			}
+			opts.Command = "rollback"
+			if _, err := Run(context.Background(), opts); err != nil {
+				t.Fatal(err)
+			}
+			if !present("mini_gt3") || !present("nsx_gt3") {
+				t.Fatal("rollback did not bring the cars back")
+			}
+		})
+	}
+}
