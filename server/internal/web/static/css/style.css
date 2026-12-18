@@ -853,6 +853,11 @@ dialog .checkbox-label input {
 .specii-lobby-identity { min-width: 0; }
 .specii-lobby-name { overflow-wrap: anywhere; margin: 0 0 8px; font-size: 19px; }
 .specii-race-state { display: inline-flex; padding: 4px 9px; border: 1px solid rgba(140,183,255,.27); border-radius: 999px; background: rgba(74,112,173,.15); color: #b9d2ff; font-size: 12px; font-weight: 700; }
+.specii-lobby-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.specii-game-badge { display: inline-flex; padding: 4px 9px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; font-size: 12px; font-weight: 700; }
+.specii-game-badge.is-specii { border-color: rgba(255,196,87,.34); background: rgba(214,153,43,.14); color: #ffd58a; }
+.specii-game-badge.is-gt4r { border-color: rgba(229,96,96,.36); background: rgba(190,60,60,.15); color: #ffaaaa; }
+.specii-game-badge.is-gt3r { border-color: rgba(170,130,255,.36); background: rgba(120,80,210,.16); color: #d2bcff; }
 .specii-race-state.is-racing { border-color: rgba(79,209,138,.34); background: rgba(49,163,100,.14); color: #91edb6; }
 .specii-join-button { flex: 0 0 auto; text-decoration: none; }
 .specii-join-button.is-disabled { opacity: .48; pointer-events: none; }

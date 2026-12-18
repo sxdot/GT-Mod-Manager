@@ -7,6 +7,12 @@
     const updated = document.getElementById("specii-online-updated");
     const refresh = document.getElementById("specii-refresh");
     let loading = false;
+    // Each game's join links and its badge's colour class (the lobby feed's game_id; a lobby without one is SpecII's).
+    const games = {
+        "gt3r": {name: "GT3-Revisited", scheme: "gt3r://join/", badge: "is-gt3r"},
+        "gt4r": {name: "GT4-Revisited", scheme: "gt4r://join/", badge: "is-gt4r"},
+        "gt4r-specii": {name: "GT4 SpecII Revisited", scheme: "gt4specii://join/", badge: "is-specii"},
+    };
 
     function element(tag, className, value) {
         const node = document.createElement(tag);
@@ -54,18 +60,22 @@
 
     function lobbyCard(lobby) {
         const racing = Boolean(lobby.racing);
+        const game = games[lobby.game_id] || games["gt4r-specii"];
         const card = element("article", "specii-lobby-card");
         const header = element("div", "specii-lobby-header");
         const identity = element("div", "specii-lobby-identity");
         identity.append(element("h2", "specii-lobby-name", lobby.name || "Online Lobby"));
-        identity.append(element("span", `specii-race-state${racing ? " is-racing" : ""}`, racing ? "Racing" : "In Lobby"));
+        const tags = element("div", "specii-lobby-tags");
+        tags.append(element("span", `specii-game-badge ${game.badge}`, game.name));
+        tags.append(element("span", `specii-race-state${racing ? " is-racing" : ""}`, racing ? "Racing" : "In Lobby"));
+        identity.append(tags);
         header.append(identity);
 
         const join = element("a", "specii-join-button", racing ? "Join Race" : "Join Lobby");
         const link = typeof lobby.join_link === "string" ? lobby.join_link : "";
-        if (link.startsWith("gt4specii://join/")) {
+        if (link.startsWith(game.scheme)) {
             join.href = link;
-            join.setAttribute("aria-label", `${racing ? "Join race" : "Join lobby"}: ${lobby.name || "Online Lobby"}`);
+            join.setAttribute("aria-label", `${racing ? "Join race" : "Join lobby"} in ${game.name}: ${lobby.name || "Online Lobby"}`);
         } else {
             join.classList.add("is-disabled");
             join.setAttribute("aria-disabled", "true");
@@ -120,7 +130,7 @@
             count.textContent = `${data.total} ${data.total === 1 ? "lobby" : "lobbies"} · ${data.rows.reduce((sum, lobby) => sum + (Array.isArray(lobby.players) ? lobby.players.length : 0), 0)} players online`;
             updated.textContent = `Updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
             if (!data.rows.length) {
-                list.append(element("div", "specii-feed-state", "No public lobbies are open right now. Start an online lobby in GT4 SpecII Revisited and it will appear here."));
+                list.append(element("div", "specii-feed-state", "No public lobbies are open right now. Start an online lobby in GT3-Revisited, GT4-Revisited or GT4 SpecII Revisited and it will appear here."));
             } else {
                 for (const lobby of data.rows) list.append(lobbyCard(lobby));
             }
