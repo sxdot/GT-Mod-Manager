@@ -1,5 +1,20 @@
 # Development status
 
+## December 16, 2026: car packages for online races
+
+`GET /api/v1/car-packages/{sha256}` gives GT4 SpecII Revisited one mod car out of a public archive, so players no longer fetch
+opponents' cars from each other. Needs a new server binary and a plain-HTTP route in Caddy: see `docs/car-packages.md`. Deployed
+December 17, 2026 with the Caddy route; 104 cars found in 99 archives. Backup of the previous binary, config, Caddyfile
+and SQLite in `/var/backups/gt-mod-repo.car-packages-20261217T051114Z`.
+
+## December 15, 2026: SpecII leaderboards
+
+Added `/gt4-re-specii/leaderboards`: the 20 fastest laps of each track, by car class,
+drivetrain and car. GT4 SpecII Revisited sends laps to the lobby directory, which posts
+them to `/api/v1/specii/times` with the key in `SPECII_SCORES_KEY` (the directory's
+`GT4R_SCORES_KEY`); without a key none are taken. Players are their Online battle names.
+Times are unverified; administrators can remove one or ban the game that sent it. Live.
+
 ## December 13, 2026: SpecII release links and live version
 
 Pointed all three platform buttons to the GitHub releases page and added Windows,

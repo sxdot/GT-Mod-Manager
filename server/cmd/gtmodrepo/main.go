@@ -113,11 +113,14 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.CarPackagesSchema + database.SpecIITimesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
 		log.Fatal("Race table migration failed: ", err)
+	}
+	if err := database.MigrateSpecIITimes(context.Background(), db); err != nil {
+		log.Fatal("SpecII times migration failed: ", err)
 	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -148,6 +151,9 @@ func main() {
 	authAPI.RegisterRoutes(mux)
 	downloads := &api.DownloadAPI{Auth: authAPI, DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
 	downloads.RegisterRoutes(mux)
+	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir}
+	packages.RegisterRoutes(mux)
+	go packages.Run(context.Background(), 2*time.Minute)
 	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}
 	moderation.RegisterRoutes(mux)
 	retention, _ := strconv.Atoi(env("ANALYTICS_RETENTION_DAYS", "365"))
@@ -157,6 +163,7 @@ func main() {
 	analyticsAPI.RegisterRoutes(mux)
 	cmsAPI := &api.CMSAPI{Auth: authAPI, DataDir: downloads.DataDir}
 	cmsAPI.RegisterRoutes(mux)
+	(&api.SpecIITimesAPI{Auth: authAPI, Key: os.Getenv("SPECII_SCORES_KEY"), BuildKeys: api.SpecIIBuildKeys(os.Getenv("SPECII_BUILD_KEYS"))}).RegisterRoutes(mux)
 	races := &api.RaceAPI{Auth: authAPI}
 	races.RegisterRoutes(mux)
 

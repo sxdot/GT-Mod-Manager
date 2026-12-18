@@ -749,10 +749,10 @@ dialog .checkbox-label input {
 
 .hero-home {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(220px, 270px);
-    grid-template-areas: "copy support donors";
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "copy support" "donors donors";
     align-items: center;
-    gap: 32px;
+    gap: 24px 32px;
 }
 .hero-home .hero-copy { grid-area: copy; }
 .hero-support {
@@ -812,7 +812,7 @@ dialog .checkbox-label input {
 .specii-online-nav:hover { background: rgba(54,108,190,.4); border-color: #8cb7ff; }
 .specii-online-nav:focus-visible, .specii-refresh-button:focus-visible, .specii-join-button:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
 .specii-main { width: min(100% - 48px, 1120px); margin: 0 auto; padding: 64px 0 80px; }
-.specii-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); align-items: center; gap: 48px; margin-bottom: 48px; padding: 44px; }
+.specii-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); align-items: center; gap: 28px 48px; margin-bottom: 48px; padding: 44px; }
 .specii-hero-copy { min-width: 0; }
 .specii-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin: 8px 0 12px; }
 .specii-hero h1 { margin: 0; font-size: clamp(32px, 4.4vw, 52px); }
@@ -822,6 +822,7 @@ dialog .checkbox-label input {
 .specii-version:hover { border-color: #5683bc; }
 .specii-hero p { max-width: 650px; color: var(--muted); font-size: 17px; }
 .specii-hero-support { min-width: 0; }
+.specii-hero .hero-donors { grid-column: 1 / -1; }
 .specii-section { margin-top: 36px; }
 .specii-section-heading { margin-bottom: 16px; }
 .specii-section-heading h2 { margin: 5px 0 0; font-size: 22px; }
@@ -831,7 +832,7 @@ dialog .checkbox-label input {
 .specii-download-card:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
 .specii-download-icon { width: 48px; height: 48px; flex: 0 0 48px; }
 .specii-windows-logo { color: #00a4ef; }
-.specii-linux-logo { color: #fff; }
+.specii-linux-logo, .specii-macos-logo, .specii-oculus-logo { color: #fff; }
 .specii-android-logo { color: #3ddc84; }
 .specii-download-copy { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
 .specii-platform { font-weight: 750; font-size: 17px; }
@@ -868,6 +869,39 @@ dialog .checkbox-label input {
 .specii-player-lap { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .specii-no-players, .specii-position-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .specii-feed-state { grid-column: 1 / -1; padding: 28px; border: 1px dashed var(--border); border-radius: 10px; background: rgba(255,255,255,.025); color: var(--muted); text-align: center; line-height: 1.6; }
+.specii-times-filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.specii-times-filters label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 13px; }
+.specii-times-filters select { width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #121722; color: var(--text); font: inherit; }
+.specii-times-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.specii-times { width: 100%; border-collapse: collapse; font-size: 14px; }
+.specii-times th, .specii-times td { padding: 11px 14px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.specii-times tbody tr:last-child td { border-bottom: 0; }
+.specii-times th button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.specii-times th button:hover { color: var(--text); }
+.specii-times .times-time_ms { color: #8cb7ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.specii-times .times-car_name { white-space: normal; min-width: 190px; }
+.times-admin button { margin-right: 6px; }
+.specii-times-note { color: var(--muted); font-size: 14px; }
+.specii-times-held { margin-bottom: 18px; padding: 16px; border: 1px solid #b8862f; border-radius: 10px; background: rgba(184,134,47,.08); }
+.specii-times-held h2 { margin: 0 0 4px; font-size: 18px; }
+.specii-times-held p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+.specii-times-held td:nth-child(6) { white-space: normal; min-width: 160px; }
+@media (max-width: 900px) { .specii-times-filters { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 520px) { .specii-times-filters { grid-template-columns: 1fr; } }
+@media (min-width: 901px) {
+    .specii-main { padding-top: 28px; }
+    .specii-hero { gap: 18px 40px; margin-bottom: 28px; padding: 28px 36px; }
+    .specii-hero h1 { font-size: clamp(30px, 3vw, 40px); white-space: nowrap; }
+    .specii-title-row { margin: 6px 0 8px; }
+    .specii-hero p { margin: 0; font-size: 15px; line-height: 1.55; }
+    .specii-hero-support .specii-section-heading { margin-bottom: 10px; }
+    .specii-hero-support .specii-section-heading h2 { margin-top: 3px; font-size: 18px; }
+    .specii-hero .support-button { height: 44px; }
+    .specii-support { gap: 10px; }
+    .specii-hero .hero-donors { padding-top: 14px; }
+    .specii-hero .hero-donors h2 { margin-bottom: 8px; }
+    .specii-hero + .specii-section { margin-top: 0; }
+}
 .specii-feed-error { border-color: rgba(255,111,111,.38); color: #ffb6b6; }
 @media (max-width: 900px) {
     .specii-nav { flex-basis: 100%; justify-content: flex-start; }
@@ -892,29 +926,37 @@ dialog .checkbox-label input {
 .hero-copy { min-width: 0; }
 .hero-copy p { margin-bottom: 0; }
 .hero-donors {
-    border-left: 1px solid var(--border);
-    padding-left: 28px;
+    border-top: 1px solid var(--border);
+    padding-top: 18px;
 }
 .hero-donors h2 {
     font-size: 15px;
-    margin: 0 0 14px;
+    margin: 0 0 10px;
     color: #8cb7ff;
 }
-.hero-donors ul { list-style: none; padding: 0; margin: 0; }
+.hero-donors ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
 .hero-donors li {
     display: flex;
-    justify-content: space-between;
-    gap: 20px;
-    padding: 9px 0;
+    gap: 8px;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
 }
-.hero-donors li + li { border-top: 1px solid var(--border); }
 .hero-donors strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-@media (max-width: 1400px) {
+@media (min-width: 701px) and (max-width: 1000px) {
     .hero-home {
         grid-template-columns: auto minmax(0, 1fr);
         grid-template-areas: "copy copy" "support donors";
-        gap: 24px 32px;
     }
+    .hero-home .hero-donors { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 700px) {
     .hero-home {
@@ -922,11 +964,6 @@ dialog .checkbox-label input {
         grid-template-areas: "copy" "support" "donors";
     }
     .hero-support { width: 100%; max-width: 320px; justify-self: center; }
-    .hero-donors {
-        border-left: 0;
-        border-top: 1px solid var(--border);
-        padding: 20px 0 0;
-    }
 }
 
 .category .count {
