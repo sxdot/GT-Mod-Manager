@@ -21,26 +21,29 @@ bool namesFile(const QString &value)
 enum class Found { Yes, OtherCase, No };
 Found findFile(const QDir &mod, const QString &relative)
 {
-    if (QFileInfo(mod.filePath(relative)).isFile())
-        return Found::Yes;
+    // Name by name, by the names the folder lists: macOS and Windows find a file of any letter case, the other systems do not.
     QDir dir = mod;
+    bool exact = true;
     const QStringList parts = QDir::fromNativeSeparators(relative).split(u'/', Qt::SkipEmptyParts);
     for (qsizetype i = 0; i < parts.size(); ++i) {
-        bool matched = false;
-        const auto filter = i + 1 == parts.size() ? QDir::Files : QDir::Dirs | QDir::NoDotAndDotDot;
-        for (const QString &entry : dir.entryList(filter)) {
-            if (entry.compare(parts[i], Qt::CaseInsensitive) == 0) {
-                if (i + 1 == parts.size())
-                    return Found::OtherCase;
-                dir.cd(entry);
-                matched = true;
+        const bool last = i + 1 == parts.size();
+        const QStringList entries = dir.entryList(last ? QDir::Files : QDir::Dirs | QDir::NoDotAndDotDot);
+        QString found;
+        for (const QString &entry : entries) {
+            if (entry == parts[i]) {
+                found = entry;
                 break;
             }
+            if (found.isEmpty() && entry.compare(parts[i], Qt::CaseInsensitive) == 0)
+                found = entry;
         }
-        if (!matched)
+        if (found.isEmpty())
+            return Found::No;
+        exact = exact && found == parts[i];
+        if (!last && !dir.cd(found))
             return Found::No;
     }
-    return Found::No;
+    return parts.isEmpty() ? Found::No : exact ? Found::Yes : Found::OtherCase;
 }
 }
 
