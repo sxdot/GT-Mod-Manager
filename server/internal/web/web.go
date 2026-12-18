@@ -31,6 +31,7 @@ type homePage struct {
 	ModCounts     map[string]int
 	StylesVersion string
 	ScriptVersion string
+	AppVersion    string
 }
 
 var specIIDownloadURLs = map[string]string{
@@ -91,6 +92,8 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	scriptVersion := fmt.Sprintf("%x", sha256.Sum256(script))
 	releaseWatcher := newSpecIIReleaseWatcher()
 	go releaseWatcher.run(context.Background())
+	appReleaseWatcher := newReleaseWatcher(modManagerLatestReleaseURL, "Mod Manager")
+	go appReleaseWatcher.run(context.Background())
 
 	coffeeSVG, err := fs.ReadFile(staticFiles, "images/buymeacoffee.svg")
 	if err != nil {
@@ -118,6 +121,9 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]int{"gt3r": counts["gt3r"], "gt4r": counts["gt4r"]})
+	})
+	mux.HandleFunc("GET /api/v1/mod-manager/latest-release", func(w http.ResponseWriter, r *http.Request) {
+		appReleaseWatcher.writeVersion(w)
 	})
 	mux.HandleFunc("GET /api/v1/specii/latest-release", func(w http.ResponseWriter, r *http.Request) {
 		releaseWatcher.writeVersion(w)
@@ -191,7 +197,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 			log.Printf("Load collections: %v", err)
 		}
 		page := homePage{Categories: categories, CarMakes: makes, Collections: collections, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
-			StylesVersion: stylesVersion, ScriptVersion: scriptVersion}
+			StylesVersion: stylesVersion, ScriptVersion: scriptVersion, AppVersion: appReleaseWatcher.current()}
 		if page.ModCounts, err = database.PublicModCounts(r.Context(), db); err != nil {
 			log.Printf("Count public mods: %v", err)
 		}

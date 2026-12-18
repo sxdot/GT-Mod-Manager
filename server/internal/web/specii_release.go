@@ -14,14 +14,24 @@ const specIILatestReleaseURL = "https://github.com/sxdot/GT4-SpecII-Revisited/re
 
 var specIIVersionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
+const modManagerLatestReleaseURL = "https://github.com/sxdot/GT-Mod-Manager/releases/latest"
+
+// specIIReleaseWatcher follows a GitHub project's latest release; despite the
+// name it also serves the Mod Manager app's version.
 type specIIReleaseWatcher struct {
 	mu      sync.RWMutex
 	version string
+	url     string
+	name    string
 	client  *http.Client
 }
 
 func newSpecIIReleaseWatcher() *specIIReleaseWatcher {
-	return &specIIReleaseWatcher{client: &http.Client{Timeout: 5 * time.Second}}
+	return newReleaseWatcher(specIILatestReleaseURL, "SpecII")
+}
+
+func newReleaseWatcher(url, name string) *specIIReleaseWatcher {
+	return &specIIReleaseWatcher{url: url, name: name, client: &http.Client{Timeout: 5 * time.Second}}
 }
 
 func (w *specIIReleaseWatcher) run(ctx context.Context) {
@@ -41,25 +51,25 @@ func (w *specIIReleaseWatcher) run(ctx context.Context) {
 func (w *specIIReleaseWatcher) refresh(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, specIILatestReleaseURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.url, nil)
 	if err != nil {
-		log.Printf("SpecII release lookup: %v", err)
+		log.Printf("%s release lookup: %v", w.name, err)
 		return
 	}
 	req.Header.Set("User-Agent", "gtmods-site")
 	resp, err := w.client.Do(req)
 	if err != nil {
-		log.Printf("SpecII release lookup: %v", err)
+		log.Printf("%s release lookup: %v", w.name, err)
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("SpecII release lookup: GitHub returned %s", resp.Status)
+		log.Printf("%s release lookup: GitHub returned %s", w.name, resp.Status)
 		return
 	}
 	version := specIIVersionPattern.FindString(resp.Request.URL.Path)
 	if version == "" {
-		log.Printf("SpecII release lookup: final URL %q has no semantic version", resp.Request.URL)
+		log.Printf("%s release lookup: final URL %q has no semantic version", w.name, resp.Request.URL)
 		return
 	}
 	w.mu.Lock()
@@ -78,6 +88,6 @@ func (w *specIIReleaseWatcher) writeVersion(wr http.ResponseWriter) {
 	wr.Header().Set("Content-Type", "application/json")
 	wr.Header().Set("X-Content-Type-Options", "nosniff")
 	if err := json.NewEncoder(wr).Encode(map[string]string{"version": w.current()}); err != nil {
-		log.Printf("Write SpecII release version: %v", err)
+		log.Printf("Write %s release version: %v", w.name, err)
 	}
 }

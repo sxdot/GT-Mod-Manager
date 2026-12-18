@@ -976,3 +976,80 @@ dialog .checkbox-label input {
     padding-left: 36px;
     font-size: 0.92em;
 }
+
+/* One header style on every page: the SpecII nav buttons, kept in one row on desktop. */
+.topbar { min-height: 60px; padding: 10px 24px; }
+.topbar nav {
+    --surface: rgba(41,87,160,.25);
+    --surface-hover: rgba(54,108,190,.4);
+    --border: rgba(140,183,255,.38);
+    gap: 8px;
+}
+.topbar nav :is(a, button),
+.specii-online-nav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    color: #dbe8ff;
+    font-family: system-ui, sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.topbar nav .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.topbar nav .primary:hover { filter: brightness(1.1); }
+.topbar nav a.narrow-only { display: none; }
+.topbar nav #account-name:not(:empty) { min-height: 0; padding: 0 4px; border: 0; background: none; color: #a8c8f7; cursor: default; }
+.layout { min-height: calc(100vh - 60px); }
+@media (min-width: 1001px) {
+    .topbar, .topbar nav, .specii-nav { flex-wrap: nowrap; }
+    .topbar nav, .specii-nav { min-width: 0; }
+    .specii-brand-logo { width: min(280px, 22vw); }
+}
+@media (max-width: 750px) {
+    .topbar nav a.narrow-only { display: inline-flex; }
+}
+
+/* Mod Manager hero: compact so the catalog shows without scrolling. */
+@media (min-width: 701px) {
+    main { padding: 20px 28px 32px; }
+    .hero-home { gap: 14px 28px; padding: 22px 28px; }
+    .hero-home h1 { margin: 0; font-size: clamp(26px, 2.6vw, 36px); white-space: nowrap; }
+    .hero-home .hero-copy p { margin-top: 8px; font-size: 15px; line-height: 1.5; }
+    .hero-support { display: grid; grid-template-columns: repeat(2, minmax(0, 190px)); gap: 8px; width: auto; }
+    .hero-support .support-button { height: 40px; padding: 0 12px; gap: 10px; }
+    .hero-support .support-button svg, .hero-support .support-mark { width: 20px; height: 20px; font-size: 20px; }
+    .hero-support .support-button strong { font-size: 13px; }
+    .hero-support .support-button small { font-size: 11px; }
+    .hero-home .hero-donors { padding-top: 12px; }
+    .hero-home .hero-donors h2 { margin-bottom: 8px; font-size: 14px; }
+    .hero-home .hero-donors li { padding: 3px 9px; font-size: 12px; }
+    .games { gap: 16px; margin: 16px 0 24px; }
+    .game-card { min-height: 0; padding: 16px 20px; gap: 4px; }
+    .game-number { font-size: 30px; }
+    .game-title { font-size: 20px; }
+}
+.hero-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; margin: 8px 0 0; }
+.app-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 14px 7px 10px;
+    border: 1px solid #5d9bff;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #2f74ef, #1d4fb0);
+    box-shadow: 0 4px 14px rgba(47,116,239,.3);
+    color: #fff;
+    white-space: nowrap;
+    transition: filter .15s, transform .15s;
+}
+.app-download svg { width: 22px; height: 22px; flex-shrink: 0; }
+.app-download span { display: flex; flex-direction: column; line-height: 1.2; }
+.app-download strong { font-size: 14px; }
+.app-download small { font-size: 11px; color: #d7e6ff; font-variant-numeric: tabular-nums; }
+.app-download:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.app-download:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
