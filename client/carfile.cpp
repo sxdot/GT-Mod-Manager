@@ -263,7 +263,7 @@ const QList<CarField> &carFields(const QString &game)
         add(car, u"category"_s, u"Category"_s, F::Choice, u"The kind of car."_s,
             gt3 ? QStringList{u"production"_s, u"race"_s, u"rally"_s} : QStringList{u"normal"_s, u"racing"_s, u"tuning"_s, u"concept"_s});
         add(car, u"donor"_s, u"Donor car"_s, F::Donor, u"A car of the disc that lends everything this file leaves out: suspension, steering, brakes, tire compounds, "
-            "shop upgrades and, without a [model], the body."_s);
+            u"shop upgrades and, without a [model], the body."_s);
         add(car, u"fit_body"_s, u"Fit the donor's body"_s, F::YesNo, u"Stretches the donor's body to the dimensions below."_s);
         add(car, u"driver_side"_s, u"Driver's side"_s, F::Choice, u"Where the driver sits."_s, {u"left"_s, u"right"_s});
 

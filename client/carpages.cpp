@@ -1314,7 +1314,7 @@ struct IniEditorPage::Private {
             const bool records = usesRecords(file, key());
             if (records)
                 column->addWidget(text(u"This car was exported from a disc. The game takes its engine, drivetrain, body and tires from its records file and ignores "
-                    "those settings here, so they are turned off. To change them, make a hybrid of the disc's own car, or a new car."_s, "muted", inside));
+                    u"those settings here, so they are turned off. To change them, make a hybrid of the disc's own car, or a new car."_s, "muted", inside));
             static const QSet<QString> fixed{u"body"_s, u"powertrain"_s, u"drivetrain"_s, u"tires"_s};
             QStringList sections;
             QHash<QString, QSet<QString>> known;
