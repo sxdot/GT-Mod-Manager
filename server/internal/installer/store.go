@@ -76,6 +76,8 @@ type Options struct {
 	Cars      []string
 	// Name is the new folder name of a disc set (rename).
 	Name string
+	// Folder and File name a mod's car file ("cars/<label>.ini") that edit replaces with the contents of Source.
+	Folder, File, Source string
 }
 
 type Result struct {
@@ -87,7 +89,7 @@ var ErrOverlap = errors.New("mod content overlaps other installed mods")
 
 func Run(ctx context.Context, opts Options) (Result, error) {
 	var result Result
-	if opts.Command != "list" && !keyPattern.MatchString(opts.Key) {
+	if opts.Command != "list" && opts.Command != "edit" && !keyPattern.MatchString(opts.Key) {
 		return result, fmt.Errorf("invalid game or mod key")
 	}
 	if opts.Command == "install" && opts.DiscCars {
@@ -185,6 +187,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		}
 	case "rename":
 		if err := m.rename(&db, opts); err != nil {
+			return result, err
+		}
+	case "edit":
+		if err := m.edit(&db, opts); err != nil {
 			return result, err
 		}
 	default:

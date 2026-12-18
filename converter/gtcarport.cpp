@@ -1365,6 +1365,98 @@ int list_gt4_cars(const std::string& gt4_disc) {
     return 0;
 }
 
+// The figures of every car of a GT4 disc (gt3_specs in carport.h says the lines).
+int gt4_specs(const std::string& gt4_disc) {
+    const std::unique_ptr<gt4r::Disc> disc = gt4r::Disc::open(gt4_disc);
+    gt3r::Volume* vol = &disc->volume();
+    db::SpecDb sdb(
+        [vol](const std::string& path) -> std::optional<Bytes> {
+            const gt3r::Volume::Entry* e = vol->find(path);
+            return e ? std::optional<Bytes>(vol->read(*e)) : std::nullopt;
+        },
+        [vol](const std::string& dir) { return vol->list_dir(dir); }, "american");
+    const sim::Program program = sim::Program::load(*disc);
+    const db::Strings* texts = sdb.strings("UnistrDB");
+    std::printf("#disc\t%s\t%s\n", disc->info().serial.c_str(), disc->info().description.c_str());
+    for (const db::CarEntry& c : sdb.cars()) {
+        const std::optional<db::CarParts> parts = db::car_parts(sdb, c.label);
+        if (!parts) continue;
+        auto row = [&](db::PartTable t) { return db::part_row(sdb, parts->part(t)); };
+        const ByteSpan engine = row(db::PartTable::Engine);
+        const auto ch = db::Chassis::read(row(db::PartTable::Chassis));
+        const auto en = db::Engine::read(engine);
+        const auto dt = db::Drivetrain::read(row(db::PartTable::Drivetrain));
+        const auto ge = db::Gear::read(row(db::PartTable::Gear));
+        if (!ch || !en || !dt || en->points < 2) continue;
+        auto clean = [](std::string s) {
+            for (char& k : s)
+                if (u8(k) < 32 || k == ';' || k == '#') k = ' ';
+            while (!s.empty() && s.back() == ' ') s.pop_back();
+            return s;
+        };
+        std::string line = c.label + "\t" + clean(c.name) + "\t\t"; // (a GT4 name starts with its maker)
+        if (parts->car_row.size() >= 0x0E) line += std::to_string(parts->car_row[0x0C] | parts->car_row[0x0D] << 8);
+        auto put = [&](const char* key, const std::string& v) {
+            if (!v.empty()) line += "\t" + std::string(key) + "=" + v;
+        };
+        auto num = [&](const char* key, double v, int decimals = 0) {
+            if (v > 0) put(key, fmt(v, decimals));
+        };
+        if (parts->car_row.size() >= 0x12) {
+            static const char* kCategory[] = {"normal", "racing", "tuning", "concept"};
+            if (const u32 k = parts->car_row[0x11] % 100u; k < 4) put("car.category", kCategory[k]);
+            num("car.price", rd32(parts->car_row, 0x08));
+        }
+        num("body.weight_kg", ch->weight_kg);
+        num("body.front_weight_pct", ch->front_weight_pct);
+        num("body.length_mm", ch->length_mm);
+        num("body.height_mm", ch->height_mm);
+        num("body.wheelbase_mm", ch->wheelbase_mm);
+        std::string curve;
+        for (int i = 0; i < en->points && i < 24; ++i)
+            curve += (i ? " " : "") + std::to_string(en->rpm[size_t(i)] * 100) + ":" + fmt(en->torque[size_t(i)] * 0.0980665, 1);
+        put("powertrain.type", "engine");
+        put("powertrain.curve", curve);
+        num("powertrain.rated_kw", en->catalog_ps * 0.73549875, 2);
+        num("powertrain.torque_nm", en->catalog_torque * 0.0980665, 1);
+        num("powertrain.max_rpm", en->rev_limit * 100);
+        num("powertrain.idle_rpm", en->idle_rpm10 * 10);
+        num("powertrain.output_pct", en->output_pct);
+        if (texts && engine.size() >= 0x1A) {
+            put("powertrain.displacement", clean(texts->at(rd32(engine, 0x00))));
+            put("powertrain.layout", clean(texts->at(rd32(engine, 0x04))));
+            put("powertrain.aspiration", clean(texts->at(rd32(engine, 0x0C))));
+            num("powertrain.sound_id", engine[0x18] | engine[0x19] << 8);
+        }
+        static const char* kDrive[] = {"FR", "FF", "AWD", "MR", "RR"};
+        if (dt->drive <= 4) put("drivetrain.drive", kDrive[dt->drive]);
+        if (dt->drive == 2) num("drivetrain.front_torque_pct", dt->front_torque_pct);
+        if (ge && ge->gears > 0 && ge->gears <= 11) {
+            std::vector<double> ratios;
+            double final_drive = ge->final_drive / 1000.0, reverse = ge->reverse / 1000.0;
+            if (ge->computed) { // (made by the program for the car as sold, as gt4_to_gt3 takes them)
+                sim::Equipment e;
+                if (sim::stock_car(sdb, program, c.label, e)) {
+                    for (int i = 1; i <= ge->gears; ++i) ratios.push_back(e.h(sim::Equipment::GearRatios + 2 * u32(i)) / 1000.0);
+                    reverse = std::abs(int16_t(e.h(sim::Equipment::GearRatios))) / 1000.0;
+                    final_drive = e.h(sim::Equipment::FinalDrive) / 1000.0;
+                }
+            } else {
+                for (int i = 0; i < ge->gears; ++i) ratios.push_back(ge->ratio[size_t(i)] / 1000.0);
+            }
+            if (int(ratios.size()) == ge->gears && std::all_of(ratios.begin(), ratios.end(), [](double r) { return r > 0.1 && r < 60; })) {
+                std::string g;
+                for (const double r : ratios) g += (g.empty() ? "" : " ") + fmt(r, 3);
+                put("drivetrain.gears", g);
+                num("drivetrain.final_drive", final_drive, 3);
+                if (reverse < 60) num("drivetrain.reverse", reverse, 3);
+            }
+        }
+        std::printf("%s\n", line.c_str());
+    }
+    return 0;
+}
+
 int gt3port_main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     std::vector<std::string> rest;
@@ -1372,6 +1464,10 @@ int gt3port_main(int argc, char** argv) {
     try {
         if (mode == "list" && rest.size() == 2 && (rest[0] == "gt3" || rest[0] == "gt4"))
             return rest[0] == "gt3" ? list_gt3_cars(rest[1]) : list_gt4_cars(rest[1]);
+        if (mode == "specs" && rest.size() == 2 && (rest[0] == "gt3" || rest[0] == "gt4"))
+            return rest[0] == "gt3" ? gt3_specs(rest[1]) : gt4_specs(rest[1]);
+        if (mode == "pictures" && rest.size() == 5 && rest[0] == "gt3") return gt3_pictures(rest[1], rest[2], rest[3], rest[4]);
+        if (mode == "pictures" && rest.size() == 4 && rest[0] == "glb") return car_pictures(rest[1], rest[2], rest[3]);
         if (mode == "gt3-to-gt4" && rest.size() >= 4)
             return gt3_to_gt4(rest[0], rest[1], rest[2], std::vector<std::string>(rest.begin() + 3, rest.end()));
         if (mode == "gt4-to-gt3" && rest.size() >= 4)
@@ -1387,7 +1483,7 @@ int gt3port_main(int argc, char** argv) {
             const gt3r::scene::Model m = gt3r::load_glb(*glb, {}, "body");
             return write_png(rest[1], render_car(m, 960, 600, rest.size() > 2 ? std::stof(rest[2]) : 35.0f)) ? 0 : 1;
         }
-        if (argc == 4 && mode != "list" && mode != "gt3-to-gt4" && mode != "gt4-to-gt3" && mode != "gt4-courses" && mode != "render") return run(argv[1], argv[2], argv[3]);
+        if (argc == 4 && mode != "list" && mode != "specs" && mode != "pictures" && mode != "gt3-to-gt4" && mode != "gt4-to-gt3" && mode != "gt4-courses" && mode != "render") return run(argv[1], argv[2], argv[3]);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
@@ -1396,6 +1492,10 @@ int gt3port_main(int argc, char** argv) {
                          "         a GT4 Revisited car mod (exported cars) as a car mod of GT3 Revisited\n"
                          "       gtcarport list gt3|gt4 <disc>\n"
                          "         the disc's cars: label, name, maker, year (tab-separated)\n"
+                         "       gtcarport specs gt3|gt4 <disc>\n"
+                         "         the disc's cars with their figures as a car file's keys (tab-separated)\n"
+                         "       gtcarport pictures gt3 <disc> <label> <out folder> <name> | pictures glb <body.glb> <out folder> <name>\n"
+                         "         a car's GT3 dealer pictures: <name>.png and <name>_thumb.png\n"
                          "       gtcarport gt3-to-gt4 <GT3 disc> <GT4 disc> <out folder> <label>... | all\n"
                          "         Gran Turismo 3 cars as a car mod of GT4 Revisited\n"
                          "       gtcarport gt4-to-gt3 <GT4 disc> <GT3 disc> <out folder> <label>... | all\n"

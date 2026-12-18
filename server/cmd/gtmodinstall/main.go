@@ -15,7 +15,7 @@ import (
 
 func main() {
 	var opts installer.Options
-	flag.StringVar(&opts.Command, "operation", "list", "list, install, rollback, uninstall, rename, or extract-update")
+	flag.StringVar(&opts.Command, "operation", "list", "list, install, rollback, uninstall, rename, edit, or extract-update")
 	flag.StringVar(&opts.ModsDir, "mods", "", "existing game mods directory")
 	flag.StringVar(&opts.Key, "key", "", "game and catalog slug")
 	flag.StringVar(&opts.Version, "version", "", "release version")
@@ -30,6 +30,9 @@ func main() {
 	flag.StringVar(&opts.OtherDisc, "other-disc", "", "disc-cars: the other game's disc image (Gran Turismo 3 for GT4 Revisited, 4 for GT3 Revisited)")
 	cars := flag.String("cars", "", "disc-cars: comma-separated car labels (course labels for a disc-courses key) of the other disc, or all")
 	flag.StringVar(&opts.Name, "name", "", "rename: the disc set's new folder name")
+	flag.StringVar(&opts.Folder, "folder", "", "edit: the mod's folder name")
+	flag.StringVar(&opts.File, "file", "", "edit: the car file in the mod (cars/<label>.ini)")
+	flag.StringVar(&opts.Source, "source", "", "edit: a file with the car file's new contents")
 	dest := flag.String("dest", "", "extract-update: the new folder to unpack a GT Mod Manager release ZIP into")
 	flag.Parse()
 	for _, label := range strings.Split(*cars, ",") {

@@ -44,6 +44,8 @@ GT3-Revisited and GT4-Revisited.
 - HTML, CSS and JavaScript web interface
 - Caddy reverse proxy
 - Native Qt 6 desktop client
+- Hybrid cars: a new car from any car in the game with the engine, sound, drivetrain or tires of others (desktop)
+- INI Editor for car files, including new cars from scratch (desktop)
 
 ## Development Status
 
