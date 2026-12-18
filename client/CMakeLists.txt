@@ -5,7 +5,7 @@ set(GTMM_DISPLAY_VERSION "1.5.1")
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
 get_filename_component(repository_root ".." ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 
-add_library(gtmodmanager_ui STATIC accountpanel.cpp accountpanel.h uploadbody.h mainwindow.cpp mainwindow.h carfile.cpp carfile.h carpages.cpp carpages.h theme.h installerclient.cpp installerclient.h gameprofiles.cpp gameprofiles.h updater.cpp updater.h)
+add_library(gtmodmanager_ui STATIC accountpanel.cpp accountpanel.h uploadbody.h mainwindow.cpp mainwindow.h carfile.cpp carfile.h modcheck.cpp modcheck.h carpages.cpp carpages.h theme.h installerclient.cpp installerclient.h gameprofiles.cpp gameprofiles.h updater.cpp updater.h)
 target_compile_features(gtmodmanager_ui PUBLIC cxx_std_17)
 target_link_libraries(gtmodmanager_ui PUBLIC Qt6::Widgets Qt6::Network)
 target_include_directories(gtmodmanager_ui PUBLIC .)

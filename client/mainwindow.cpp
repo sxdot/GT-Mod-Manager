@@ -4,6 +4,7 @@
 #include <QPointer>
 #include "gameprofiles.h"
 #include "installerclient.h"
+#include "modcheck.h"
 #include "theme.h"
 
 #include <QComboBox>
@@ -412,7 +413,16 @@ private:
         catalog->setObjectName(QStringLiteral("panel"));
         auto *catalogLayout = new QVBoxLayout(catalog);
         listTitle_ = label(QStringLiteral("Latest modifications"), "sectionTitle", catalog);
-        catalogLayout->addWidget(listTitle_);
+        auto *listHeader = new QHBoxLayout();
+        listHeader->addWidget(listTitle_, 1);
+        // Validate: shown under Installed (desktop; Android's mods folder is not a folder this app reads directly).
+        validate_ = new QPushButton(QStringLiteral("Validate…"), catalog);
+        validate_->setAccessibleName(QStringLiteral("Validate installed mods"));
+        validate_->setToolTip(QStringLiteral("Check some or all installed mods for problems that stop the game loading them"));
+        validate_->hide();
+        connect(validate_, &QPushButton::clicked, this, [this] { chooseModsToValidate(); });
+        listHeader->addWidget(validate_);
+        catalogLayout->addLayout(listHeader);
         list_ = new QListWidget(catalog);
         list_->setObjectName(QStringLiteral("catalog"));
         list_->setAccessibleName(QStringLiteral("Approved mods"));
@@ -472,10 +482,10 @@ private:
         game_->setObjectName(QStringLiteral("filters"));
         game_->setAccessibleName(QStringLiteral("Game filter"));
         addFilter(game_, QStringLiteral("All games"));
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")})
+        for (const QString &key : gameKeys())
             addFilter(game_, gameProfile(key).label, key);
         game_->setCurrentRow(0);
-        game_->setFixedHeight(108);
+        game_->setFixedHeight(28 + 26 * gameKeys().size());
         filters->addWidget(game_);
 
         filters->addWidget(label(QStringLiteral("CATEGORIES"), "sectionLabel", sidebar));
@@ -567,6 +577,11 @@ private:
         add(cars, QStringLiteral("GT3 cars for GT4 Revisited"),
             QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 Revisited"),
             [this] { chooseDiscCars(QStringLiteral("gt4r")); });
+#ifndef Q_OS_ANDROID
+        add(cars, QStringLiteral("GT3 cars for GT4 SpecII Revisited"),
+            QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 SpecII Revisited"),
+            [this] { chooseDiscCars(QStringLiteral("specii")); });
+#endif
         add(cars, QStringLiteral("GT4 cars for GT3 Revisited"),
             QStringLiteral("Choose cars from your Gran Turismo 4 disc and install them in GT3 Revisited"),
             [this] { chooseDiscCars(QStringLiteral("gt3r")); });
@@ -578,8 +593,8 @@ private:
         // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
         auto *discs = panel(column, QStringLiteral("Disc images"),
             QStringLiteral("The app remembers the disc images you choose. Pick another, such as another region's disc, here."));
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
-            const QString game = key == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") : QStringLiteral("Gran Turismo 4");
+        for (const QString &key : gameKeys()) {
+            const QString game = discTitle(key);
             add(discs, QStringLiteral("Choose %1 disc…").arg(game), QStringLiteral("Choose your %1 disc image").arg(game), [this, key, game] {
                 const QString chosen = chooseDisc(key, QStringLiteral("Choose your %1 disc image").arg(game));
                 if (!chosen.isEmpty())
@@ -602,7 +617,7 @@ private:
         auto *folders = panel(column, QStringLiteral("Game folders"),
             QStringLiteral("Open a game's mods folder, or choose where the game keeps it."));
         auto *folderRow = new QHBoxLayout();
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+        for (const QString &key : gameKeys()) {
             auto *button = new QPushButton(gameProfile(key).label, folders->parentWidget());
             button->setAccessibleName(QStringLiteral("%1 mods folder").arg(gameProfile(key).label));
             connect(button, &QPushButton::clicked, this, [this, key] { openGameFolder(key); });
@@ -685,7 +700,7 @@ private:
         for (const QString &key : discSettings(game))
             if (const QString disc = settings.value(key).toString(); !disc.isEmpty() && QFileInfo(disc).isFile())
                 return disc;
-        const QString mods = gameFolder(game, false);
+        const QString mods = game == QStringLiteral("specii") ? QString() : gameFolder(game, false);
         if (mods.isEmpty())
             return {};
         const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
@@ -1033,6 +1048,9 @@ private:
             pages_->setCurrentIndex(0);
         viewTitle_->setText(installed ? QStringLiteral("Installed mods") : QStringLiteral("Discover mods"));
         listTitle_->setText(installed ? QStringLiteral("Managed installations") : QStringLiteral("Latest modifications"));
+#ifndef Q_OS_ANDROID
+        validate_->setVisible(installed);
+#endif
         list_->setAccessibleName(installed ? QStringLiteral("Installed mods") : QStringLiteral("Approved mods"));
         entries_.clear();
         list_->clear();
@@ -1055,7 +1073,7 @@ private:
         }
         QMap<QString, QStringList> folders;
         const QString gameFilter = filterValue(game_);
-        for (const QString &key : {QStringLiteral("gt3r"), QStringLiteral("gt4r")}) {
+        for (const QString &key : gameKeys()) {
             if (!gameFilter.isEmpty() && gameFilter != key)
                 continue;
             const auto folder = gameFolder(key, false);
@@ -1081,8 +1099,8 @@ private:
                     const auto item = value.toObject();
                     const QString key = item.value(QStringLiteral("key")).toString();
                     CatalogEntry entry;
-                    entry.game = key.left(4);
-                    entry.slug = key.mid(5);
+                    entry.game = key.section(u'-', 0, 0);
+                    entry.slug = key.section(u'-', 1);
                     entry.name = entry.slug;
                     const auto current = item.value(QStringLiteral("current")).toObject();
                     entry.version = current.value(QStringLiteral("version")).toString();
@@ -1123,7 +1141,9 @@ private:
             previous->abort();
         QUrl url = endpoint(QStringLiteral("/api/v1/mods"));
         QUrlQuery query;
-        query.addQueryItem(QStringLiteral("game"), filterValue(game_));
+        // GT4 SpecII Revisited plays GT4 Revisited's mods (the two share a mods folder); the site lists them as gt4r.
+        const QString catalogGame = filterValue(game_);
+        query.addQueryItem(QStringLiteral("game"), catalogGame == QStringLiteral("specii") ? QStringLiteral("gt4r") : catalogGame);
         query.addQueryItem(QStringLiteral("category"), catalogCategory_);
         if (!catalogCollection_.isEmpty())
             query.addQueryItem(QStringLiteral("collection"), catalogCollection_);
@@ -1545,9 +1565,18 @@ private:
         return QDir::toNativeSeparators(disc);
     }
 
+    // The disc a game plays, as the player knows it.
+    static QString discTitle(const QString &game)
+    {
+        return game == QStringLiteral("gt3r") ? QStringLiteral("Gran Turismo 3") :
+               game == QStringLiteral("specii") ? QStringLiteral("Gran Turismo 4 Online Public Beta") : QStringLiteral("Gran Turismo 4");
+    }
+
     // The settings that keep a game's disc image: the PCSX2 converter's and the car converter's.
     static QStringList discSettings(const QString &game)
     {
+        if (game == QStringLiteral("specii"))
+            return {QStringLiteral("carport/speciidisc")};
         return game == QStringLiteral("gt3r") ?
             QStringList{QStringLiteral("pcsx2/gt3r/disc"), QStringLiteral("carport/gt3disc")} :
             QStringList{QStringLiteral("pcsx2/gt4r/disc"), QStringLiteral("carport/gt4disc")};
@@ -1574,7 +1603,8 @@ private:
 #else
         if (!ask && !saved.isEmpty() && QFileInfo(saved).isFile())
             return saved;
-        const QString mods = ask ? QString() : gameFolder(game, false);
+        // (GT4 SpecII Revisited's config.ini is GT4 Revisited's too: its disc could be either game's.)
+        const QString mods = ask || game == QStringLiteral("specii") ? QString() : gameFolder(game, false);
         if (!mods.isEmpty()) {
             const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
             const QString used = config.value(QStringLiteral("game/disc")).toString();
@@ -1628,7 +1658,7 @@ private:
         if (disc.isEmpty())
             return;
         QSettings settings;
-        for (const QString &game : {QStringLiteral("gt3r"), QStringLiteral("gt4r")})
+        for (const QString &game : gameKeys())
             for (const QString &key : discSettings(game))
                 if (settings.value(key).toString() == disc)
                     settings.remove(key);
@@ -1759,7 +1789,10 @@ private:
             statusBar()->showMessage(QStringLiteral("The gtcarport converter is missing from this installation."));
             return;
         }
-        const bool toGt4 = game == QStringLiteral("gt4r");
+        const bool specii = game == QStringLiteral("specii");
+        if (specii && courses)
+            return; // GT4 SpecII Revisited takes only GT3's cars
+        const bool toGt4 = game == QStringLiteral("gt4r") || specii;
         const QString other = toGt4 ? QStringLiteral("gt3r") : QStringLiteral("gt4r");
         const QString folder = gameFolder(game, true);
         if (folder.isEmpty())
@@ -1770,7 +1803,8 @@ private:
                                QStringLiteral("Choose your Gran Turismo 4 disc image (the cars to convert)")));
         if (otherDisc.isEmpty())
             return;
-        const QString ownDisc = discImage(game, toGt4 ? QStringLiteral("carport/gt4disc") : QStringLiteral("carport/gt3disc"),
+        const QString ownDisc = discImage(game, specii ? QStringLiteral("carport/speciidisc") : toGt4 ? QStringLiteral("carport/gt4disc") : QStringLiteral("carport/gt3disc"),
+            specii ? QStringLiteral("Choose your Gran Turismo 4 Online Public Beta disc image (the cars they borrow from)") :
             toGt4 ? QStringLiteral("Choose your Gran Turismo 4 disc image (the cars they borrow from)") :
                     (courses ? QStringLiteral("Choose your Gran Turismo 3 disc image (it lends the tire smoke)") :
                                QStringLiteral("Choose your Gran Turismo 3 disc image (the cars they borrow from)")));
@@ -1828,7 +1862,9 @@ private:
             if ((c >= u'a' && c <= u'z') || (c >= u'0' && c <= u'9'))
                 suffix += c;
         suffix.truncate(20);
-        const QString base = courses ? QStringLiteral("gt4_disc_courses") : toGt4 ? QStringLiteral("gt3_disc_cars") : QStringLiteral("gt4_disc_cars");
+        // GT4 SpecII Revisited's sets: specii_gt3_disc_cars_<serial>, apart from GT4 Revisited's in the folder they share.
+        const QString prefix = game == QStringLiteral("specii") ? QStringLiteral("specii_") : QString();
+        const QString base = prefix + (courses ? QStringLiteral("gt4_disc_courses") : toGt4 ? QStringLiteral("gt3_disc_cars") : QStringLiteral("gt4_disc_cars"));
         const QString own = suffix.isEmpty() ? base : base + u'_' + suffix;
         // The mods folder's entries under sub ("d name" or "f name" per line).
         auto entries = [&](const QString &sub) {
@@ -1897,7 +1933,7 @@ private:
         };
 
         QDialog dialog(this);
-        dialog.setWindowTitle(courses ? QStringLiteral("Gran Turismo 4 courses for GT3 Revisited") : toGt4 ? QStringLiteral("Gran Turismo 3 cars for GT4 Revisited") : QStringLiteral("Gran Turismo 4 cars for GT3 Revisited"));
+        dialog.setWindowTitle(courses ? QStringLiteral("Gran Turismo 4 courses for GT3 Revisited") : toGt4 ? QStringLiteral("Gran Turismo 3 cars for ") + gameProfile(game).label : QStringLiteral("Gran Turismo 4 cars for GT3 Revisited"));
         dialog.resize(560, 640);
         if (phone)
             dialog.setWindowState(Qt::WindowMaximized); // a phone screen: the list fills it
@@ -1905,8 +1941,8 @@ private:
         auto *intro = new QLabel(courses ?
             QStringLiteral("Choose the courses of your Gran Turismo 4 disc to race on in GT3 Revisited. They appear in custom races and "
                            "the Event creator. GT3 Revisited 0.9.4 and older do not show added courses.") : toGt4 ?
-            QStringLiteral("Choose the cars of your Gran Turismo 3 disc to drive in GT4 Revisited. Each keeps its own body, "
-                           "colors, wheels, power, gearing and tires; the most similar Gran Turismo 4 car lends its lamps and driver.") :
+            QStringLiteral("Choose the cars of your Gran Turismo 3 disc to drive in %1. Each keeps its own body, "
+                           "colors, wheels, power, gearing and tires; the most similar Gran Turismo 4 car lends its lamps and driver.").arg(gameProfile(game).label) :
             QStringLiteral("Choose the cars of your Gran Turismo 4 disc to drive in GT3 Revisited. Each keeps its own body, "
                            "figures and pictures; a similar Gran Turismo 3 car lends its suspension, brakes, tires and engine sound."), &dialog);
         if (additive)
@@ -1953,6 +1989,7 @@ private:
             if (!phone)
                 row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
             row->setCheckState(!additive && wasInstalled(car[0]) ? Qt::Checked : Qt::Unchecked);
+            row->setData(Qt::UserRole + 1, wasInstalled(car[0]));
             if (additive && wasInstalled(car[0])) {
                 row->setText(text + QStringLiteral(" — installed (select to reinstall)"));
                 row->setForeground(QColor(QStringLiteral("#69d5b3")));
@@ -1990,6 +2027,29 @@ private:
         layout->addLayout(tools);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
         buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Install"));
+        // Installed cars come out one by one: tick them, then Remove selected (Rollback brings them back).
+        bool removing = false;
+        QPushButton *remove = nullptr;
+        if (additive && installed) {
+            auto *onlyInstalled = new QCheckBox(QStringLiteral("Show installed cars only"), &dialog);
+            onlyInstalled->setAccessibleName(QStringLiteral("Show installed cars only"));
+            connect(onlyInstalled, &QCheckBox::toggled, &dialog, [list, search](bool only) {
+                const QString needle = search->text().trimmed();
+                for (int i = 0; i < list->count(); ++i) {
+                    QListWidgetItem *row = list->item(i);
+                    const bool match = needle.isEmpty() || row->text().contains(needle, Qt::CaseInsensitive) ||
+                        row->data(Qt::UserRole).toString().contains(needle, Qt::CaseInsensitive);
+                    row->setHidden(!match || (only && !row->data(Qt::UserRole + 1).toBool()));
+                }
+            });
+            layout->addWidget(onlyInstalled);
+            remove = buttons->addButton(QStringLiteral("Remove selected"), QDialogButtonBox::ActionRole);
+            remove->setToolTip(QStringLiteral("Uninstall the ticked installed cars and keep the rest"));
+            connect(remove, &QPushButton::clicked, &dialog, [&dialog, &removing] {
+                removing = true;
+                dialog.accept();
+            });
+        }
         layout->addWidget(buttons);
         auto chosen = [list] {
             QStringList labels;
@@ -1998,8 +2058,14 @@ private:
                     labels.append(list->item(i)->data(Qt::UserRole).toString());
             return labels;
         };
-        auto recount = [list, count, buttons, chosen, installed, additive] {
+        auto recount = [list, count, buttons, chosen, installed, additive, remove] {
             const qsizetype n = chosen().size();
+            if (remove) {
+                bool any = false;
+                for (int i = 0; i < list->count(); ++i)
+                    any = any || (list->item(i)->checkState() == Qt::Checked && list->item(i)->data(Qt::UserRole + 1).toBool());
+                remove->setEnabled(any);
+            }
             count->setText(QStringLiteral("%1 of %2 chosen").arg(n).arg(list->count()));
             buttons->button(QDialogButtonBox::Ok)->setText(n == 0 && installed && !additive ? QStringLiteral("Remove all") : QStringLiteral("Install"));
             buttons->button(QDialogButtonBox::Ok)->setEnabled(n > 0 || (installed && !additive));
@@ -2031,11 +2097,46 @@ private:
         QStringList labels = chosen();
         CatalogEntry entry;
         entry.game = game;
-        entry.slug = QString(own).replace(u'_', u'-');
+        entry.slug = own.mid(prefix.size()).replace(u'_', u'-');
         entry.name = (courses ? QStringLiteral("Gran Turismo 4 courses") : toGt4 ? QStringLiteral("Gran Turismo 3 cars") : QStringLiteral("Gran Turismo 4 cars")) +
                      (serial.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(serial));
         entry.version = QStringLiteral("1");
         const GameProfile &profile = gameProfile(game);
+        if (removing) {
+            // The ticked installed cars, by their file names in the set's cars folder.
+            QStringList files, names;
+            for (int i = 0; i < list->count(); ++i) {
+                const QListWidgetItem *row = list->item(i);
+                if (row->checkState() != Qt::Checked || !row->data(Qt::UserRole + 1).toBool())
+                    continue;
+                const QString label = row->data(Qt::UserRole).toString();
+                for (const QString &stem : stems)
+                    if (labelOf(stem) == label)
+                        files.append(stem);
+                names.append(row->text().section(QStringLiteral(" — "), 0, 0));
+            }
+            if (files.isEmpty())
+                return;
+            if (!confirmModChange(QStringLiteral("Remove disc cars"),
+                QStringLiteral("Remove %1 from %2?\n\n%3\n\nThe other cars stay. Rollback brings these back. Close the game before changing mods.")
+                    .arg(files.size() == 1 ? QStringLiteral("this car") : QStringLiteral("these %1 cars").arg(files.size()), profile.label,
+                         names.join(u'\n'))))
+                return;
+            installerBusy_ = true;
+            updateDownloadActions();
+            statusBar()->showMessage(QStringLiteral("Removing %1 cars…").arg(files.size()));
+            installer_.run(folder, {QStringLiteral("-operation"), QStringLiteral("remove-cars"), QStringLiteral("-key"),
+                    installKey(entry), QStringLiteral("-cars"), files.join(u',')},
+                [this, n = files.size(), label = profile.label](int code, const QJsonObject &, const QString &error) {
+                    installerBusy_ = false;
+                    updateDownloadActions();
+                    statusBar()->showMessage(code == 0 ? QStringLiteral("Removed %1 cars from %2.").arg(n).arg(label) :
+                        error.isEmpty() ? QStringLiteral("The mod installer failed.") : error);
+                    if (code == 0 && installedOnly_)
+                        loadInstalledCatalog();
+                });
+            return;
+        }
         if (labels.isEmpty()) {
             if (additive)
                 return;
@@ -2053,7 +2154,7 @@ private:
                 .arg(n).arg(n == 1 ? what.chopped(1) : what, n == 1 ? QStringLiteral("it") : QStringLiteral("them"),
                      profile.label, phone ? profile.label + QStringLiteral(" › mods") : QDir::toNativeSeparators(folder),
                      toGt4 ? QStringLiteral("Gran Turismo 3 disc") : QStringLiteral("Gran Turismo 4 disc"), discName(otherDisc),
-                     toGt4 ? QStringLiteral("Gran Turismo 4 disc") : QStringLiteral("Gran Turismo 3 disc"))
+                     prefix.isEmpty() ? (toGt4 ? QStringLiteral("Gran Turismo 4 disc") : QStringLiteral("Gran Turismo 3 disc")) : QStringLiteral("GT4 Online Public Beta disc"))
                 .arg(discName(ownDisc), what, additive ? QStringLiteral("Only selected cars are converted. Existing cars stay; selected installed cars are reinstalled.") : QStringLiteral("They replace the courses installed before from this disc; courses from your other discs stay."))))
             return;
         InstallRequest request{folder, QStringLiteral("install"), entry, {}};
@@ -2081,6 +2182,264 @@ private:
         if (confirmModChange(rollback ? QStringLiteral("Roll back") : QStringLiteral("Uninstall"), message)) {
             runInstallOperation(InstallRequest{folder, operation, entry, {}});
         }
+    }
+
+    // A managed installation to validate: its name, game and folders.
+    struct ValidationTarget {
+        QString name, game;
+        QStringList folders;
+    };
+
+    static ValidationTarget validationTarget(const QString &modsFolder, const QJsonObject &item)
+    {
+        const QString key = item.value(QStringLiteral("key")).toString();
+        ValidationTarget target{key.section(u'-', 1), key.section(u'-', 0, 0), {}};
+        for (const auto folder : item.value(QStringLiteral("current")).toObject().value(QStringLiteral("folders")).toArray()) {
+            const QString id = folder.toObject().value(QStringLiteral("id")).toString();
+            target.folders.append(QDir(modsFolder).filePath(id));
+            if (target.folders.size() == 1)
+                target.name = id;
+        }
+        return target;
+    }
+
+    // Validate…: every managed installation of every game, the player ticks the ones to check.
+    void chooseModsToValidate()
+    {
+        if (installerBusy_ || !installer_.available())
+            return;
+        QMap<QString, QStringList> folders;
+        for (const QString &key : gameKeys())
+            if (const QString folder = gameFolder(key, false); !folder.isEmpty())
+                folders[folder].append(key);
+        if (folders.isEmpty()) {
+            statusBar()->showMessage(QStringLiteral("No game mods folders were found."));
+            return;
+        }
+        auto targets = std::make_shared<QList<ValidationTarget>>();
+        auto remaining = std::make_shared<int>(folders.size());
+        statusBar()->showMessage(QStringLiteral("Reading installed mods…"));
+        for (auto folder = folders.cbegin(); folder != folders.cend(); ++folder) {
+            installer_.run(folder.key(), {}, [this, targets, remaining, path = folder.key(), games = folder.value()](int code, const QJsonObject &result, const QString &) {
+                if (code == 0)
+                    for (const auto value : result.value(QStringLiteral("installed")).toArray())
+                        if (const auto target = validationTarget(path, value.toObject()); games.contains(target.game) && !target.folders.isEmpty())
+                            targets->append(target);
+                if (--*remaining == 0) {
+                    statusBar()->clearMessage();
+                    pickModsToValidate(*targets);
+                }
+            });
+        }
+    }
+
+    void pickModsToValidate(QList<ValidationTarget> targets)
+    {
+        if (targets.isEmpty()) {
+            statusBar()->showMessage(QStringLiteral("No mods installed by GT Mod Manager."));
+            return;
+        }
+        std::sort(targets.begin(), targets.end(), [](const auto &a, const auto &b) {
+            return a.game != b.game ? a.game < b.game : QString::localeAwareCompare(a.name, b.name) < 0;
+        });
+        QDialog dialog(this);
+        dialog.setWindowTitle(QStringLiteral("Validate installed mods"));
+        dialog.resize(520, 600);
+        auto *layout = new QVBoxLayout(&dialog);
+        auto *intro = new QLabel(QStringLiteral("Tick the mods to check. Each car file's settings, the files it names and its donor car "
+                                                "(when the game's disc is known) are checked, and the game's own tool loads the car when it is installed."), &dialog);
+        intro->setWordWrap(true);
+        layout->addWidget(intro);
+        auto *search = new QLineEdit(&dialog);
+        search->setPlaceholderText(QStringLiteral("Search mods"));
+        search->setClearButtonEnabled(true);
+        layout->addWidget(search);
+        auto *list = new QListWidget(&dialog);
+        list->setAccessibleName(QStringLiteral("Mods to validate"));
+        for (int i = 0; i < targets.size(); ++i) {
+            auto *row = new QListWidgetItem(targets[i].name + QStringLiteral("  ·  ") + gameProfile(targets[i].game).label, list);
+            row->setFlags(row->flags() | Qt::ItemIsUserCheckable);
+            row->setCheckState(Qt::Checked);
+            row->setData(Qt::UserRole, i);
+        }
+        layout->addWidget(list, 1);
+        auto *tools = new QHBoxLayout();
+        auto *all = new QPushButton(QStringLiteral("Select all"), &dialog);
+        auto *none = new QPushButton(QStringLiteral("Select none"), &dialog);
+        auto *count = new QLabel(&dialog);
+        tools->addWidget(all);
+        tools->addWidget(none);
+        tools->addStretch(1);
+        tools->addWidget(count);
+        layout->addLayout(tools);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Validate"));
+        layout->addWidget(buttons);
+        auto recount = [list, count, buttons] {
+            int n = 0;
+            for (int i = 0; i < list->count(); ++i)
+                n += list->item(i)->checkState() == Qt::Checked;
+            count->setText(QStringLiteral("%1 of %2 chosen").arg(n).arg(list->count()));
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(n > 0);
+        };
+        auto mark = [list, recount](Qt::CheckState state) {
+            for (int i = 0; i < list->count(); ++i)
+                if (!list->item(i)->isHidden())
+                    list->item(i)->setCheckState(state);
+            recount();
+        };
+        connect(all, &QPushButton::clicked, &dialog, [mark] { mark(Qt::Checked); });
+        connect(none, &QPushButton::clicked, &dialog, [mark] { mark(Qt::Unchecked); });
+        connect(list, &QListWidget::itemChanged, &dialog, [recount] { recount(); });
+        connect(search, &QLineEdit::textChanged, &dialog, [list](const QString &text) {
+            for (int i = 0; i < list->count(); ++i)
+                list->item(i)->setHidden(!text.trimmed().isEmpty() && !list->item(i)->text().contains(text.trimmed(), Qt::CaseInsensitive));
+        });
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        recount();
+        if (dialog.exec() != QDialog::Accepted)
+            return;
+        QList<ValidationTarget> chosen;
+        for (int i = 0; i < list->count(); ++i)
+            if (list->item(i)->checkState() == Qt::Checked)
+                chosen.append(targets[list->item(i)->data(Qt::UserRole).toInt()]);
+        validateMods(chosen, false);
+    }
+
+    // Checks the mods: first each game's disc cars (for donors), then the files, then the game's own tool. A report follows;
+    // quiet: only when there are problems (after an install).
+    void validateMods(const QList<ValidationTarget> &targets, bool quiet)
+    {
+#ifdef Q_OS_ANDROID
+        Q_UNUSED(targets);
+        Q_UNUSED(quiet);
+#else
+        if (targets.isEmpty())
+            return;
+        QStringList games;
+        for (const auto &target : targets)
+            if (!games.contains(target.game))
+                games.append(target.game);
+        auto discCars = std::make_shared<QHash<QString, QSet<QString>>>();
+        auto remaining = std::make_shared<int>(games.size());
+        if (!quiet)
+            statusBar()->showMessage(QStringLiteral("Validating %1 mods…").arg(targets.size()));
+        for (const QString &game : games) {
+            carSpecs(game, false, [this, game, discCars, remaining, targets, quiet](const QList<CarSpec> &cars, const QString &) {
+                QSet<QString> labels;
+                for (const CarSpec &car : cars)
+                    labels.insert(car.label);
+                discCars->insert(game, labels);
+                if (--*remaining == 0)
+                    validateWithTools(targets, *discCars, quiet);
+            });
+        }
+#endif
+    }
+
+    void validateWithTools(const QList<ValidationTarget> &targets, const QHash<QString, QSet<QString>> &discCars, bool quiet)
+    {
+        // The game's own tool, when it is installed, loads each folder's cars (gt3tool / gt4tool modcar <disc> <folder>).
+        struct Job { QString tool, disc, folder; int target; };
+        auto jobs = std::make_shared<QList<Job>>();
+        auto toolErrors = std::make_shared<QHash<int, QStringList>>();
+        for (int i = 0; i < targets.size(); ++i) {
+            const auto &target = targets[i];
+            const QString tool = QStandardPaths::findExecutable(target.game == QStringLiteral("gt3r") ? QStringLiteral("gt3tool") :
+                target.game == QStringLiteral("specii") ? QStringLiteral("gt4tool-specii") : QStringLiteral("gt4tool"));
+            const QString disc = knownDisc(target.game);
+            for (const QString &folder : target.folders)
+                if (!tool.isEmpty() && !disc.isEmpty() && QDir(folder).exists(QStringLiteral("cars")))
+                    jobs->append({tool, disc, folder, i});
+        }
+        auto finish = [this, targets, discCars, quiet, toolErrors] {
+            int bad = 0;
+            QStringList lines;
+            for (int i = 0; i < targets.size(); ++i) {
+                const auto &target = targets[i];
+                QStringList own;
+                const QSet<QString> cars = discCars.value(target.game);
+                for (const QString &folder : target.folders) {
+                    for (const ModFinding &finding : checkModFolder(folder, target.game, cars.isEmpty() ? nullptr : &cars)) {
+                        const QString where = QFileInfo(folder).fileName() + (finding.file.isEmpty() ? QString() : u'/' + finding.file);
+                        for (const QString &error : finding.errors)
+                            own.append(QStringLiteral("  ✗ %1: %2").arg(where, error));
+                        for (const QString &warning : finding.warnings)
+                            own.append(QStringLiteral("  ! %1: %2").arg(where, warning));
+                    }
+                }
+                for (const QString &error : toolErrors->value(i))
+                    own.append(QStringLiteral("  ✗ ") + error);
+                const bool failed = std::any_of(own.cbegin(), own.cend(), [](const QString &l) { return l.startsWith(QStringLiteral("  ✗")); });
+                bad += failed;
+                lines.append(QStringLiteral("%1 %2 (%3)").arg(failed ? QStringLiteral("✗") : own.isEmpty() ? QStringLiteral("✓") : QStringLiteral("!"),
+                                                             target.name, gameProfile(target.game).label));
+                lines += own;
+            }
+            statusBar()->showMessage(bad ? QStringLiteral("%1 of %2 mods have problems.").arg(bad).arg(targets.size()) :
+                                           QStringLiteral("Validated %1 mods: no problems found.").arg(targets.size()));
+            if (quiet && bad == 0)
+                return;
+            QStringList unchecked;
+            for (const auto &target : targets)
+                if (discCars.value(target.game).isEmpty() && !unchecked.contains(gameProfile(target.game).label))
+                    unchecked.append(gameProfile(target.game).label);
+            QDialog dialog(this);
+            dialog.setWindowTitle(quiet ? QStringLiteral("The installed mod has problems") : QStringLiteral("Validation report"));
+            dialog.resize(680, 520);
+            auto *layout = new QVBoxLayout(&dialog);
+            auto *summary = new QLabel(bad ? QStringLiteral("%1 of %2 mods have problems that can stop the game loading them (✗). "
+                                                            "Warnings (!) are things the game ignores.").arg(bad).arg(targets.size()) :
+                                             QStringLiteral("No problems found in %1 mods.").arg(targets.size()), &dialog);
+            summary->setWordWrap(true);
+            layout->addWidget(summary);
+            if (!unchecked.isEmpty()) {
+                auto *note = new QLabel(QStringLiteral("Donor cars were not checked for %1: choose its disc under Discs.").arg(unchecked.join(QStringLiteral(", "))), &dialog);
+                note->setWordWrap(true);
+                layout->addWidget(note);
+            }
+            auto *text = new QPlainTextEdit(lines.join(u'\n'), &dialog);
+            text->setReadOnly(true);
+            text->setAccessibleName(QStringLiteral("Validation report"));
+            layout->addWidget(text, 1);
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+            connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            layout->addWidget(buttons);
+            dialog.exec();
+        };
+        auto next = std::make_shared<std::function<void()>>();
+        *next = [this, jobs, toolErrors, finish, next] {
+            if (jobs->isEmpty()) {
+                finish();
+                *next = nullptr; // (breaks the cycle)
+                return;
+            }
+            const Job job = jobs->takeFirst();
+            auto *process = new QProcess(this);
+            process->setProcessChannelMode(QProcess::MergedChannels);
+            connect(process, &QProcess::finished, this, [process, job, toolErrors, next](int code, QProcess::ExitStatus status) {
+                const QString output = QString::fromUtf8(process->readAll());
+                process->deleteLater();
+                if (status != QProcess::NormalExit || code != 0) {
+                    QStringList tail = output.trimmed().split(u'\n');
+                    tail = tail.mid(qMax(0, tail.size() - 4));
+                    (*toolErrors)[job.target].append(QStringLiteral("%1: the game's tool could not load it (%2)%3").arg(
+                        QFileInfo(job.folder).fileName(), status != QProcess::NormalExit ? QStringLiteral("it crashed") : QStringLiteral("exit %1").arg(code),
+                        tail.isEmpty() ? QString() : QStringLiteral(": ") + tail.join(QStringLiteral(" / "))));
+                }
+                (*next)();
+            });
+            connect(process, &QProcess::errorOccurred, this, [process, next](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart) {
+                    process->deleteLater();
+                    (*next)();
+                }
+            });
+            QTimer::singleShot(120000, process, [process] { process->kill(); });
+            process->start(job.tool, {QStringLiteral("modcar"), job.disc, job.folder});
+        };
+        (*next)();
     }
 
     void runInstallOperation(const InstallRequest &request, bool acceptOverlap = false)
@@ -2172,6 +2531,14 @@ private:
                 refreshInstalled();
             if (code == 0 && !request.carPort.isEmpty() && request.operation == QStringLiteral("install"))
                 showCarsInstalled(request, result);
+            // Every install is validated: a report appears only when something would stop the game loading it.
+            if (code == 0 && request.operation == QStringLiteral("install")) {
+                const QString key = request.discCars.isEmpty() && !request.carPort.isEmpty() ? QStringLiteral("gt3r-") + request.entry.slug :
+                                                                                                installKey(request.entry);
+                for (const auto value : result.value(QStringLiteral("installed")).toArray())
+                    if (const auto item = value.toObject(); item.value(QStringLiteral("key")).toString() == key)
+                        validateMods({validationTarget(request.folder, item)}, true);
+            }
         });
     }
 
@@ -2407,6 +2774,7 @@ private:
     QListWidget *list_;
     QLabel *viewTitle_;
     QLabel *listTitle_;
+    QPushButton *validate_ = nullptr;
     QPushButton *discoverTab_;
     QPushButton *installedTab_;
     QPushButton *discsTab_;

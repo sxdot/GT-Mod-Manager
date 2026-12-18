@@ -15,7 +15,7 @@ import (
 
 func main() {
 	var opts installer.Options
-	flag.StringVar(&opts.Command, "operation", "list", "list, install, rollback, uninstall, rename, edit, or extract-update")
+	flag.StringVar(&opts.Command, "operation", "list", "list, install, rollback, uninstall, remove-cars, rename, edit, or extract-update")
 	flag.StringVar(&opts.ModsDir, "mods", "", "existing game mods directory")
 	flag.StringVar(&opts.Key, "key", "", "game and catalog slug")
 	flag.StringVar(&opts.Version, "version", "", "release version")
@@ -28,7 +28,7 @@ func main() {
 	flag.StringVar(&opts.TextureDumps, "dumps", "", "optional local PCSX2 dumps directory")
 	flag.BoolVar(&opts.DiscCars, "disc-cars", false, "install: cars of the other game's disc (-other-disc), converted by -car-port")
 	flag.StringVar(&opts.OtherDisc, "other-disc", "", "disc-cars: the other game's disc image (Gran Turismo 3 for GT4 Revisited, 4 for GT3 Revisited)")
-	cars := flag.String("cars", "", "disc-cars: comma-separated car labels (course labels for a disc-courses key) of the other disc, or all")
+	cars := flag.String("cars", "", "disc-cars: comma-separated car labels (course labels for a disc-courses key) of the other disc, or all; remove-cars: the car file names (cars/<name>.ini) to remove")
 	flag.StringVar(&opts.Name, "name", "", "rename: the disc set's new folder name")
 	flag.StringVar(&opts.Folder, "folder", "", "edit: the mod's folder name")
 	flag.StringVar(&opts.File, "file", "", "edit: the car file in the mod (cars/<label>.ini)")

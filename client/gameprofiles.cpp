@@ -17,11 +17,25 @@ const GameProfile gt4{
     QStringLiteral("GT4R_DATA_DIR"), QStringLiteral("gt4r"),
     {QStringLiteral("org.gt4revisited.gt4r"), QStringLiteral("org.gt4revisited.gt4r.debug")}, QStringLiteral("gt3r")
 };
+// GT4 SpecII Revisited keeps its data, mods folder included, where GT4 Revisited does (GT4R_DATA_DIR, else GT4Revisited).
+const GameProfile specii{
+    QStringLiteral("specii"), QStringLiteral("GT4 SpecII Revisited"), QStringLiteral("GT4Revisited"),
+    QStringLiteral("GT4R_DATA_DIR"), QStringLiteral("gt4r-specii"), {}, QString()
+};
 }
 
 const GameProfile &gameProfile(const QString &key)
 {
-    return key == gt3.key ? gt3 : gt4;
+    return key == gt3.key ? gt3 : key == specii.key ? specii : gt4;
+}
+
+QStringList gameKeys()
+{
+#ifdef Q_OS_ANDROID
+    return {gt3.key, gt4.key}; // SpecII's own Android folder is not supported yet
+#else
+    return {gt3.key, gt4.key, specii.key};
+#endif
 }
 
 QString GameProfile::modsDirectory() const

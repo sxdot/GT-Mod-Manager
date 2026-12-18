@@ -1,5 +1,6 @@
 #include "carfile.h"
 #include "carpages.h"
+#include "modcheck.h"
 #include "theme.h"
 
 #include <QApplication>
@@ -219,5 +220,26 @@ int main(int argc, char **argv)
     CHECK(carProblems(scratch, u"gt3r"_s).isEmpty());
     CHECK(read(mods + u"/my_car/"_s + scratch.value(u"dealer"_s, u"thumb"_s)) == u"thumb of fast_01"_s);
     CHECK(QFileInfo(mods + u"/my_car/models"_s).isDir() && CarFile(read(mods + u"/my_car/mod.ini"_s)).value(u"mod"_s, u"name"_s) == u"My Car"_s);
+    // Validate: a missing picture, a donor not on the disc, and a folder without mod.ini.
+    {
+        QTemporaryDir root;
+        const QString mod = root.filePath(u"check"_s);
+        QDir().mkpath(mod + u"/cars"_s);
+        QDir().mkpath(mod + u"/images"_s);
+        auto write = [](const QString &path, const QByteArray &text) { QFile f(path); f.open(QIODevice::WriteOnly); f.write(text); };
+        write(mod + u"/mod.ini"_s, "[mod]\nname = Check\n");
+        write(mod + u"/images/Good.png"_s, "png");
+        write(mod + u"/cars/fine.ini"_s, "[car]\nlabel = fine\nname = Fine\ndonor = on_disc\n[dealer]\nthumb = images/Good.png\n");
+        write(mod + u"/cars/bad.ini"_s, "[car]\nlabel = bad\nname = Bad\ndonor = elsewhere\n[dealer]\nthumb = images/missing.png\npicture = images/good.png\n");
+        const QSet<QString> disc{u"on_disc"_s};
+        const QList<ModFinding> found = checkModFolder(mod, u"gt4r"_s, &disc);
+        CHECK(found.size() == 1 && found[0].file == u"cars/bad.ini"_s);
+        if (found.size() == 1) {
+            CHECK(found[0].errors.join(u' ').contains(u"images/missing.png"_s) && found[0].errors.join(u' ').contains(u"elsewhere"_s));
+            CHECK(found[0].warnings.join(u' ').contains(u"capital letters"_s));
+        }
+        QFile::remove(mod + u"/mod.ini"_s);
+        CHECK(!checkModFolder(mod, u"specii"_s).isEmpty() && checkModFolder(mod, u"specii"_s)[0].file.isEmpty());
+    }
     return failures ? 1 : 0;
 }
