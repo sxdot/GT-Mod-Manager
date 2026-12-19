@@ -216,7 +216,7 @@ private:
         const QUrl page(release.value(QStringLiteral("html_url")).toString());
 
         mode_ = updateMode();
-        const QString suffix = mode_ == Mode::AppImage     ? QStringLiteral("-linux-x86_64.AppImage")
+        const QString suffix = mode_ == Mode::AppImage     ? QStringLiteral("x86_64.AppImage") // GTModManager-x86_64.AppImage, as releases name it
                                : mode_ == Mode::WindowsZip ? QStringLiteral("-windows-x64.zip")
                                                             : QString();
         if (mode_ != Mode::Notify) {
