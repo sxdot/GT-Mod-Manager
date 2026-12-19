@@ -116,6 +116,9 @@ func main() {
 	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.CarPackagesSchema + database.SpecIITimesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
+	if err := database.MigrateUsers(context.Background(), db); err != nil {
+		log.Fatal("Users table migration failed: ", err)
+	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {
 		log.Fatal("Race table migration failed: ", err)
 	}
@@ -126,6 +129,12 @@ func main() {
 		switch os.Args[1] {
 		case "create-admin":
 			if err := createAdmin(db, os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+
+		case "set-moderator":
+			if err := setModerator(db, os.Args[2:]); err != nil {
 				log.Fatal(err)
 			}
 			return

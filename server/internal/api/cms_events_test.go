@@ -42,6 +42,10 @@ func TestCMSEventsAndNavigation(t *testing.T) {
 		return token
 	}
 	contributor, admin := session("contributor"), session("admin")
+	moderator := session("contributor-moderator")
+	if _, err = db.Exec(`UPDATE users SET role = 'contributor', moderator = 1 WHERE username = 'contributor-moderator'`); err != nil {
+		t.Fatal(err)
+	}
 	const origin = "https://gtmods.example.com"
 	a := &CMSAPI{Auth: &AuthAPI{DB: db, PublicURL: origin}, DiscordEnabled: true}
 	mux := http.NewServeMux()
@@ -90,6 +94,11 @@ func TestCMSEventsAndNavigation(t *testing.T) {
 	}
 	request("GET", "/admin/moderation", "", "", nil, 404)
 	request("GET", "/admin/moderation", contributor, "", nil, 404)
+	// a moderator has the submission queue, though not the catalog editor or the CMS's other pages
+	request("GET", "/admin/moderation", moderator, "", nil, 200)
+	request("GET", "/admin/catalog", moderator, "", nil, 404)
+	request("GET", "/api/v1/admin/catalog", moderator, "", nil, 403)
+	request("GET", "/api/v1/admin/events", moderator, "", nil, 403)
 	moderation := string(request("GET", "/admin/moderation", admin, "", nil, 200))
 	if !strings.Contains(moderation, `id="moderation-dialog"`) {
 		t.Fatal("CMS moderation link has no page")

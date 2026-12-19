@@ -26,13 +26,14 @@ func speciiServer(t *testing.T) (*http.ServeMux, *sql.DB) {
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, email TEXT, password_hash TEXT, role TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+	if _, err := db.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, email TEXT, password_hash TEXT, role TEXT, moderator INTEGER NOT NULL DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
 		CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER, expires_at DATETIME);
-		INSERT INTO users (id, username, email, password_hash, role) VALUES (1, 'boss', 'b@example.com', '', 'admin'), (2, 'user', 'u@example.com', '', 'contributor');` +
+		INSERT INTO users (id, username, email, password_hash, role) VALUES (1, 'boss', 'b@example.com', '', 'admin'), (2, 'user', 'u@example.com', '', 'contributor');
+		INSERT INTO users (id, username, email, password_hash, role, moderator) VALUES (3, 'mod', 'm@example.com', '', 'contributor', 1);` +
 		database.SpecIITimesSchema); err != nil {
 		t.Fatal(err)
 	}
-	for id, token := range map[int64]string{1: "admin-token", 2: "user-token"} {
+	for id, token := range map[int64]string{1: "admin-token", 2: "user-token", 3: "moderator-token"} {
 		if err := database.CreateSession(t.Context(), db, id, auth.HashSessionToken(token), time.Now().Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +181,18 @@ func TestSpecIITimeRemoval(t *testing.T) {
 	if a, b, c := remove("", speciiOrigin, ""), remove("user-token", speciiOrigin, ""), remove("admin-token", "https://evil.example", ""); a != 401 || b != 403 || c != 403 {
 		t.Fatalf("removal without the right: %d %d %d", a, b, c)
 	}
-	if code := remove("admin-token", speciiOrigin, "?ban=1"); code != 200 {
+	held := func(token string) int {
+		r := httptest.NewRequest("GET", "/api/v1/admin/specii/held", nil)
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: token})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code
+	}
+	if a, b := held("user-token"), held("moderator-token"); a != 403 || b != 200 {
+		t.Fatalf("held times for a contributor and a moderator: %d %d", a, b)
+	}
+	// a moderator may ban, as an administrator may
+	if code := remove("moderator-token", speciiOrigin, "?ban=1"); code != 200 {
 		t.Fatalf("ban: %d", code)
 	}
 	if got := speciiGet(t, mux, ""); len(got) != 0 {

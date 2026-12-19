@@ -197,7 +197,8 @@
         form.addEventListener("submit", event => event.preventDefault());
         load();
         const me = await fetch("/api/v1/auth/me", {cache: "no-store"}).catch(() => null);
-        if (me && me.ok && (await me.json()).role === "admin") {
+        const user = me && me.ok ? await me.json() : null;
+        if (user && (user.role === "admin" || user.moderator)) {
             admin = true;
             load();
             loadHeld();

@@ -28,7 +28,7 @@ func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/admin/event-notifications/{id}/retry", a.retryEventNotification)
 	mux.HandleFunc("GET /admin/catalog", a.page)
 	mux.HandleFunc("GET /admin/moderation", func(w http.ResponseWriter, r *http.Request) {
-		if (&AnalyticsAPI{Auth: a.Auth}).pageAdmin(r) == nil {
+		if !a.Auth.sessionUser(r).CanModerate() {
 			http.NotFound(w, r)
 			return
 		}

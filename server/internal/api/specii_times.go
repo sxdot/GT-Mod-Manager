@@ -135,7 +135,7 @@ func (a *SpecIITimesAPI) board(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Unknown track or car")
 		return
 	}
-	if user := a.Auth.sessionUser(r); user != nil && user.Role == "admin" {
+	if user := a.Auth.sessionUser(r); user.CanModerate() {
 		filter.Details = true
 	}
 	times, err := database.SpecIIBoard(r.Context(), a.Auth.DB, filter)
@@ -274,7 +274,7 @@ func (a *SpecIITimesAPI) submit(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"saved": out.Saved, "held": out.Held, "rank": out.Rank})
 }
 
-// admin: whether the request is an administrator's (answered when not); writes must come from the site's own pages.
+// admin: whether the request is an administrator's or a moderator's (answered when not); writes must come from the site's own pages.
 func (a *SpecIITimesAPI) admin(w http.ResponseWriter, r *http.Request, write bool) bool {
 	if write && (a.Auth.PublicURL == "" || r.Header.Get("Origin") != a.Auth.PublicURL) {
 		fail(w, 403, "Invalid request origin")
@@ -284,8 +284,8 @@ func (a *SpecIITimesAPI) admin(w http.ResponseWriter, r *http.Request, write boo
 	if user == nil {
 		return false
 	}
-	if user.Role != "admin" {
-		fail(w, 403, "Administrator access required")
+	if !user.CanModerate() {
+		fail(w, 403, "Moderator access required")
 		return false
 	}
 	return true

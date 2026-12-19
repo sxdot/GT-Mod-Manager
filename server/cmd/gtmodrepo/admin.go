@@ -88,3 +88,19 @@ func createAdmin(db *sql.DB, args []string) error {
 
 	return nil
 }
+
+// setModerator: gtmodrepo set-moderator <username> on|off
+func setModerator(db *sql.DB, args []string) error {
+	if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
+		return fmt.Errorf("usage: gtmodrepo set-moderator <username> on|off")
+	}
+	found, err := database.SetModerator(context.Background(), db, strings.TrimSpace(args[0]), args[1] == "on")
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("no user named %q", args[0])
+	}
+	fmt.Printf("%s: moderator %s\n", args[0], args[1])
+	return nil
+}

@@ -29,15 +29,20 @@ async function refreshAccount() {
 
         accountName.textContent =
             user.username +
-            (user.role === "admin" ? " (Admin)" : "");
+            (user.role === "admin" ? " (Admin)" : user.moderator ? " (Moderator)" : "");
 
         loginButton.hidden = true;
         document.getElementById("register-button").hidden = true;
         logoutButton.hidden = false;
-        document.getElementById("cms-link").hidden = user.role !== "admin";
+        const moderates = user.role === "admin" || user.moderator;
+        const cmsLink = document.getElementById("cms-link");
+        // A moderator's link goes to the submission queue: the catalog editor is the administrator's.
+        cmsLink.hidden = !moderates;
+        cmsLink.href = user.role === "admin" ? "/admin/catalog" : "/admin/moderation";
+        cmsLink.textContent = user.role === "admin" ? "CMS" : "Moderation";
         submissionsButton.hidden = false;
         await refreshUploadAvailability(user.role);
-        if (user.role === "admin" && location.pathname === "/admin/moderation" && !moderationDialog.open) {
+        if (moderates && location.pathname === "/admin/moderation" && !moderationDialog.open) {
             moderationDialog.showModal();
             loadModeration();
         }

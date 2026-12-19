@@ -52,8 +52,8 @@ func (a *ModerationAPI) requireAdmin(w http.ResponseWriter, r *http.Request) *da
 	if user == nil {
 		return nil
 	}
-	if user.Role != "admin" {
-		fail(w, 403, "Administrator access required")
+	if !user.CanModerate() {
+		fail(w, 403, "Moderator access required")
 		return nil
 	}
 	return user

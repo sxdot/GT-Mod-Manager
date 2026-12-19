@@ -12,6 +12,33 @@ type User struct {
 	Email        string `json:"email"`
 	PasswordHash string `json:"-"`
 	Role         string `json:"role"`
+	// Moderator: may review mod submissions and SpecII leaderboard times, though not edit the catalog or see analytics.
+	Moderator bool `json:"moderator"`
+}
+
+// CanModerate: whether the user may review submissions and leaderboard times (administrators and moderators).
+func (u *User) CanModerate() bool {
+	return u != nil && (u.Role == "admin" || u.Moderator)
+}
+
+// MigrateUsers adds the moderator flag to a users table made before it.
+func MigrateUsers(ctx context.Context, db *sql.DB) error {
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'moderator'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	_, err := db.ExecContext(ctx, `ALTER TABLE users ADD COLUMN moderator INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
+// SetModerator gives a user moderator access or takes it away; it reports whether such a user exists.
+func SetModerator(ctx context.Context, db *sql.DB, username string, on bool) (bool, error) {
+	result, err := db.ExecContext(ctx, `UPDATE users SET moderator = ? WHERE username = ? COLLATE NOCASE`, on, username)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 func CreateUser(
@@ -40,7 +67,7 @@ func FindUser(
 	var user User
 
 	err := db.QueryRowContext(ctx, `
-		SELECT id, username, email, password_hash, role
+		SELECT id, username, email, password_hash, role, moderator
 		FROM users
 		WHERE username = ? COLLATE NOCASE
 		   OR email = ? COLLATE NOCASE
@@ -51,6 +78,7 @@ func FindUser(
 		&user.Email,
 		&user.PasswordHash,
 		&user.Role,
+		&user.Moderator,
 	)
 
 	if err != nil {
@@ -85,7 +113,7 @@ func FindSessionUser(
 
 	err := db.QueryRowContext(ctx, `
 		SELECT u.id, u.username, u.email,
-		       u.password_hash, u.role
+		       u.password_hash, u.role, u.moderator
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ?
@@ -96,6 +124,7 @@ func FindSessionUser(
 		&user.Email,
 		&user.PasswordHash,
 		&user.Role,
+		&user.Moderator,
 	)
 
 	if err != nil {
