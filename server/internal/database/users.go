@@ -157,3 +157,24 @@ func DeleteExpiredSessions(
 
 	return err
 }
+
+// SetPassword replaces a user's password hash and ends their sessions; it reports whether such a user exists.
+func SetPassword(ctx context.Context, db *sql.DB, username, passwordHash string) (bool, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var id int64
+	err = tx.QueryRowContext(ctx, `UPDATE users SET password_hash = ? WHERE username = ? COLLATE NOCASE RETURNING id`, passwordHash, username).Scan(&id)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}

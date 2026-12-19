@@ -104,3 +104,40 @@ func setModerator(db *sql.DB, args []string) error {
 	fmt.Printf("%s: moderator %s\n", args[0], args[1])
 	return nil
 }
+
+// setPassword: gtmodrepo set-password <username>. Asks for the new password twice and signs the user out everywhere,
+// for someone who has forgotten theirs (the site has no reset by email).
+func setPassword(db *sql.DB, args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: gtmodrepo set-password <username>")
+	}
+	username := strings.TrimSpace(args[0])
+	fmt.Printf("New password for %s: ", username)
+	password, err := term.ReadPassword(int(syscall.Stdin))
+	fmt.Println()
+	if err != nil {
+		return err
+	}
+	fmt.Print("Confirm password: ")
+	confirmation, err := term.ReadPassword(int(syscall.Stdin))
+	fmt.Println()
+	if err != nil {
+		return err
+	}
+	if string(password) != string(confirmation) {
+		return fmt.Errorf("passwords do not match")
+	}
+	hash, err := auth.HashPassword(string(password))
+	if err != nil {
+		return err
+	}
+	found, err := database.SetPassword(context.Background(), db, username, hash)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("no user named %q", username)
+	}
+	fmt.Printf("Password for %s changed; their old sessions were signed out\n", username)
+	return nil
+}

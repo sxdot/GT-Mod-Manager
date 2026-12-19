@@ -133,6 +133,12 @@ func main() {
 			}
 			return
 
+		case "set-password":
+			if err := setPassword(db, os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+
 		case "set-moderator":
 			if err := setModerator(db, os.Args[2:]); err != nil {
 				log.Fatal(err)
