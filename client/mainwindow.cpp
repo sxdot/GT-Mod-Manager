@@ -345,6 +345,12 @@ protected:
     }
 
 private:
+    // A site mod's game as the site names it: GT4 Revisited's mods also work with GT4 SpecII Revisited.
+    static QString catalogGameLabel(const QString &game)
+    {
+        return game == QStringLiteral("gt4r") ? QStringLiteral("GT4-Revisited/GT4 SpecII Revisited") : gameProfile(game).label;
+    }
+
     void loadSettingsStats(QLabel *gt3, QLabel *gt4)
     {
         for (const auto &row : {qMakePair(QStringLiteral("gt3r"), QPointer<QLabel>(gt3)),
@@ -482,8 +488,11 @@ private:
         game_->setObjectName(QStringLiteral("filters"));
         game_->setAccessibleName(QStringLiteral("Game filter"));
         addFilter(game_, QStringLiteral("All games"));
-        for (const QString &key : gameKeys())
+        for (const QString &key : gameKeys()) {
             addFilter(game_, gameProfile(key).label, key);
+            if (key == QStringLiteral("gt4r")) // as on the site: GT4 Revisited's mods play in SpecII too
+                game_->item(game_->count() - 1)->setToolTip(QStringLiteral("Also works with GT4 SpecII Revisited"));
+        }
         game_->setCurrentRow(0);
         game_->setFixedHeight(28 + 26 * gameKeys().size());
         filters->addWidget(game_);
@@ -1189,7 +1198,7 @@ private:
                 entries_.append(entry);
                 const QString makeLabel = object.value(QStringLiteral("make_label")).toString().left(40);
                 list_->addItem(entry.name + QStringLiteral("\n") + entry.version + QStringLiteral(" · ") +
-                               gameProfile(entry.game).label + QStringLiteral(" · ") + entry.category +
+                               catalogGameLabel(entry.game) + QStringLiteral(" · ") + entry.category +
                                (makeLabel.isEmpty() ? QString() : QStringLiteral(" · ") + makeLabel));
             }
             next_ = reply->rawHeader(QByteArrayLiteral("X-GTMods-Next-Cursor"));
@@ -1215,7 +1224,7 @@ private:
 
         const auto *entry = selection();
         title_->setText(entry ? entry->name : QStringLiteral("Select a mod"));
-        const QString gameLabel = entry ? gameProfile(entry->game).label : QString();
+        const QString gameLabel = entry ? catalogGameLabel(entry->game) : QString();
         meta_->setText(entry && !entry->category.isEmpty() ?
             gameLabel + QStringLiteral(" · ") + entry->category : gameLabel);
         description_ = entry ? entry->description : QString();
