@@ -188,7 +188,9 @@ private:
     static bool newer(const QString &a, const QString &b)
     {
         int ai = 0, bi = 0;
-        const QVersionNumber va = QVersionNumber::fromString(a, &ai), vb = QVersionNumber::fromString(b, &bi);
+        // normalized(): trailing zeros dropped, so the tag v1.6.0 equals the app's own "1.6" (Qt counts 1.6.0 > 1.6)
+        const QVersionNumber va = QVersionNumber::fromString(a, &ai).normalized(),
+                             vb = QVersionNumber::fromString(b, &bi).normalized();
         if (va.isNull() || vb.isNull())
             return false;
         if (const int c = QVersionNumber::compare(va, vb); c != 0)
