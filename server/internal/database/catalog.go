@@ -73,13 +73,15 @@ func Catalog(ctx context.Context, db *sql.DB, f CatalogFilter, before int64) ([]
 }
 
 // PublicModCounts returns how many mods each game shows publicly: approved, not hidden,
-// with at least one approved version (the same rule the catalog uses).
+// with at least one approved version (the same rule the catalog uses). GT4 Rebadged mods are left out: they are
+// rebadges of cars already counted, so they do not add to the home page totals.
 func PublicModCounts(ctx context.Context, db *sql.DB) (map[string]int, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT m.game, COUNT(*) FROM mods m
 		WHERE m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)
 		  AND EXISTS(SELECT 1 FROM mod_versions v WHERE v.mod_id=m.id AND v.status='approved')
-		GROUP BY m.game`)
+		  AND gtmods_collection(m.name) != ?
+		GROUP BY m.game`, RebadgedCollection)
 	if err != nil {
 		return nil, err
 	}

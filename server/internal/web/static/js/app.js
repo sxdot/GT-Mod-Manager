@@ -135,7 +135,7 @@ document.querySelectorAll("[data-game]").forEach(button => {
         const titles = {
             all: "Latest modifications",
             gt3r: "GT3-Revisited modifications",
-            gt4r: "GT4-Revisited modifications"
+            gt4r: "GT4-Revisited/GT4 SpecII Revisited modifications"
         };
 
         document.getElementById("catalog-title").textContent =
