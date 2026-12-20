@@ -1,5 +1,12 @@
 # Development status
 
+## December 20, 2026: GT Mod Manager 1.7
+
+- Updater: versions compared with trailing zeros dropped, so the tag v1.6.0 is no longer offered to the app's own "1.6";
+  Linux AppImage found by the name releases give it (`GTModManager-x86_64.AppImage`).
+- GT4 Revisited mods are labelled "GT4-Revisited/GT4 SpecII Revisited" in the catalog; the GT4-Revisited filter's tooltip
+  says they also work with SpecII. The site's home counts skip the GT4 Rebadged collection.
+
 ## December 18, 2026: GT Mod Manager 1.6
 
 - GT4 SpecII Revisited is a game of its own (desktop): sidebar, Installed, folders and its own disc (the Online Public
