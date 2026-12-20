@@ -22,11 +22,11 @@ func TestLiveModCounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`CREATE TABLE mods(id INTEGER PRIMARY KEY,game TEXT,status TEXT);
+	exec(`CREATE TABLE mods(id INTEGER PRIMARY KEY,game TEXT,status TEXT,name TEXT);
  CREATE TABLE mod_versions(id INTEGER PRIMARY KEY,mod_id INTEGER,status TEXT);
  CREATE TABLE mod_editor_state(mod_id INTEGER PRIMARY KEY,hidden INTEGER);
- INSERT INTO mods VALUES(1,'gt3r','pending'),(2,'gt4r','approved');
- INSERT INTO mod_versions VALUES(1,1,'pending'),(2,2,'approved');`)
+ INSERT INTO mods VALUES(1,'gt3r','pending','Car'),(2,'gt4r','approved','Car'),(3,'gt4r','approved','Nissan Skyline (GT4 Rebadged)');
+ INSERT INTO mod_versions VALUES(1,1,'pending'),(2,2,'approved'),(5,3,'approved');`)
 	mux := http.NewServeMux()
 	if err := RegisterRoutes(mux, db); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestLiveModCounts(t *testing.T) {
 	check(1, 1)
 	exec(`DELETE FROM mod_versions WHERE mod_id=1`)
 	check(0, 1)
-	exec(`DELETE FROM mods WHERE id=2`)
+	exec(`DELETE FROM mods WHERE id IN (2,3)`)
 	check(0, 0)
 	db.Close()
 	w := httptest.NewRecorder()
