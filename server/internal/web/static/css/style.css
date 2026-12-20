@@ -1058,3 +1058,5 @@ dialog .checkbox-label input {
 .app-download small { font-size: 11px; color: #d7e6ff; font-variant-numeric: tabular-nums; }
 .app-download:hover { filter: brightness(1.1); transform: translateY(-1px); }
 .app-download:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
+
+.filter-note { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
