@@ -14,6 +14,7 @@
         .range { display: flex; gap: 6px; flex-wrap: wrap; }
         .range button { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
         .range button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .section-title { margin: 22px 0 10px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
         .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
         .stat, .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
         .stat .label { color: var(--muted); font-size: 13px; }
@@ -52,7 +53,7 @@
         <div>
             <div class="eyebrow">ADMINISTRATOR</div>
             <h1>Site analytics</h1>
-            <p class="note">Human page views only; bots and scripts are counted separately. Visitors are unique IP addresses. Days are in UTC. Totals include Mod Manager, GT3 Revisited Web and GT4 SpecII Revisited. SpecII download clicks are anonymous redirect requests, not confirmed completed downloads.</p>
+            <p class="note">Human page views only; bots and scripts are counted separately. Visitors are unique IP addresses. Days are in UTC. Views are for the whole site: GT4 SpecII Revisited, GT Mod Manager and GT3 Revisited Web together. Download clicks count people pressing a download button (bots aren't counted); they are not confirmed completed downloads.</p>
         </div>
         <div class="range" role="group" aria-label="Time range">
             <button data-days="1">24h</button>
@@ -73,17 +74,10 @@
         <div class="stat"><div class="label">All-time views</div><div class="value" id="s-all">–</div></div>
     </section>
 
-    <section class="stats" aria-label="Views by site in the selected time range">
-        <div class="stat"><div class="label">GT Mod Manager views</div><div class="value" id="s-mod-manager">–</div></div>
-        <div class="stat"><div class="label">GT3 Revisited Web views</div><div class="value" id="s-gt3-web">–</div></div>
-        <div class="stat"><div class="label">GT4 SpecII Revisited views</div><div class="value" id="s-specii">–</div></div>
-    </section>
-
-    <section class="stats" aria-label="GT4 SpecII Revisited download clicks">
-        <div class="stat"><div class="label">SpecII Windows clicks</div><div class="value" id="s-specii-windows">–</div></div>
-        <div class="stat"><div class="label">SpecII Linux clicks</div><div class="value" id="s-specii-linux">–</div></div>
-        <div class="stat"><div class="label">SpecII Android clicks</div><div class="value" id="s-specii-android">–</div></div>
-    </section>
+    <h2 class="section-title">GT4 SpecII Revisited downloads</h2>
+    <section class="stats" id="downloads-specii" aria-label="GT4 SpecII Revisited download clicks"></section>
+    <h2 class="section-title">GT Mod Manager downloads</h2>
+    <section class="stats" id="downloads-mod-manager" aria-label="GT Mod Manager download clicks"></section>
 
     <section class="panel chart">
         <h2>Traffic over time</h2>
@@ -221,12 +215,16 @@ function chart(daily, days) {
     $("chart").replaceChildren(svg);
 }
 
-async function load(days) {
+let loading = false;
+async function load(days, auto = false) {
+    // The minute's refresh leaves a load that is still running alone; a new range replaces it.
+    if (auto && loading) return;
     current?.abort();
-    current = new AbortController();
+    const controller = current = new AbortController();
+    loading = true;
     document.querySelectorAll(".range button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.days === String(days))));
     try {
-        const response = await fetch(`/api/v1/admin/analytics?days=${days}`, { credentials: "same-origin", signal: current.signal });
+        const response = await fetch(`/api/v1/admin/analytics?days=${days}`, { credentials: "same-origin", signal: controller.signal });
         if (response.status === 401 || response.status === 403) { location.href = "/"; return; }
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
         const s = await response.json();
@@ -237,14 +235,22 @@ async function load(days) {
         $("s-visitors-today").textContent = fmt.format(s.visitorsToday);
         $("s-bots").textContent = fmt.format(s.botViews);
         $("s-all").textContent = fmt.format(s.allTimeViews);
-        const sites = new Map((s.sites || []).map((site) => [site.label, site.views]));
-        $("s-mod-manager").textContent = fmt.format(sites.get("GT Mod Manager") || 0);
-        $("s-gt3-web").textContent = fmt.format(sites.get("GT3 Revisited Web") || 0);
-        $("s-specii").textContent = fmt.format(sites.get("GT4 SpecII Revisited") || 0);
-        const speciiClicks = new Map((s.speciiDownloadClicks || []).map((click) => [click.label, click.views]));
-        $("s-specii-windows").textContent = fmt.format(speciiClicks.get("Windows") || 0);
-        $("s-specii-linux").textContent = fmt.format(speciiClicks.get("Linux") || 0);
-        $("s-specii-android").textContent = fmt.format(speciiClicks.get("Android") || 0);
+        for (const product of ["specii", "mod-manager"]) {
+            const shown = (s.downloads || []).filter((d) => d.product === product);
+            if (product === "specii") shown.push({ label: "All platforms", clicks: shown.reduce((sum, d) => sum + d.clicks, 0) });
+            $(`downloads-${product}`).replaceChildren(...shown.map((d) => {
+                const stat = document.createElement("div");
+                stat.className = "stat";
+                const label = document.createElement("div");
+                label.className = "label";
+                label.textContent = `${d.label} clicks`;
+                const value = document.createElement("div");
+                value.className = "value";
+                value.textContent = fmt.format(d.clicks);
+                stat.append(label, value);
+                return stat;
+            }));
+        }
         chart(s.daily || [], days);
         for (const key of ["countries", "cities", "browsers", "os", "devices", "pages", "referrers"]) bars(key, s[key]);
         rows("visitors", s.topVisitors, (v) => [[v.ip, "code"], [v.location], [v.browser], [v.os], [fmt.format(v.views), "num"], [when(v.lastSeen)]]);
@@ -253,6 +259,8 @@ async function load(days) {
         if (err.name === "AbortError") return;
         $("error").textContent = err.message;
         $("error").hidden = false;
+    } finally {
+        if (controller === current) loading = false;
     }
 }
 
@@ -261,7 +269,7 @@ load(30);
 setInterval(() => {
     if (document.visibilityState === "visible") {
         const active = document.querySelector('.range button[aria-pressed="true"]');
-        load(Number(active?.dataset.days || 30));
+        load(Number(active?.dataset.days || 30), true);
     }
 }, 60000);
 </script>

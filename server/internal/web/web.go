@@ -34,12 +34,6 @@ type homePage struct {
 	AppVersion    string
 }
 
-var specIIDownloadURLs = map[string]string{
-	"windows": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest",
-	"linux":   "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest",
-	"android": "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest",
-}
-
 func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	templates, err := template.New("").Funcs(template.FuncMap{
 		"gameName": func(game string) string {
@@ -153,19 +147,6 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 		if err := templates.ExecuteTemplate(w, "specii_times.html", page); err != nil {
 			log.Printf("Render SpecII leaderboards page: %v", err)
 		}
-	})
-
-	mux.HandleFunc("GET /gt4-re-specii/download/{platform}", func(w http.ResponseWriter, r *http.Request) {
-		platform := r.PathValue("platform")
-		target, ok := specIIDownloadURLs[platform]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if _, err := db.ExecContext(r.Context(), `INSERT INTO specii_download_clicks (platform) VALUES (?)`, platform); err != nil {
-			log.Printf("Record SpecII %s download click: %v", platform, err)
-		}
-		http.Redirect(w, r, target, http.StatusFound)
 	})
 
 	homeHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

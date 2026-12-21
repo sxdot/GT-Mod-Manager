@@ -3,6 +3,9 @@ package analytics
 import (
 	"context"
 	"database/sql"
+	"sort"
+	"strings"
+	"time"
 )
 
 type Count struct {
@@ -35,172 +38,201 @@ type RecentView struct {
 	Device   string `json:"device"`
 }
 
-type Summary struct {
-	Sites                []Count      `json:"sites"`
-	SpecIIDownloadClicks []Count      `json:"speciiDownloadClicks"`
-	Days                 int          `json:"days"`
-	Views                int64        `json:"views"`
-	Visitors             int64        `json:"visitors"`
-	ViewsToday           int64        `json:"viewsToday"`
-	VisitorsToday        int64        `json:"visitorsToday"`
-	BotViews             int64        `json:"botViews"`
-	AllTimeViews         int64        `json:"allTimeViews"`
-	Daily                []Day        `json:"daily"`
-	Pages                []Count      `json:"pages"`
-	Browsers             []Count      `json:"browsers"`
-	OS                   []Count      `json:"os"`
-	Devices              []Count      `json:"devices"`
-	Countries            []Count      `json:"countries"`
-	Cities               []Count      `json:"cities"`
-	Referrers            []Count      `json:"referrers"`
-	TopVisitors          []Visitor    `json:"topVisitors"`
-	Recent               []RecentView `json:"recent"`
+// DownloadCount is the clicks on one download button.
+type DownloadCount struct {
+	Download
+	Clicks int64 `json:"clicks"`
 }
 
-const locationExpr = `COALESCE(NULLIF(TRIM(
-	COALESCE(g.city, '') ||
-	CASE WHEN g.city <> '' AND g.region <> '' AND g.region <> g.city THEN ', ' || g.region ELSE '' END ||
-	CASE WHEN g.country <> '' AND (g.city <> '' OR g.region <> '') THEN ', ' ELSE '' END ||
-	COALESCE(g.country, '')), ''), 'Pending lookup')`
+type Summary struct {
+	Downloads     []DownloadCount `json:"downloads"`
+	Days          int             `json:"days"`
+	Views         int64           `json:"views"`
+	Visitors      int64           `json:"visitors"`
+	ViewsToday    int64           `json:"viewsToday"`
+	VisitorsToday int64           `json:"visitorsToday"`
+	BotViews      int64           `json:"botViews"`
+	AllTimeViews  int64           `json:"allTimeViews"`
+	Daily         []Day           `json:"daily"`
+	Pages         []Count         `json:"pages"`
+	Browsers      []Count         `json:"browsers"`
+	OS            []Count         `json:"os"`
+	Devices       []Count         `json:"devices"`
+	Countries     []Count         `json:"countries"`
+	Cities        []Count         `json:"cities"`
+	Referrers     []Count         `json:"referrers"`
+	TopVisitors   []Visitor       `json:"topVisitors"`
+	Recent        []RecentView    `json:"recent"`
+}
 
-// BuildSummary reports human (non-bot) traffic over the last days days.
-// Dates are UTC.
+// location is where an IP address was looked up to be, as the page shows it.
+func location(city, region, country string) string {
+	text := city
+	if city != "" && region != "" && region != city {
+		text += ", " + region
+	}
+	if country != "" && (city != "" || region != "") {
+		text += ", "
+	}
+	text = strings.TrimSpace(text + country)
+	if text == "" {
+		return "Pending lookup"
+	}
+	return text
+}
+
+// top is a tally's most counted labels, at most limit of them (ties in label order).
+func top(tally map[string]int64, limit int) []Count {
+	out := make([]Count, 0, len(tally))
+	for label, n := range tally {
+		out = append(out, Count{Label: label, Views: n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Views != out[j].Views {
+			return out[i].Views > out[j].Views
+		}
+		return out[i].Label < out[j].Label
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// BuildSummary reports human (non-bot) traffic over the last days days. Dates are UTC.
+//
+// It reads the range's views once and counts them here: a query per figure took the small VPS 20 s and more, held the
+// site's one database connection all that time, and was cancelled by the page's next refresh before it finished.
 func BuildSummary(ctx context.Context, db *sql.DB, days int) (*Summary, error) {
 	since := "-" + itoa(days) + " days"
 	s := &Summary{Days: days}
-	scalar := func(query string, dest *int64, args ...any) error {
-		return db.QueryRowContext(ctx, query, args...).Scan(dest)
-	}
-	for _, q := range []struct {
-		sql  string
-		dest *int64
-		args []any
-	}{
-		{`SELECT COUNT(*) FROM page_views WHERE is_bot = 0 AND viewed_at >= datetime('now', ?)`, &s.Views, []any{since}},
-		{`SELECT COUNT(DISTINCT ip) FROM page_views WHERE is_bot = 0 AND viewed_at >= datetime('now', ?)`, &s.Visitors, []any{since}},
-		{`SELECT COUNT(*) FROM page_views WHERE is_bot = 0 AND viewed_at >= date('now')`, &s.ViewsToday, nil},
-		{`SELECT COUNT(DISTINCT ip) FROM page_views WHERE is_bot = 0 AND viewed_at >= date('now')`, &s.VisitorsToday, nil},
-		{`SELECT COUNT(*) FROM page_views WHERE is_bot = 1 AND viewed_at >= datetime('now', ?)`, &s.BotViews, []any{since}},
-		{`SELECT COUNT(*) FROM page_views WHERE is_bot = 0`, &s.AllTimeViews, nil},
-	} {
-		if err := scalar(q.sql, q.dest, q.args...); err != nil {
-			return nil, err
-		}
-	}
+	now := time.Now().UTC()
+	today := now.Format("2006-01-02")
+	firstDay := now.AddDate(0, 0, -(days - 1)).Format("2006-01-02")
 
-	rows, err := db.QueryContext(ctx, `SELECT date(viewed_at), COUNT(*), COUNT(DISTINCT ip)
-		FROM page_views WHERE is_bot = 0 AND viewed_at >= date('now', ?)
-		GROUP BY 1 ORDER BY 1`, "-"+itoa(days-1)+" days")
+	rows, err := db.QueryContext(ctx, `SELECT p.viewed_at, p.path, p.ip, p.browser, p.os, p.device, p.referrer, p.is_bot,
+			COALESCE(g.city, ''), COALESCE(g.region, ''), COALESCE(g.country, '')
+		FROM page_views p LEFT JOIN ip_geo g ON g.ip = p.ip
+		WHERE p.viewed_at >= datetime('now', ?) ORDER BY p.id`, since)
 	if err != nil {
 		return nil, err
 	}
+	visitors := map[string]*Visitor{}
+	visitorsToday := map[string]bool{}
+	dayViews := map[string]int64{}
+	dayVisitors := map[string]map[string]bool{}
+	pages, browsers, systems, devices := map[string]int64{}, map[string]int64{}, map[string]int64{}, map[string]int64{}
+	countries, cities, referrers := map[string]int64{}, map[string]int64{}, map[string]int64{}
 	for rows.Next() {
-		var d Day
-		if err := rows.Scan(&d.Date, &d.Views, &d.Visitors); err != nil {
+		var at, path, ip, browser, system, device, referrer, city, region, country string
+		var bot bool
+		if err := rows.Scan(&at, &path, &ip, &browser, &system, &device, &referrer, &bot, &city, &region, &country); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		s.Daily = append(s.Daily, d)
-	}
-	rows.Close()
-
-	counts := func(expr string, limit int, join bool) ([]Count, error) {
-		from := "page_views p"
-		if join {
-			from += " LEFT JOIN ip_geo g ON g.ip = p.ip"
+		if bot {
+			s.BotViews++
+			continue
 		}
-		rows, err := db.QueryContext(ctx, `SELECT `+expr+` AS label, COUNT(*) AS n FROM `+from+`
-			WHERE p.is_bot = 0 AND p.viewed_at >= datetime('now', ?)
-			GROUP BY label ORDER BY n DESC LIMIT ?`, since, limit)
-		if err != nil {
-			return nil, err
+		s.Views++
+		day := at
+		if len(day) > 10 {
+			day = day[:10]
 		}
-		defer rows.Close()
-		out := []Count{}
-		for rows.Next() {
-			var c Count
-			if err := rows.Scan(&c.Label, &c.Views); err != nil {
-				return nil, err
+		if day >= today {
+			s.ViewsToday++
+			visitorsToday[ip] = true
+		}
+		if day >= firstDay {
+			dayViews[day]++
+			if dayVisitors[day] == nil {
+				dayVisitors[day] = map[string]bool{}
 			}
-			out = append(out, c)
+			dayVisitors[day][ip] = true
 		}
-		return out, rows.Err()
-	}
-	for _, c := range []struct {
-		dest  *[]Count
-		expr  string
-		limit int
-		join  bool
-	}{
-		{&s.Sites, "CASE WHEN p.path = '/gt4-re-specii' THEN 'GT4 SpecII Revisited' WHEN p.path IN ('/gt3', '/gt3/', '/gt3/index.html') THEN 'GT3 Revisited Web' ELSE 'GT Mod Manager' END", 3, false},
-		{&s.Pages, "p.path", 20, false},
-		{&s.Browsers, "p.browser", 12, false},
-		{&s.OS, "p.os", 12, false},
-		{&s.Devices, "p.device", 6, false},
-		{&s.Countries, "COALESCE(NULLIF(g.country, ''), 'Pending lookup')", 20, true},
-		{&s.Cities, locationExpr, 20, true},
-		{&s.Referrers, "COALESCE(NULLIF(p.referrer, ''), 'Direct / none')", 15, false},
-	} {
-		if *c.dest, err = counts(c.expr, c.limit, c.join); err != nil {
-			return nil, err
+		place := location(city, region, country)
+		pages[path]++
+		browsers[browser]++
+		systems[system]++
+		devices[device]++
+		if country == "" {
+			country = "Pending lookup"
 		}
-	}
-
-	clickCounts := map[string]int64{"Windows": 0, "Linux": 0, "Android": 0}
-	rows, err = db.QueryContext(ctx, `SELECT platform, COUNT(*) FROM specii_download_clicks
-		WHERE clicked_at >= datetime('now', ?) GROUP BY platform`, since)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var platform string
-		var count int64
-		if err := rows.Scan(&platform, &count); err != nil {
-			rows.Close()
-			return nil, err
+		countries[country]++
+		cities[place]++
+		if referrer == "" {
+			referrer = "Direct / none"
 		}
-		switch platform {
-		case "windows":
-			clickCounts["Windows"] = count
-		case "linux":
-			clickCounts["Linux"] = count
-		case "android":
-			clickCounts["Android"] = count
+		referrers[referrer]++
+		v := visitors[ip]
+		if v == nil {
+			v = &Visitor{IP: ip}
+			visitors[ip] = v
 		}
+		// rows come oldest first, so the last seen browser and OS are the visitor's latest
+		v.Views++
+		v.LastSeen, v.Browser, v.OS, v.Location = at, browser, system, place
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return nil, err
 	}
 	rows.Close()
-	s.SpecIIDownloadClicks = []Count{
-		{Label: "Windows", Views: clickCounts["Windows"]},
-		{Label: "Linux", Views: clickCounts["Linux"]},
-		{Label: "Android", Views: clickCounts["Android"]},
+
+	s.Visitors, s.VisitorsToday = int64(len(visitors)), int64(len(visitorsToday))
+	s.Daily = []Day{}
+	for day, n := range dayViews {
+		s.Daily = append(s.Daily, Day{Date: day, Views: n, Visitors: int64(len(dayVisitors[day]))})
+	}
+	sort.Slice(s.Daily, func(i, j int) bool { return s.Daily[i].Date < s.Daily[j].Date })
+	s.Pages, s.Browsers, s.OS, s.Devices = top(pages, 20), top(browsers, 12), top(systems, 12), top(devices, 6)
+	s.Countries, s.Cities, s.Referrers = top(countries, 20), top(cities, 20), top(referrers, 15)
+	s.TopVisitors = make([]Visitor, 0, len(visitors))
+	for _, v := range visitors {
+		s.TopVisitors = append(s.TopVisitors, *v)
+	}
+	sort.Slice(s.TopVisitors, func(i, j int) bool {
+		a, b := s.TopVisitors[i], s.TopVisitors[j]
+		if a.Views != b.Views {
+			return a.Views > b.Views
+		}
+		return a.IP < b.IP
+	})
+	if len(s.TopVisitors) > 25 {
+		s.TopVisitors = s.TopVisitors[:25]
 	}
 
-	rows, err = db.QueryContext(ctx, `SELECT p.ip, `+locationExpr+`, COUNT(*), MAX(p.viewed_at),
-		(SELECT browser FROM page_views WHERE ip = p.ip ORDER BY id DESC LIMIT 1),
-		(SELECT os FROM page_views WHERE ip = p.ip ORDER BY id DESC LIMIT 1)
-		FROM page_views p LEFT JOIN ip_geo g ON g.ip = p.ip
-		WHERE p.is_bot = 0 AND p.viewed_at >= datetime('now', ?)
-		GROUP BY p.ip ORDER BY COUNT(*) DESC LIMIT 25`, since)
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM page_views WHERE is_bot = 0`).Scan(&s.AllTimeViews); err != nil {
+		return nil, err
+	}
+
+	clicks := map[[2]string]int64{}
+	rows, err = db.QueryContext(ctx, `SELECT product, platform, COUNT(*) FROM download_clicks
+		WHERE clicked_at >= datetime('now', ?) GROUP BY product, platform`, since)
 	if err != nil {
 		return nil, err
 	}
-	s.TopVisitors = []Visitor{}
 	for rows.Next() {
-		var v Visitor
-		if err := rows.Scan(&v.IP, &v.Location, &v.Views, &v.LastSeen, &v.Browser, &v.OS); err != nil {
+		var product, platform string
+		var n int64
+		if err := rows.Scan(&product, &platform, &n); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		s.TopVisitors = append(s.TopVisitors, v)
+		clicks[[2]string{product, platform}] = n
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	rows.Close()
+	for _, d := range Downloads {
+		s.Downloads = append(s.Downloads, DownloadCount{Download: d, Clicks: clicks[[2]string{d.Product, d.Platform}]})
+	}
 
-	rows, err = db.QueryContext(ctx, `SELECT p.viewed_at, p.path, p.ip, `+locationExpr+`,
-		p.browser, p.os, p.device
+	rows, err = db.QueryContext(ctx, `SELECT p.viewed_at, p.path, p.ip,
+			COALESCE(g.city, ''), COALESCE(g.region, ''), COALESCE(g.country, ''),
+			p.browser, p.os, p.device
 		FROM page_views p LEFT JOIN ip_geo g ON g.ip = p.ip
 		WHERE p.is_bot = 0 ORDER BY p.id DESC LIMIT 50`)
 	if err != nil {
@@ -210,9 +242,11 @@ func BuildSummary(ctx context.Context, db *sql.DB, days int) (*Summary, error) {
 	s.Recent = []RecentView{}
 	for rows.Next() {
 		var v RecentView
-		if err := rows.Scan(&v.Time, &v.Path, &v.IP, &v.Location, &v.Browser, &v.OS, &v.Device); err != nil {
+		var city, region, country string
+		if err := rows.Scan(&v.Time, &v.Path, &v.IP, &city, &region, &country, &v.Browser, &v.OS, &v.Device); err != nil {
 			return nil, err
 		}
+		v.Location = location(city, region, country)
 		s.Recent = append(s.Recent, v)
 	}
 	return s, rows.Err()

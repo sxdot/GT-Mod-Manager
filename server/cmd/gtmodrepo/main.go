@@ -116,6 +116,9 @@ func main() {
 	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.CarPackagesSchema + database.SpecIITimesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
+	if err := analytics.MigrateDownloadClicks(context.Background(), db); err != nil {
+		log.Fatal("Download clicks migration failed: ", err)
+	}
 	if err := database.MigrateUsers(context.Background(), db); err != nil {
 		log.Fatal("Users table migration failed: ", err)
 	}
@@ -234,6 +237,7 @@ func main() {
 		})
 	})
 
+	analytics.RegisterDownloadRoutes(mux, db)
 	if err := web.RegisterRoutes(mux, db); err != nil {
 		log.Fatal("Website initialization failed: ", err)
 	}

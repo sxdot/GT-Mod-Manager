@@ -95,13 +95,6 @@ func TestGameViewsAndSiteBreakdown(t *testing.T) {
 	if summary.Views != 3 || summary.Visitors != 1 || summary.BotViews != 1 || summary.AllTimeViews != 4 {
 		t.Fatalf("wrong combined summary: %+v", summary)
 	}
-	sites := map[string]int64{}
-	for _, site := range summary.Sites {
-		sites[site.Label] = site.Views
-	}
-	if sites["GT3 Revisited Web"] != 2 || sites["GT Mod Manager"] != 1 {
-		t.Fatalf("wrong site counts: %v", sites)
-	}
 	if len(summary.Pages) != 2 {
 		t.Fatalf("assets or redirects counted as pages: %v", summary.Pages)
 	}
