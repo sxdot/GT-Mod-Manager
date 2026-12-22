@@ -2659,7 +2659,33 @@ private:
     // folder picker: its tree URI in the game's documents provider.
     static QJniObject androidContext() { return QJniObject(QNativeInterface::QAndroidApplication::context()); }
 
+    bool androidInstalled(const QString &key)
+    {
+        for (const QString &candidate : gameProfile(key).androidPackages)
+            if (QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "installed",
+                    "(Landroid/content/Context;Ljava/lang/String;)Z", androidContext().object(),
+                    QJniObject::fromString(candidate).object<jstring>()))
+                return true;
+        return false;
+    }
+
+    // GT4 Revisited's mods play in GT4 SpecII Revisited too. On Android the two are apps of their own with a folder each:
+    // a GT4 Revisited mod goes to GT4 Revisited's folder, else, for players with only SpecII, to SpecII's.
     QString gameFolder(const QString &key, bool choose)
+    {
+        if (key != QStringLiteral("gt4r"))
+            return ownGameFolder(key, choose);
+        const QString specii = QStringLiteral("specii");
+        if (QString folder = ownGameFolder(key, false); !folder.isEmpty())
+            return folder;
+        if (QString folder = ownGameFolder(specii, false); !folder.isEmpty())
+            return folder;
+        if (!choose)
+            return {};
+        return ownGameFolder(!androidInstalled(key) && androidInstalled(specii) ? specii : key, true);
+    }
+
+    QString ownGameFolder(const QString &key, bool choose)
     {
         const auto &game = gameProfile(key);
         QSettings settings;
@@ -2681,7 +2707,9 @@ private:
             }
         }
         if (package.isEmpty()) {
-            QMessageBox::information(this, game.label, QStringLiteral("%1 is not installed on this device.").arg(game.label));
+            QMessageBox::information(this, game.label, key == QStringLiteral("gt4r") ?
+                QStringLiteral("Neither GT4-Revisited nor GT4 SpecII Revisited is installed on this device.") :
+                QStringLiteral("%1 is not installed on this device.").arg(game.label));
             return {};
         }
         QMessageBox::information(this, QStringLiteral("Allow access to %1").arg(game.label),
@@ -2714,7 +2742,7 @@ private:
 
     void openGameFolder(const QString &key)
     {
-        const QString tree = gameFolder(key, true);
+        const QString tree = ownGameFolder(key, true);
         if (!tree.isEmpty() && !QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "view",
                 "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Z",
                 QNativeInterface::QAndroidApplication::context().object(), QJniObject::fromString(tree).object<jstring>(),

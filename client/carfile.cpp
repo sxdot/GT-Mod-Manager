@@ -61,7 +61,7 @@ bool tireSize(const QString &text, const QString &game)
     const int width = match.captured(1).toInt(), aspect = match.captured(2).toInt();
     const double rim = match.captured(3).toDouble();
     return width % 5 == 0 && aspect % 5 == 0 && width >= 100 && width <= 1275 && aspect >= 5 && aspect <= 100 && rim >= 10 &&
-        rim <= 25.5 && (game == u"gt4r"_s || rim == std::floor(rim));
+        rim <= 25.5 && (game != u"gt3r"_s || rim == std::floor(rim));
 }
 
 QStringList words(const QString &text)

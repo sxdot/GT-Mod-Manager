@@ -19,5 +19,5 @@ struct GameProfile {
 };
 
 const GameProfile &gameProfile(const QString &key);
-// The games the app lists: gt3r, gt4r and (not on Android) specii.
+// The games the app lists: gt3r, gt4r and specii.
 QStringList gameKeys();
