@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"gtmodmanager/server/internal/analytics"
 	"gtmodmanager/server/internal/api"
@@ -32,7 +31,7 @@ func main() {
 	dbPath := env("DATABASE_PATH",
 		"/var/lib/gt-mod-repo/database/repository.db")
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := database.Open(dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}

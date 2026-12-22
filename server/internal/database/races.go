@@ -135,6 +135,12 @@ func allowSpecIIRaces(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Signups and reminders of races deleted while foreign keys were off may already point nowhere; only references the
+	// rebuild breaks stop it.
+	before, err := brokenReferences(ctx, tx)
+	if err != nil {
+		return err
+	}
 	for _, q := range []string{
 		fmt.Sprintf(raceEventsTable, "race_events_new"),
 		`INSERT INTO race_events_new (` + raceEventsColumns + `) SELECT ` + raceEventsColumns + ` FROM race_events`,
@@ -146,16 +152,28 @@ func allowSpecIIRaces(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	after, err := brokenReferences(ctx, tx)
 	if err != nil {
 		return err
 	}
-	broken := rows.Next()
-	rows.Close()
-	if broken {
-		return fmt.Errorf("race_events rebuild left broken references")
+	if after > before {
+		return fmt.Errorf("race_events rebuild broke %d references", after-before)
 	}
 	return tx.Commit()
+}
+
+// brokenReferences counts the rows whose foreign keys point at no row.
+func brokenReferences(ctx context.Context, tx *sql.Tx) (int, error) {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		n++
+	}
+	return n, rows.Err()
 }
 
 type RaceSignup struct {

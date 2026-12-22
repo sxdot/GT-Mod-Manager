@@ -81,7 +81,11 @@ func TestMigrateRacesAllowsSpecII(t *testing.T) {
 		INSERT INTO users VALUES (1, 'org');` + old + `
 		INSERT INTO race_events (id, user_id, title, game, starts_at, organizer_name) VALUES (7, 1, 'Clubman Cup', 'gt3r', 1800000000, 'Org');
 		INSERT INTO race_signups (event_id, discord_name, nickname, cancel_hash) VALUES (7, 'driver', 'Driver', 'h');
-		INSERT INTO race_reminders (event_id, lead_seconds) VALUES (7, 1800);`); err != nil {
+		INSERT INTO race_reminders (event_id, lead_seconds) VALUES (7, 1800);
+		-- the live site's: signups of a race deleted while foreign keys were off
+		PRAGMA foreign_keys = OFF;
+		INSERT INTO race_signups (event_id, discord_name, nickname, cancel_hash) VALUES (3, 'gone', 'Gone', 'h');
+		PRAGMA foreign_keys = ON;`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO race_events (user_id, title, game, starts_at) VALUES (1, 's', 'gt4r-specii', 1)`); err == nil {
@@ -99,7 +103,7 @@ func TestMigrateRacesAllowsSpecII(t *testing.T) {
 		Scan(&title, &game, &organizer, &signups, &reminders, &index); err != nil {
 		t.Fatal(err)
 	}
-	if title != "Clubman Cup" || game != "gt3r" || organizer != "Org" || signups != 1 || reminders != 1 || index != 1 {
+	if title != "Clubman Cup" || game != "gt3r" || organizer != "Org" || signups != 2 || reminders != 1 || index != 1 {
 		t.Fatalf("after the rebuild: %q %q %q, %d signups, %d reminders, index %d", title, game, organizer, signups, reminders, index)
 	}
 	if _, err := db.Exec(`INSERT INTO race_events (user_id, title, game, starts_at) VALUES (1, 's', 'gt4r-specii', 1)`); err != nil {
@@ -109,7 +113,7 @@ func TestMigrateRacesAllowsSpecII(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM race_events WHERE id = 7`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM race_signups`).Scan(&signups); err != nil || signups != 0 {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM race_signups WHERE event_id = 7`).Scan(&signups); err != nil || signups != 0 {
 		t.Fatalf("signups left after their event was deleted: %d %v", signups, err)
 	}
 	if RaceGameName("gt4r-specii") != "GT4 SpecII Revisited" || RaceGameName("gt3r") != "GT3-Revisited" {
