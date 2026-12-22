@@ -622,6 +622,11 @@ button:disabled {
     background: #5c2a2a;
 }
 
+.calendar-race.gt4r-specii,
+.race-game.gt4r-specii {
+    background: #6b4a12;
+}
+
 .calendar-race:hover {
     filter: brightness(1.25);
 }

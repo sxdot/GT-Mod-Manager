@@ -161,8 +161,8 @@ func (a *CMSAPI) eventSave(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Organizer nickname must be 2–32 characters without mention syntax")
 		return
 	}
-	if req.Game != "gt3r" && req.Game != "gt4r" {
-		fail(w, 400, "Choose GT3 or GT4")
+	if _, ok := database.RaceGames[req.Game]; !ok {
+		fail(w, 400, "Choose GT3, GT4 or GT4 SpecII")
 		return
 	}
 	if req.Capacity < 0 || req.Capacity > 64 {

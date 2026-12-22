@@ -3,15 +3,33 @@ package database
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"time"
 )
 
-const RacesSchema = `
-	CREATE TABLE IF NOT EXISTS race_events (
+// RaceGames are the games a race can be for, by the id the site keeps: their names as the calendar and Discord show them.
+var RaceGames = map[string]string{
+	"gt3r":        "GT3-Revisited",
+	"gt4r":        "GT4-Revisited",
+	"gt4r-specii": "GT4 SpecII Revisited",
+}
+
+// RaceGameName is a race's game as people read it.
+func RaceGameName(game string) string {
+	if name, ok := RaceGames[game]; ok {
+		return name
+	}
+	return "GT4-Revisited"
+}
+
+// raceEventsTable is race_events' definition, with %s for the table's name.
+const raceEventsTable = `
+	CREATE TABLE IF NOT EXISTS %s (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL REFERENCES users(id),
 		title TEXT NOT NULL,
-		game TEXT NOT NULL CHECK(game IN ('gt3r', 'gt4r')),
+		game TEXT NOT NULL CHECK(game IN ('gt3r', 'gt4r', 'gt4r-specii')),
 		description TEXT NOT NULL DEFAULT '',
 		starts_at INTEGER NOT NULL,
 		timezone TEXT NOT NULL DEFAULT 'UTC',
@@ -19,7 +37,11 @@ const RacesSchema = `
 		capacity INTEGER NOT NULL DEFAULT 0 CHECK(capacity >= 0),
 		reminded INTEGER NOT NULL DEFAULT 0,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-	);
+	);`
+
+const raceEventsColumns = `id, user_id, title, game, description, starts_at, timezone, organizer_name, capacity, reminded, created_at`
+
+var RacesSchema = fmt.Sprintf(raceEventsTable, "race_events") + `
 
 	CREATE INDEX IF NOT EXISTS idx_race_events_start ON race_events(starts_at);
 
@@ -85,7 +107,55 @@ func MigrateRaces(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return allowSpecIIRaces(ctx, db)
+}
+
+// allowSpecIIRaces rebuilds a race_events table whose game check knows only GT3 and GT4, so a race can be for SpecII.
+// SQLite cannot change a check in place. Signups and reminders point at race_events and are deleted with an event, so
+// foreign keys are off on this connection while the old table is dropped (the steps SQLite's ALTER TABLE page gives).
+func allowSpecIIRaces(ctx context.Context, db *sql.DB) error {
+	var definition string
+	if err := db.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'race_events'`).Scan(&definition); err != nil {
+		return err
+	}
+	if strings.Contains(definition, "'gt4r-specii'") {
+		return nil
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = ON`)
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		fmt.Sprintf(raceEventsTable, "race_events_new"),
+		`INSERT INTO race_events_new (` + raceEventsColumns + `) SELECT ` + raceEventsColumns + ` FROM race_events`,
+		`DROP TABLE race_events`,
+		`ALTER TABLE race_events_new RENAME TO race_events`,
+		`CREATE INDEX IF NOT EXISTS idx_race_events_start ON race_events(starts_at)`,
+	} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	broken := rows.Next()
+	rows.Close()
+	if broken {
+		return fmt.Errorf("race_events rebuild left broken references")
+	}
+	return tx.Commit()
 }
 
 type RaceSignup struct {

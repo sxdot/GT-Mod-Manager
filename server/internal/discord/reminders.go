@@ -73,10 +73,7 @@ func (r *Reminder) tick(ctx context.Context) {
 }
 
 func gameName(game string) string {
-	if game == "gt3r" {
-		return "GT3-Revisited"
-	}
-	return "GT4-Revisited"
+	return database.RaceGameName(game)
 }
 
 // reminderLabel names a reminder by the time left when it is sent, such as "90-minute

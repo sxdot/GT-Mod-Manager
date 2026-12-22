@@ -139,8 +139,8 @@ func (a *RaceAPI) create(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Description is too long (1000 characters max)")
 		return
 	}
-	if req.Game != "gt3r" && req.Game != "gt4r" {
-		fail(w, 400, "Choose GT3 or GT4")
+	if _, ok := database.RaceGames[req.Game]; !ok {
+		fail(w, 400, "Choose GT3, GT4 or GT4 SpecII")
 		return
 	}
 	if req.TimeZone == "" || len(req.TimeZone) > 64 || strings.EqualFold(req.TimeZone, "Local") {

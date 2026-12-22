@@ -3,6 +3,8 @@ package database
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,4 +65,54 @@ func TestDueRaceReminders(t *testing.T) {
 	expect("race 3 at 30m", ids(now.Add(90*time.Minute)), 3)
 	expect("race 3 again", ids(now.Add(100*time.Minute)))
 	expect("race 1 at 24h", ids(now.Add(24*time.Hour)), 1)
+}
+
+// A race table from before SpecII races is rebuilt to allow them, keeping its events' signups and reminders.
+func TestMigrateRacesAllowsSpecII(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "races.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	old := strings.Replace(RacesSchema, "'gt3r', 'gt4r', 'gt4r-specii'", "'gt3r', 'gt4r'", 1)
+	if _, err := db.Exec(`PRAGMA foreign_keys = ON; CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT);
+		INSERT INTO users VALUES (1, 'org');` + old + `
+		INSERT INTO race_events (id, user_id, title, game, starts_at, organizer_name) VALUES (7, 1, 'Clubman Cup', 'gt3r', 1800000000, 'Org');
+		INSERT INTO race_signups (event_id, discord_name, nickname, cancel_hash) VALUES (7, 'driver', 'Driver', 'h');
+		INSERT INTO race_reminders (event_id, lead_seconds) VALUES (7, 1800);`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO race_events (user_id, title, game, starts_at) VALUES (1, 's', 'gt4r-specii', 1)`); err == nil {
+		t.Fatal("the old table took a SpecII race")
+	}
+	for range 2 { // the second run has nothing to do
+		if err := MigrateRaces(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var title, game, organizer string
+	var signups, reminders, index int
+	if err := db.QueryRow(`SELECT title, game, organizer_name, (SELECT COUNT(*) FROM race_signups), (SELECT COUNT(*) FROM race_reminders),
+			(SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_race_events_start') FROM race_events WHERE id = 7`).
+		Scan(&title, &game, &organizer, &signups, &reminders, &index); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Clubman Cup" || game != "gt3r" || organizer != "Org" || signups != 1 || reminders != 1 || index != 1 {
+		t.Fatalf("after the rebuild: %q %q %q, %d signups, %d reminders, index %d", title, game, organizer, signups, reminders, index)
+	}
+	if _, err := db.Exec(`INSERT INTO race_events (user_id, title, game, starts_at) VALUES (1, 's', 'gt4r-specii', 1)`); err != nil {
+		t.Fatalf("a SpecII race: %v", err)
+	}
+	// foreign keys are back on, and still point at race_events: deleting the event deletes its signups
+	if _, err := db.Exec(`DELETE FROM race_events WHERE id = 7`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM race_signups`).Scan(&signups); err != nil || signups != 0 {
+		t.Fatalf("signups left after their event was deleted: %d %v", signups, err)
+	}
+	if RaceGameName("gt4r-specii") != "GT4 SpecII Revisited" || RaceGameName("gt3r") != "GT3-Revisited" {
+		t.Fatal("race game names")
+	}
 }
