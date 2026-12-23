@@ -1,5 +1,12 @@
 # Development status
 
+## December 23, 2026: Car mods keep one version
+
+- Site: once a newer version of a car mod is approved (auto-approved upload or moderator approval), its older approved
+  and rejected versions are deleted with their archives, screenshots and car-package rows, to save VPS disk. Pending
+  versions wait for a moderator; other categories keep every version. `gtmodrepo prune-car-versions [--apply]` applies
+  the rule to the mods already stored (dry run without `--apply`).
+
 ## December 22, 2026: GT Mod Manager 1.8
 
 - Android: GT4 SpecII Revisited is listed (org.gt4revisited.gt4r.specii, documents root gt3r). A GT4 Revisited mod goes

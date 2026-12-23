@@ -229,6 +229,10 @@ func (a *ModerationAPI) decide(w http.ResponseWriter, r *http.Request) {
 	if err == nil && reason != "" {
 		_, err = tx.ExecContext(ctx, "INSERT INTO moderation_feedback (version_id, reason) VALUES (?, ?)", id, reason)
 	}
+	var superseded []string
+	if err == nil && request.Decision == "approved" {
+		superseded, err = pruneOldCarVersions(ctx, tx, modID)
+	}
 	if err == nil {
 		err = tx.Commit()
 	}
@@ -237,5 +241,6 @@ func (a *ModerationAPI) decide(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Could not save moderation decision")
 		return
 	}
+	removePrunedFiles(a.Downloads.DataDir, modID, superseded)
 	respond(w, 200, map[string]any{"id": id, "status": request.Decision})
 }

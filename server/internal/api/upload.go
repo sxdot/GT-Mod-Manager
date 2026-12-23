@@ -471,6 +471,15 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var superseded []string
+	if status == "approved" {
+		if superseded, err = pruneOldCarVersions(r.Context(), tx, modID); err != nil {
+			log.Printf("Upload could not remove old versions of mod %d: %v", modID, err)
+			fail(w, 500, "Could not replace the older versions")
+			return
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		log.Printf("Upload commit failed: %v", err)
 		fail(w, 500, "Could not commit submission")
@@ -478,6 +487,7 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	committed = true
+	removePrunedFiles(a.Storage.DataDir, modID, superseded)
 
 	log.Printf(
 		"Mod submitted: id=%d version=%d user=%d game=%s size=%d status=%s",
