@@ -1,5 +1,11 @@
 # Development status
 
+## December 22, 2026: GT Mod Manager 1.8
+
+- Android: GT4 SpecII Revisited is listed (org.gt4revisited.gt4r.specii, documents root gt3r). A GT4 Revisited mod goes
+  to GT4 Revisited's folder, else SpecII's, so players with only SpecII can install GT4 Revisited mods.
+- INI Editor and Hybrid: GT4 SpecII Revisited in the game list (its own disc, GT4 rules).
+
 ## December 20, 2026: GT Mod Manager 1.7
 
 - Updater: versions compared with trailing zeros dropped, so the tag v1.6.0 is no longer offered to the app's own "1.6";
