@@ -147,6 +147,12 @@ func main() {
 			}
 			return
 
+		case "prune-car-versions":
+			if err := pruneCarVersions(db, env("DATA_DIR", "/var/lib/gt-mod-repo"), os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+
 		default:
 			log.Fatal("Unknown command: ", os.Args[1])
 		}
