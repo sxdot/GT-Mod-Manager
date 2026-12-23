@@ -246,7 +246,8 @@ QString oneLine(QString text)
 
 const QList<CarField> &carFields(const QString &game)
 {
-    const auto build = [](bool gt3) {
+    // specii: GT4 SpecII Revisited, GT4 Revisited's fields and its own (`[model] driver`).
+    const auto build = [](bool gt3, bool specii) {
         using F = CarField;
         QList<CarField> f;
         const auto add = [&f](const QString &section, const QString &key, const QString &label, F::Kind kind, const QString &help,
@@ -318,6 +319,15 @@ const QList<CarField> &carFields(const QString &game)
         for (const QString &key : {u"menu"_s, u"day"_s, u"eve"_s, u"night"_s})
             add(model, key, u"Body model, "_s + (key == u"menu"_s ? u"menus"_s : key == u"eve"_s ? u"evening"_s : key), F::Text,
                 u"Another .glb file for this view, if the car has one."_s);
+        // GT4 Revisited (since 2026-12-16) and SpecII (after 1.0.0-rc2); GT3 Revisited reads neither.
+        if (!gt3)
+            add(model, u"exhaust"_s, u"Exhaust ends"_s, F::Text,
+                u"Where the exhaust flames come out: x y z in the body's frame (metres), optionally followed by the way the flame "
+                u"points (dx dy dz; straight back without it). Up to 16, separated by commas, such as 0.4 0.3 -2.1, -0.4 0.3 -2.1. "
+                u"Only a body of the mod's own reads it."_s);
+        if (specii)
+            add(model, u"driver"_s, u"Driver figure"_s, F::YesNo,
+                u"no leaves the driver figure out, in races and replays, when it sits in the wrong place. Needs SpecII after 1.0.0-rc2."_s);
 
         add(dealer, u"for_sale"_s, u"For sale"_s, F::YesNo, u"Sold at its maker's dealer."_s);
         if (!gt3)
@@ -337,8 +347,8 @@ const QList<CarField> &carFields(const QString &game)
         }
         return f;
     };
-    static const QList<CarField> gt3 = build(true), gt4 = build(false);
-    return game == u"gt3r"_s ? gt3 : gt4;
+    static const QList<CarField> gt3 = build(true, false), gt4 = build(false, false), specii = build(false, true);
+    return game == u"gt3r"_s ? gt3 : game == u"specii"_s ? specii : gt4;
 }
 
 QString sectionTitle(const QString &section)
@@ -626,6 +636,22 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
                 out.append(u"%1: a size such as 225/45R17, width and aspect in steps of 5."_s.arg(field.label));
             break;
         case CarField::Text:
+            if (field.section == u"model"_s && field.key == u"exhaust"_s) {
+                const QStringList ends = v.split(u',');
+                bool good = ends.size() <= 16;
+                for (const QString &end : ends) {
+                    const QStringList n = words(end);
+                    good = good && (n.size() == 3 || n.size() == 6);
+                    for (const QString &x : n) {
+                        bool ok = false;
+                        x.toDouble(&ok);
+                        good = good && ok;
+                    }
+                }
+                if (!good)
+                    out.append(u"Exhaust ends: x y z (or x y z dx dy dz) for each, separated by commas, at most 16."_s);
+                break;
+            }
             if (field.section == u"model"_s || field.key == u"picture"_s || field.key == u"thumb"_s || field.key == u"logo"_s)
                 if (field.key != u"wheel"_s && field.key != u"lower_mm"_s && (v.startsWith(u'/') || v.contains(".."_L1)))
                     out.append(u"%1: a file inside the mod."_s.arg(field.label));
