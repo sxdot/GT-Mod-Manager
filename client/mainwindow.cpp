@@ -624,7 +624,7 @@ private:
         auto *column = scrollingPage(parent, page, QStringLiteral("More"),
             QStringLiteral("Game folders, sharing your own mods, settings and support."));
         auto *folders = panel(column, QStringLiteral("Game folders"),
-            QStringLiteral("Open a game's mods folder, or choose where the game keeps it."));
+            QStringLiteral("Open a game's mods folder, or change where the app looks for it."));
         auto *folderRow = new QHBoxLayout();
         for (const QString &key : gameKeys()) {
             auto *button = new QPushButton(gameProfile(key).label, folders->parentWidget());
@@ -633,6 +633,16 @@ private:
             folderRow->addWidget(button, 1);
         }
         folders->addLayout(folderRow);
+        // Players who keep a game's mods folder somewhere else (another drive, a portable copy) choose it here.
+        auto *changeRow = new QHBoxLayout();
+        for (const QString &key : gameKeys()) {
+            auto *button = new QPushButton(QStringLiteral("Change…"), folders->parentWidget());
+            button->setAccessibleName(QStringLiteral("Change the %1 mods folder").arg(gameProfile(key).label));
+            button->setToolTip(QStringLiteral("Choose where %1 keeps its mods").arg(gameProfile(key).label));
+            connect(button, &QPushButton::clicked, this, [this, key] { changeGameFolder(key); });
+            changeRow->addWidget(button, 1);
+        }
+        folders->addLayout(changeRow);
         auto *share = panel(column, QStringLiteral("Share a mod"),
             QStringLiteral("Submit a car or other mod to gtmods.site. Submissions are checked before they appear."));
         auto *upload = new QPushButton(QStringLiteral("Upload a mod"), share->parentWidget());
@@ -2740,6 +2750,23 @@ private:
         return picked;
     }
 
+    void changeGameFolder(const QString &key)
+    {
+        QSettings settings;
+        const QString setting = QStringLiteral("gameFolders/") + key;
+        const QString old = settings.value(setting).toString();
+        settings.remove(setting);
+        const QString picked = ownGameFolder(key, true);
+        if (picked.isEmpty() && !old.isEmpty())
+            settings.setValue(setting, old);
+        if (!picked.isEmpty())
+            statusBar()->showMessage(QStringLiteral("%1 mods folder changed.").arg(gameProfile(key).label));
+        if (installedOnly_)
+            loadCatalog();
+        else
+            refreshInstalled();
+    }
+
     void openGameFolder(const QString &key)
     {
         const QString tree = ownGameFolder(key, true);
@@ -2768,6 +2795,28 @@ private:
                 settings.setValue(setting, path);
         }
         return path;
+    }
+
+    void changeGameFolder(const QString &key)
+    {
+        const auto &game = gameProfile(key);
+        QSettings settings;
+        const QString setting = QStringLiteral("modsFolders/") + key;
+        const QString current = gameFolder(key, false);
+        const QString path = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the %1 mods folder").arg(game.label),
+                                                               current.isEmpty() ? QDir::homePath() : current);
+        if (path.isEmpty())
+            return;
+        // The game's own folder again: forget the choice, so the app follows the game if it moves.
+        if (QDir(path) == QDir(game.modsDirectory()))
+            settings.remove(setting);
+        else
+            settings.setValue(setting, path);
+        statusBar()->showMessage(QStringLiteral("%1 mods folder: %2").arg(game.label, QDir::toNativeSeparators(path)));
+        if (installedOnly_)
+            loadCatalog();
+        else
+            refreshInstalled();
     }
 
     void openGameFolder(const QString &key)
