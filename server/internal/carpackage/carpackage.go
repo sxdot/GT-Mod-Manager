@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	MaxBytes = 32 << 20 // the game's limits
+	MaxBytes = 48 << 20 // the game's limits
 	maxFiles = 8
 	maxINI   = 64 << 10
-	maxGLB   = 16 << 20
+	maxGLB   = 32 << 20
 	maxPNG   = 4 << 20
 )
 
