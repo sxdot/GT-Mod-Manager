@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "carfile.h"
 #include "carpages.h"
 #include "modcheck.h"
@@ -70,6 +71,29 @@ int main(int argc, char **argv)
         CHECK(!carProblems(broken, u"gt3r"_s).isEmpty());
     }
     CHECK(labelFrom(u"Citroën C4 (WRC) '05"_s) == u"citroen_c4_wrc_05"_s);
+
+    // [model] exhaust (GT4 Revisited, SpecII) and driver (SpecII only)
+    const auto has = [](const QString &game, const QString &key) {
+        const auto &fields = carFields(game);
+        return std::any_of(fields.cbegin(), fields.cend(), [&](const CarField &f) { return f.section == u"model"_s && f.key == key; });
+    };
+    CHECK(!has(u"gt3r"_s, u"exhaust"_s) && has(u"gt4r"_s, u"exhaust"_s) && has(u"specii"_s, u"exhaust"_s));
+    CHECK(!has(u"gt3r"_s, u"driver"_s) && !has(u"gt4r"_s, u"driver"_s) && has(u"specii"_s, u"driver"_s));
+    for (const QString &good : {u"0.4 0.3 -2.1, -0.4 0.3 -2.1"_s, u"0.45 0.28 -2.15 0.05 0.0 -1.0"_s}) {
+        CarFile f = file;
+        f.set(u"model"_s, u"exhaust"_s, good);
+        CHECK(carProblems(f, u"gt4r"_s).isEmpty());
+    }
+    for (const QString &bad : {u"0.4 0.3"_s, u"0.4 0.3 -2.1 1"_s, u"a b c"_s}) {
+        CarFile f = file;
+        f.set(u"model"_s, u"exhaust"_s, bad);
+        CHECK(!carProblems(f, u"gt4r"_s).isEmpty());
+    }
+    {
+        CarFile f = file;
+        f.set(u"model"_s, u"driver"_s, u"no"_s);
+        CHECK(carProblems(f, u"specii"_s).isEmpty());
+    }
 
     const QString specs = u"#disc\tX\tY\n"
         u"base_99\tBase\tMAKER\t1999\tcar.price=1000\tcar.dealer=jp\tbody.weight_kg=1000\tpowertrain.type=engine\tpowertrain.curve=1000:100 6000:120\tpowertrain.rated_kw=75\t"
