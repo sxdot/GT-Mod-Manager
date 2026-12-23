@@ -5,6 +5,7 @@
 - Android: GT4 SpecII Revisited is listed (org.gt4revisited.gt4r.specii, documents root gt3r). A GT4 Revisited mod goes
   to GT4 Revisited's folder, else SpecII's, so players with only SpecII can install GT4 Revisited mods.
 - INI Editor and Hybrid: GT4 SpecII Revisited in the game list (its own disc, GT4 rules).
+- INI Editor: `[model] exhaust` (GT4 Revisited, SpecII) and `[model] driver` (SpecII), checked; GT3 Revisited reads neither.
 
 ## December 20, 2026: GT Mod Manager 1.7
 
