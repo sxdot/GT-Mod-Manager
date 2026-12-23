@@ -111,7 +111,14 @@ func PruneAllOldCarVersions(ctx context.Context, db *sql.DB, dataDir string, app
 		if err != nil {
 			return mods, err
 		}
-		files, err := pruneOldCarVersions(ctx, tx, m.ID)
+		// Take the write lock first: a read transaction that later writes
+		// fails at once with SQLITE_BUSY while the server writes, instead
+		// of waiting for the busy timeout.
+		_, err = tx.ExecContext(ctx, `UPDATE mods SET id=id WHERE id=?`, m.ID)
+		var files []string
+		if err == nil {
+			files, err = pruneOldCarVersions(ctx, tx, m.ID)
+		}
 		if err == nil {
 			err = tx.Commit()
 		}

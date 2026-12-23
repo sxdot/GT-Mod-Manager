@@ -24,7 +24,9 @@ func pruneCarVersions(db *sql.DB, dataDir string, args []string) error {
 		bytes += m.Bytes
 	}
 	verb := "would be deleted (run with --apply to delete them)"
-	if apply {
+	if err != nil {
+		verb = "listed; it stopped early, run it again to finish"
+	} else if apply {
 		verb = "deleted"
 	}
 	fmt.Printf("%d old versions of %d car mods, %.1f MiB, %s\n", versions, len(mods), float64(bytes)/(1<<20), verb)
