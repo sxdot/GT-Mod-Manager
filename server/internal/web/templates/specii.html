@@ -22,8 +22,8 @@
         <a class="specii-online-nav" href="/gt4/">GT4 Revisited Web</a>
         <a class="specii-online-nav" href="/gt4-re-specii/online-races">Online Races</a>
         <a class="specii-online-nav" href="/gt4-re-specii/leaderboards">Leaderboards</a>
-        <a class="specii-online-nav" href="/mod-manager?dialog=login">Sign in</a>
-        <a class="specii-online-nav" href="/mod-manager?dialog=register">Create account</a>
+        <a class="specii-online-nav" id="specii-sign-in" href="/mod-manager?dialog=login">Sign in</a>
+        <a class="specii-online-nav" id="specii-register" href="/mod-manager?dialog=register">Create account</a>
     </nav>
 </header>
 
@@ -135,6 +135,22 @@
         if (version.textContent === "Checking…") version.textContent = "See releases";
     }
     loadLatestVersion();
+
+    // Show who is signed in instead of the sign-in links.
+    (async () => {
+        try {
+            const response = await fetch("/api/v1/auth/me", { cache: "no-store" });
+            if (!response.ok) return;
+            const user = await response.json();
+            const signIn = document.getElementById("specii-sign-in");
+            signIn.textContent = user.username;
+            signIn.href = "/mod-manager";
+            signIn.title = "Signed in as " + user.username;
+            document.getElementById("specii-register").hidden = true;
+        } catch (_) {
+            // Keep the sign-in links when the account check fails.
+        }
+    })();
 })();
 </script>
 </body>

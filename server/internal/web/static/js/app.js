@@ -158,8 +158,6 @@ registerButton.addEventListener("click", () => {
 });
 
 const requestedDialog = new URLSearchParams(location.search).get("dialog");
-if (requestedDialog === "login") loginButton.click();
-if (requestedDialog === "register") registerButton.click();
 
 document.getElementById("cancel-register")
     .addEventListener("click", () => {
@@ -803,7 +801,18 @@ submissionsButton.addEventListener("click", () => {
 submissionsMore.addEventListener("click", () => loadSubmissions(true));
 submissionsRefresh.addEventListener("click", () => loadSubmissions());
 
-refreshAccount();
+// A link may ask for the sign-in or register dialog; skip it when already signed in.
+refreshAccount().then(() => {
+    if (!loginButton.hidden) {
+        if (requestedDialog === "login") loginButton.click();
+        if (requestedDialog === "register") registerButton.click();
+    }
+    if (requestedDialog === "login" || requestedDialog === "register") {
+        const url = new URL(location.href);
+        url.searchParams.delete("dialog");
+        history.replaceState(null, "", url);
+    }
+});
 
 // Keep the server-rendered totals current without a catalog reload.
 let modCountsLoading = false;
