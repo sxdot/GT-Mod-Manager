@@ -646,12 +646,82 @@ void add_open_wheel_parts(gt3r::scene::Model& body, ByteSpan carf, ByteSpan pat,
     for (u32 l = 0; l < n; ++l) place(-int(20 + l), link[l]);
 }
 
+void add_wheel_parts(gt3r::scene::Model& rim, gt3r::scene::Model discs, float unit) {
+    using namespace gt3r::scene;
+    // The brake disc: what the body's program draws in the right front wheel's frame (metres from the hub at the tire's outer
+    // face, in along +x: mirrored here, the rim's outer side being +x), the parts round the axle. The caliper stays out: it would turn with the wheel.
+    const int first = int(rim.textures.size());
+    bool any = false;
+    for (Mesh& mesh : discs.meshes) {
+        if (mesh.lod != 0) continue;
+        std::erase_if(mesh.primitives, [&](const Primitive& q) {
+            if ((q.flags & (kAdditive | kEnvironmentMap)) || q.index_count < 3) return true;
+            float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+            for (u32 i = q.first_index; i < q.first_index + q.index_count && i < mesh.indices.size(); ++i)
+                for (int k = 0; k < 3; ++k)
+                    lo[k] = std::min(lo[k], mesh.vertices[mesh.indices[i]].pos[k]), hi[k] = std::max(hi[k], mesh.vertices[mesh.indices[i]].pos[k]);
+            const float r = std::max(hi[1] - lo[1], hi[2] - lo[2]) / 2;
+            return r < 0.04f || r > unit || std::fabs(hi[1] + lo[1]) / 2 > 0.12f * r || std::fabs(hi[2] + lo[2]) / 2 > 0.12f * r;
+        });
+        if (mesh.primitives.empty()) continue;
+        for (Primitive& q : mesh.primitives)
+            if (q.texture >= 0) q.texture += first;
+        for (Vertex& v : mesh.vertices) {
+            for (float& c : v.pos) c /= unit;
+            v.pos[0] = -v.pos[0], v.normal[0] = -v.normal[0];
+            u32 c = v.color & 0xFF000000u; // (0x80 = 1.0 on the PS2, 255 in a glTF)
+            for (int k = 0; k < 24; k += 8) c |= std::min<u32>(255, ((v.color >> k) & 0xFF) * 2) << k;
+            v.color = c;
+        }
+        for (const Primitive& q : mesh.primitives)
+            for (u32 i = q.first_index; i + 2 < q.first_index + q.index_count && i + 2 < mesh.indices.size(); i += 3)
+                std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
+        any = true;
+        rim.meshes.push_back(std::move(mesh));
+    }
+    if (any) rim.textures.insert(rim.textures.end(), discs.textures.begin(), discs.textures.end());
+}
+
+// The tire's wall from the rim (radius `inner`) out to where GT3 Revisited's tire begins (1), facing +x.
+void add_tire_wall(gt3r::scene::Model& rim, float inner) {
+    using namespace gt3r::scene;
+    if (inner > 0.995f) return;
+    Texture t;
+    t.name = "tire_wall", t.width = t.height = 4, t.rgba = std::vector<u32>(16, 0xFF1F1E1Eu);
+    Mesh mesh;
+    mesh.name = "tire_wall";
+    constexpr int kSides = 36;
+    for (int i = 0; i <= kSides; ++i)
+        for (int ring = 0; ring < 2; ++ring) {
+            const float a = float(i) * 6.2831853f / kSides, r = ring ? 1.03f : inner - 0.03f;
+            Vertex v;
+            v.pos[0] = ring ? 0.012f : -0.02f, v.pos[1] = r * std::cos(a), v.pos[2] = r * std::sin(a);
+            v.normal[0] = 1, v.normal[1] = v.normal[2] = 0;
+            v.uv[0] = v.uv[1] = 0.5f;
+            v.color = 0xFFFFFFFFu;
+            mesh.vertices.push_back(v);
+        }
+    for (u32 i = 0; i < u32(kSides); ++i)
+        for (u32 k : {2 * i, 2 * i + 1, 2 * i + 3, 2 * i, 2 * i + 3, 2 * i + 2}) mesh.indices.push_back(k);
+    Primitive p;
+    p.texture = int(rim.textures.size()), p.index_count = u32(mesh.indices.size());
+    p.flags = kAlphaTest; // (a rim's opaque shapes are polished metal to the rim loader)
+    p.material.valid = true;
+    for (int k = 0; k < 3; ++k) p.material.ambient[k] = p.material.diffuse[k] = 1;
+    mesh.primitives.push_back(p);
+    rim.textures.push_back(std::move(t));
+    rim.meshes.push_back(std::move(mesh));
+}
+
 // The GT4 car's own rim as a mod wheel of GT3 Revisited's (wheels/<label>.ini, models/<label>.glb; docs/MODDING.md
 // "Adding wheels"), for its car file's [model] wheel: the car file's wheel set, model 0 (the front left wheel; the game
 // mirrors it for the right), its nearest level with its still face (outside slot 2), as GT4 Revisited draws it. GT4's
 // wheel models are in the frame the engine's rims are (units of the rim's radius, the outer face at x = 0 towards -x), so
 // the glTF export is a rim the engine loads as it is. Not for sale: only the car wears it. Empty when there is none.
-std::string port_rim(const Port& p, ByteSpan carf, const std::string& label) {
+//
+// Sizes: a unit is the rim's radius in GT4, and in GT3 Revisited the tire's less three quarters of its sidewall (its tires'
+// bead), a quarter of the sidewall more. `scale` is the one over the other; the ring between is the tire's wall.
+std::string port_rim(const Port& p, ByteSpan carf, ByteSpan pat, const std::string& label, float scale, float unit) {
     try {
         const car::CarFile c = car::CarFile::parse(carf);
         if (!c.wheel || c.wheel >= carf.size()) return {};
@@ -676,6 +746,46 @@ std::string port_rim(const Port& p, ByteSpan carf, const std::string& label) {
             }
         }
         if (!any) return {};
+        // GT4 lays its reflection over the spokes; GT3 Revisited only over a rim's opaque metal. The pass's light goes in the
+        // see-through surfaces' pictures, as bake_reflection does for the paint.
+        bool shiny = false;
+        for (const gt3r::scene::Mesh& mesh : rim.meshes)
+            for (const gt3r::scene::Primitive& q : mesh.primitives) shiny |= (q.flags & gt3r::scene::kEnvironmentMap) || q.env_kind != 0;
+        std::map<int, int> copies;
+        float reach = 0;
+        for (gt3r::scene::Mesh& mesh : rim.meshes) {
+            for (gt3r::scene::Primitive& q : mesh.primitives) {
+                if (mesh.lod != 0 || (q.flags & gt3r::scene::kEnvironmentMap) || q.env_kind != 0) continue;
+                if (!shiny || !(q.flags & (gt3r::scene::kAlphaBlend | gt3r::scene::kAlphaTest)) || q.texture < 0 || size_t(q.texture) >= rim.textures.size())
+                    continue;
+                const auto [it, fresh] = copies.try_emplace(q.texture, int(rim.textures.size()));
+                if (fresh) {
+                    gt3r::scene::Texture t = rim.textures[size_t(q.texture)];
+                    std::vector<u32> px(t.rgba.begin(), t.rgba.end());
+                    for (u32& c : px) {
+                        u32 out = c & 0xFF000000u;
+                        for (int k = 0; k < 24; k += 8) out |= std::min<u32>(255, ((c >> k) & 0xFF) * (256 + kBakedReflection) / 256) << k;
+                        c = out;
+                    }
+                    t.rgba = std::move(px);
+                    rim.textures.push_back(std::move(t));
+                }
+                q.texture = it->second;
+                if (q.material.valid)
+                    for (float& d : q.material.diffuse) d = std::max(d, 1.0f);
+            }
+            for (gt3r::scene::Vertex& v : mesh.vertices) {
+                if (scale > 0) v.pos[1] *= scale, v.pos[2] *= scale;
+                reach = std::max({reach, std::fabs(v.pos[1]), std::fabs(v.pos[2])});
+            }
+        }
+        if (scale > 0) {
+            add_tire_wall(rim, std::min(reach, scale));
+            try {
+                add_wheel_parts(rim, build_body(carf, pat, "disc", false, 0, 1), unit);
+            } catch (const std::exception&) { // (no discs)
+            }
+        }
         const std::string wl = rim_label("g4_", label);
         gt3r::host_make_dir(p.out + "/wheels");
         if (!gt3r::write_host_file(p.out + "/models/" + wl + ".glb", rim_glb(rim))) return {};
@@ -821,6 +931,7 @@ bool port_car(Port& p, const std::string& file) {
                     {
                         gt3r::scene::Model brake = build_body(*carf, pat, model_name, true, 0, -1, paint);
                         tag_lamps(m, brake, true);
+                        add_brake_glow(m, brake);
                     }
                     if (lit) {
                         gt3r::scene::Model night = build_body(*carf, pat, model_name, false, 1, -1, paint);
@@ -828,6 +939,7 @@ bool port_car(Port& p, const std::string& file) {
                         // Keep the actual night geometry and pictures (including raised headlamps).
                         const auto brake_night = build_body(*carf, pat, model_name, true, 1, -1, paint);
                         tag_lamps(night, brake_night, true);
+                        add_brake_glow(night, brake_night);
                         tag_lamps(night, m, false);
                         *lit = std::move(night);
                     }
@@ -986,13 +1098,22 @@ bool port_car(Port& p, const std::string& file) {
                 for (u32 k = 1; k < paints; ++k) {
                     try {
                         const gt3r::scene::Model mk = body_in(k);
-                        if (mk.textures.size() != m.textures.size()) continue;
+                        // The body's pictures, paint by paint alike; the brake lamps' glow (which no paint changes) is left out.
+                        auto painted = [](const gt3r::scene::Model& model) {
+                            std::vector<size_t> own;
+                            for (size_t j = 0; j < model.textures.size(); ++j)
+                                if (model.textures[j].name.rfind(kBrakeGlowTexture, 0) != 0) own.push_back(j);
+                            return own;
+                        };
+                        const std::vector<size_t> base_own = painted(m), paint_own = painted(mk);
+                        if (base_own.size() != paint_own.size()) continue;
                         const std::string dir = "liveries/" + label + "_" + std::to_string(k);
                         int written = 0;
                         std::set<std::string> done;
-                        for (size_t j = 0; j < m.textures.size(); ++j) {
+                        for (size_t at = 0; at < base_own.size(); ++at) {
+                            const size_t j = base_own[at];
                             const gt3r::scene::Texture& a = m.textures[j];
-                            const gt3r::scene::Texture& b = mk.textures[j];
+                            const gt3r::scene::Texture& b = mk.textures[paint_own[at]];
                             const size_t n = size_t(a.width) * a.height;
                             if (!n || a.width != b.width || a.height != b.height || a.rgba.size() < n || b.rgba.size() < n ||
                                 std::equal(a.rgba.begin(), a.rgba.begin() + std::ptrdiff_t(n), b.rgba.begin()))
@@ -1001,7 +1122,10 @@ bool port_car(Port& p, const std::string& file) {
                                                      gt3r::texture_pack::key_name(gt3r::texture_pack::key_of(a.width, a.height, a.rgba.data())) + ".png";
                             if (!done.insert(file).second) continue;
                             if (!written) gt3r::host_make_dir(p.out + "/liveries"), gt3r::host_make_dir(p.out + "/" + dir);
-                            const std::vector<u32> px(b.rgba.begin(), b.rgba.begin() + std::ptrdiff_t(n));
+                            // A livery's alpha is how much of the car it covers; GT4's is the paint's shine, through which the first
+                            // colour showed along the panels' edges. The cut-outs stay the car's own picture's.
+                            std::vector<u32> px(b.rgba.begin(), b.rgba.begin() + std::ptrdiff_t(n));
+                            for (u32& c : px) c |= 0xFF000000u;
                             if (gt3r::write_host_file(p.out + "/" + dir + "/" + file, gt3r::encode_png(b.width, b.height, px))) ++written;
                         }
                         if (!written) continue;
@@ -1016,7 +1140,20 @@ bool port_car(Port& p, const std::string& file) {
                         std::printf("  %s: paint %u not converted (%s)\n", label.c_str(), k + 1, e.what());
                     }
                 }
-                rim = port_rim(p, *carf, label);
+                // GT4's rim radius over GT3 Revisited's unit, both axles' mean (a car wears one rim model).
+                float scale = 0, unit = 0;
+                for (int axle = 0; axle < 2; ++axle) {
+                    int w = 0, a = 0, d = 0;
+                    const ByteSpan tire = stock(axle ? db::PartTable::RearTire : db::PartTable::FrontTire);
+                    const auto t = tire.size() >= 4 ? db::TireSize::read(rows.row("TIRESIZE", rd32(tire, 0))) : std::nullopt;
+                    if (!t || t->rim_inches <= 0 || std::sscanf((axle ? rear_tire : front_tire).c_str(), "%d/%dR%d", &w, &a, &d) != 3 || d <= 0) {
+                        scale = unit = 0;
+                        break;
+                    }
+                    const float u = d * 0.0127f + 0.25f * float(w * a) * 1e-5f;
+                    unit += u / 2, scale += t->rim_inches * 0.0127f / u / 2;
+                }
+                rim = port_rim(p, *carf, pat, label, scale, unit);
             } catch (const std::exception& e) {
                 std::printf("  %s: body not converted (%s); the donor's body is used\n", label.c_str(), e.what());
             }
