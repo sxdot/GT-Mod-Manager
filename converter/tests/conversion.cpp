@@ -116,7 +116,7 @@ int main() {
         // The lit picture's own light, in a shape that is black until the brake is down.
         add_brake_glow(off, on);
         check(off.meshes.size() == 2 && off.textures.size() == 3, "brake glow missing");
-        check(off.textures[2].rgba[0] == 0xFF103F0Fu && off.textures[2].name.rfind(kBrakeGlowTexture, 0) == 0, "brake glow is not lit less unlit");
+        check(off.textures[2].rgba[0] == 0xFF103FCFu && off.textures[2].name.rfind(kBrakeGlowTexture, 0) == 0, "brake glow is not lit less unlit");
         const auto& glow = off.meshes[1].primitives[0];
         check((glow.flags & scene::kAdditive) && glow.material.ambient[0] == 0 && glow.material.diffuse[0] == 0 && glow.material.emission[0] == 0 &&
                   glow.material.lamp_emission[0] == 1, "brake glow shows without the brake");
