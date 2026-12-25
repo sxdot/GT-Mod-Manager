@@ -649,7 +649,7 @@ void add_open_wheel_parts(gt3r::scene::Model& body, ByteSpan carf, ByteSpan pat,
 void add_wheel_parts(gt3r::scene::Model& rim, gt3r::scene::Model discs, float unit) {
     using namespace gt3r::scene;
     // The brake disc: what the body's program draws in the right front wheel's frame (metres from the hub at the tire's outer
-    // face, out along +x, as the rim's), the parts round the axle. The caliper stays out: it would turn with the wheel.
+    // face, in along +x: mirrored here, the rim's outer side being +x), the parts round the axle. The caliper stays out: it would turn with the wheel.
     const int first = int(rim.textures.size());
     bool any = false;
     for (Mesh& mesh : discs.meshes) {
@@ -668,10 +668,14 @@ void add_wheel_parts(gt3r::scene::Model& rim, gt3r::scene::Model discs, float un
             if (q.texture >= 0) q.texture += first;
         for (Vertex& v : mesh.vertices) {
             for (float& c : v.pos) c /= unit;
+            v.pos[0] = -v.pos[0], v.normal[0] = -v.normal[0];
             u32 c = v.color & 0xFF000000u; // (0x80 = 1.0 on the PS2, 255 in a glTF)
             for (int k = 0; k < 24; k += 8) c |= std::min<u32>(255, ((v.color >> k) & 0xFF) * 2) << k;
             v.color = c;
         }
+        for (const Primitive& q : mesh.primitives)
+            for (u32 i = q.first_index; i + 2 < q.first_index + q.index_count && i + 2 < mesh.indices.size(); i += 3)
+                std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
         any = true;
         rim.meshes.push_back(std::move(mesh));
     }
