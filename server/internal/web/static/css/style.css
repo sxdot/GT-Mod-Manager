@@ -183,7 +183,8 @@ main {
     padding: 32px;
     width: 100%;
     max-width: 1500px;
-    margin: auto;
+    /* Not "auto" on every side: that centres a short page beside a long sidebar. */
+    margin: 0 auto;
 }
 
 .hero {
@@ -441,6 +442,8 @@ button:disabled {
 }
 
 #upload-dialog select,
+#edit-dialog select,
+#edit-dialog textarea,
 #upload-dialog textarea,
 #reject-dialog textarea {
     width: 100%;
@@ -454,6 +457,7 @@ button:disabled {
 }
 
 #upload-dialog textarea,
+#edit-dialog textarea,
 #reject-dialog textarea {
     resize: vertical;
 }
@@ -1088,3 +1092,12 @@ dialog .checkbox-label input {
 .discord-join:hover { filter: brightness(1.1); transform: translateY(-1px); }
 .discord-join:focus-visible { outline: 2px solid #aab1ff; outline-offset: 3px; }
 @media (max-width: 700px) { .discord-join { padding: 6px 11px 6px 9px; } .discord-join small { display: none; } }
+
+/* My submissions: edit and delete. */
+#edit-dialog { width: min(620px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
+#edit-dialog h2, #delete-dialog h2 { overflow-wrap: anywhere; }
+#edit-preview { max-height: 260px; margin-bottom: 10px; }
+#edit-error, #delete-error { color: #ff9c9c; }
+.submission-card .dialog-actions { flex-wrap: wrap; }
+.danger-button { border-color: #7d3b45; color: #ff9c9c; }
+.danger-button:hover { background: #3a2028; }

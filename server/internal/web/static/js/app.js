@@ -767,17 +767,23 @@ async function loadSubmissions(append = false) {
                 const link = appendText(card, "a", "Download ZIP");
                 link.href = "/api/v1/versions/" + submission.id + "/download";
             }
+            const actions = document.createElement("div");
+            actions.className = "dialog-actions";
+            const action = (label, className, run) => {
+                const button = appendText(actions, "button", label);
+                button.type = "button";
+                button.className = className;
+                button.addEventListener("click", () => run(button));
+            };
+            action("Delete", "danger-button", button => openOwnMod(submission, button, showDelete));
+            action("Edit", "", button => openOwnMod(submission, button, showEdit));
             if (!uploadButton.hidden) {
-                const actions = document.createElement("div");
-                actions.className = "dialog-actions";
-                const update = appendText(actions, "button", "Upload new version");
-                update.type = "button";
-                update.addEventListener("click", () => {
+                action("Upload new version", "", () => {
                     submissionsDialog.close();
                     openUpload(submission);
                 });
-                card.append(actions);
             }
+            card.append(actions);
             submissionsList.append(card);
         }
         submissionsCursor = result.next;
@@ -793,6 +799,191 @@ async function loadSubmissions(append = false) {
         }
     }
 }
+
+// Reload after a change, back to the same number of cards and place in the list.
+async function reloadSubmissions(notice) {
+    const count = submissionsList.childElementCount;
+    const top = submissionsDialog.scrollTop;
+    await loadSubmissions();
+    while (submissionsCursor && submissionsList.childElementCount < count) {
+        const before = submissionsList.childElementCount;
+        await loadSubmissions(true);
+        if (submissionsList.childElementCount === before) break;
+    }
+    submissionsDialog.scrollTop = top;
+    if (submissionsList.childElementCount) submissionsStatus.textContent = notice;
+}
+
+const editDialog = document.getElementById("edit-dialog");
+const editForm = document.getElementById("edit-form");
+const editError = document.getElementById("edit-error");
+const editSave = document.getElementById("edit-save");
+const editCancel = document.getElementById("edit-cancel");
+const editPreview = document.getElementById("edit-preview");
+const editScreenshot = document.getElementById("edit-screenshot");
+const editRemovePicture = document.getElementById("edit-remove-picture");
+const deleteDialog = document.getElementById("delete-dialog");
+const deleteError = document.getElementById("delete-error");
+const deleteConfirm = document.getElementById("delete-confirm");
+const deleteCancel = document.getElementById("delete-cancel");
+let ownMod = null;
+let ownBusy = false;
+let removePicture = false;
+let previewURL = "";
+
+// The list may be old, so both dialogs start from the mod as it is now.
+async function openOwnMod(submission, button, show) {
+    button.disabled = true;
+    try {
+        const response = await fetch("/api/v1/me/submissions/" + submission.id, { cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not load the mod.");
+        if (!submissionsDialog.open) return;
+        ownMod = result;
+        show();
+    } catch (error) {
+        alert(error.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function setOwnBusy(busy) {
+    ownBusy = busy;
+    [editSave, editCancel, deleteConfirm, deleteCancel].forEach(button => { button.disabled = busy; });
+    editSave.textContent = busy ? "Saving…" : "Save changes";
+    deleteConfirm.textContent = busy ? "Deleting…" : "Delete permanently";
+}
+[editDialog, deleteDialog].forEach(box => box.addEventListener("cancel", event => {
+    if (ownBusy) event.preventDefault();
+}));
+editCancel.addEventListener("click", () => editDialog.close());
+deleteCancel.addEventListener("click", () => deleteDialog.close());
+
+function showPicture() {
+    URL.revokeObjectURL(previewURL);
+    previewURL = "";
+    const file = editScreenshot.files[0];
+    const saved = ownMod.has_screenshot && !removePicture;
+    if (file) {
+        previewURL = URL.createObjectURL(file);
+        editPreview.src = previewURL;
+    } else if (saved) {
+        editPreview.src = "/api/v1/me/submissions/" + ownMod.id + "/screenshot?r=" + ownMod.revision;
+    } else {
+        editPreview.removeAttribute("src");
+    }
+    editPreview.hidden = !file && !saved;
+    editRemovePicture.hidden = editPreview.hidden;
+}
+editScreenshot.addEventListener("change", showPicture);
+editRemovePicture.addEventListener("click", () => {
+    editScreenshot.value = "";
+    removePicture = true;
+    showPicture();
+});
+editDialog.addEventListener("close", () => {
+    URL.revokeObjectURL(previewURL);
+    previewURL = "";
+});
+
+function showEdit() {
+    editForm.reset();
+    editError.textContent = "";
+    removePicture = false;
+    const category = editForm.elements.category;
+    category.querySelectorAll("[data-retired]").forEach(option => option.remove());
+    if (![...category.options].some(option => option.value === ownMod.category)) {
+        const option = new Option(ownMod.category, ownMod.category);
+        option.dataset.retired = "";
+        category.append(option);
+    }
+    for (const field of ["name", "category", "description", "version", "changelog", "license"]) {
+        editForm.elements[field].value = ownMod[field];
+    }
+    document.getElementById("edit-title").textContent = "Edit " + ownMod.name;
+    document.getElementById("edit-info").textContent = gameName(ownMod.game) + " · version " + ownMod.version + ". " +
+        (ownMod.versions > 1 ? "Name, category and description apply to all " + ownMod.versions + " versions of this mod. " : "") +
+        (ownMod.status === "approved" ? "Changes show on the website as soon as you save." : "");
+    showPicture();
+    editDialog.showModal();
+    editDialog.scrollTop = 0;
+}
+
+editForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (ownBusy) return;
+    editError.textContent = "";
+    const value = field => editForm.elements[field].value.trim();
+    const metadata = { revision: ownMod.revision, remove_screenshot: removePicture };
+    const encoder = new TextEncoder();
+    for (const [field, limit] of [["name", 120], ["description", 8000], ["changelog", 4000], ["license", 160], ["version", 40], ["category", 80]]) {
+        metadata[field] = value(field);
+        if (encoder.encode(metadata[field]).length > limit) {
+            editError.textContent = "Shorten the " + field + " to " + limit + " bytes.";
+            return;
+        }
+    }
+    const picture = editScreenshot.files[0];
+    if (picture && (picture.size < 1 || picture.size > ownMod.max_screenshot_bytes || !/\.(jpe?g|png)$/i.test(picture.name))) {
+        editError.textContent = "Choose a JPEG or PNG picture up to " + formatBytes(ownMod.max_screenshot_bytes) + ".";
+        return;
+    }
+    const prefix = encoder.encode(JSON.stringify(metadata));
+    setOwnBusy(true);
+    try {
+        const response = await fetch("/api/v1/me/submissions/" + ownMod.id, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/vnd.gtmods.upload",
+                "X-GTMods-Edit": "1",
+                "X-GTMods-Metadata-Length": String(prefix.length)
+            },
+            body: new Blob(picture ? [prefix, picture] : [prefix])
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not save the changes.");
+        editDialog.close();
+        reloadSubmissions(result.name + " was saved.");
+        refreshCatalog();
+    } catch (error) {
+        editError.textContent = error.message;
+    } finally {
+        setOwnBusy(false);
+    }
+});
+
+function showDelete() {
+    deleteError.textContent = "";
+    document.getElementById("delete-title").textContent = "Delete " + ownMod.name + "?";
+    document.getElementById("delete-info").textContent = "This removes the " + gameName(ownMod.game) + " mod, " +
+        (ownMod.versions > 1 ? "all " + ownMod.versions + " of its versions" : "its download") +
+        " and its page from the website. It cannot be undone.";
+    deleteDialog.showModal();
+}
+
+deleteConfirm.addEventListener("click", async () => {
+    if (ownBusy) return;
+    deleteError.textContent = "";
+    setOwnBusy(true);
+    try {
+        const response = await fetch("/api/v1/me/mods/" + ownMod.mod_id, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json", "X-GTMods-Edit": "1" },
+            body: JSON.stringify({ name: ownMod.name, revision: ownMod.revision, versions: ownMod.versions })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not delete the mod.");
+        deleteDialog.close();
+        reloadSubmissions(ownMod.name + " was deleted.");
+        refreshCatalog();
+        refreshModCounts();
+    } catch (error) {
+        deleteError.textContent = error.message;
+    } finally {
+        setOwnBusy(false);
+    }
+});
 
 submissionsButton.addEventListener("click", () => {
     submissionsDialog.showModal();

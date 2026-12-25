@@ -66,6 +66,10 @@ type uploadMetadata struct {
 func (a *UploadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/mods/upload", a.Upload)
 	mux.HandleFunc("POST /api/v1/mods/{id}/versions", a.Upload)
+	mux.HandleFunc("GET /api/v1/me/submissions/{id}", a.ownDetail)
+	mux.HandleFunc("PUT /api/v1/me/submissions/{id}", a.ownSave)
+	mux.HandleFunc("GET /api/v1/me/submissions/{id}/screenshot", a.ownScreenshot)
+	mux.HandleFunc("DELETE /api/v1/me/mods/{id}", a.ownDelete)
 	mux.HandleFunc("GET /api/v1/mods/upload", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]int64{"max_archive_bytes": a.Storage.MaxUpload, "max_screenshot_bytes": maxScreenshotSize})
 	})

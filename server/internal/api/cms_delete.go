@@ -39,7 +39,14 @@ func (a *CMSAPI) remove(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "The title does not match. Type the mod's title exactly to delete it")
 		return
 	}
-	tx, err := a.Auth.DB.BeginTx(r.Context(), nil)
+	deleteMod(w, r, a.Auth.DB, a.DataDir, user.ID, before, req.Revision)
+}
+
+// deleteMod removes a mod the caller has already allowed userID to delete, and
+// writes the response.
+func deleteMod(w http.ResponseWriter, r *http.Request, db *sql.DB, dataDir string, userID int64, before cmsMod, wantRevision int64) {
+	id := before.ID
+	tx, err := db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, 500, "Could not start deletion")
 		return
@@ -54,7 +61,7 @@ func (a *CMSAPI) remove(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Could not check mod")
 		return
 	}
-	if revision != req.Revision || versions != len(before.Versions) {
+	if revision != wantRevision || versions != len(before.Versions) {
 		fail(w, 409, "This mod was edited elsewhere. Reload before deleting")
 		return
 	}
@@ -79,7 +86,7 @@ func (a *CMSAPI) remove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err = audit(tx, user.ID, "mod", strconv.FormatInt(id, 10), before, map[string]bool{"deleted": true}); err == nil {
+	if err = audit(tx, userID, "mod", strconv.FormatInt(id, 10), before, map[string]bool{"deleted": true}); err == nil {
 		err = tx.Commit()
 	}
 	if err != nil {
@@ -89,7 +96,7 @@ func (a *CMSAPI) remove(w http.ResponseWriter, r *http.Request) {
 	// The mod is gone once committed. A file left behind here is moved to
 	// quarantine by the storage check at the next server start.
 	for _, key := range files {
-		if err := removeStoredFile(a.DataDir, key); err != nil {
+		if err := removeStoredFile(dataDir, key); err != nil {
 			log.Printf("Remove file of deleted mod %d: %v", id, err)
 		}
 	}
