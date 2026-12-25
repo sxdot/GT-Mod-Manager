@@ -869,6 +869,10 @@ dialog .checkbox-label input {
 .specii-game-badge.is-gt3r { border-color: rgba(170,130,255,.36); background: rgba(120,80,210,.16); color: #d2bcff; }
 .specii-race-state.is-racing { border-color: rgba(79,209,138,.34); background: rgba(49,163,100,.14); color: #91edb6; }
 .specii-join-button { flex: 0 0 auto; text-decoration: none; }
+.specii-lobby-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.specii-join-button.is-watch { border-color: rgba(79,209,138,.42); background: #1f7a4c; }
+.specii-join-button.is-watch:hover { background: #28955e; }
+.specii-watch-state { display: inline-flex; padding: 4px 9px; border: 1px solid rgba(79,209,138,.34); border-radius: 999px; background: rgba(49,163,100,.08); color: #91edb6; font-size: 12px; font-weight: 700; }
 .specii-join-button.is-disabled { opacity: .48; pointer-events: none; }
 .specii-track-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px 10px; margin: 20px 0 17px; padding: 13px 14px; border-radius: 7px; background: rgba(0,0,0,.16); }
 .specii-card-label { flex-basis: 100%; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .1em; }
@@ -935,6 +939,8 @@ dialog .checkbox-label input {
     .specii-online-heading { align-items: flex-start; flex-direction: column; gap: 16px; }
     .specii-online-summary { flex-direction: column; gap: 4px; }
     .specii-lobby-card { padding: 16px; }
+    .specii-lobby-header { flex-direction: column; }
+    .specii-lobby-actions { justify-content: flex-start; }
 }
 
 .hero-copy { min-width: 0; }

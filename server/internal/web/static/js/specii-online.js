@@ -58,6 +58,18 @@
         return item;
     }
 
+    function linkButton(text, link, game, label) {
+        const button = element("a", "specii-join-button", text);
+        if (typeof link === "string" && link.startsWith(game.scheme)) {
+            button.href = link;
+            button.setAttribute("aria-label", label);
+        } else {
+            button.classList.add("is-disabled");
+            button.setAttribute("aria-disabled", "true");
+        }
+        return button;
+    }
+
     function lobbyCard(lobby) {
         const racing = Boolean(lobby.racing);
         const game = games[lobby.game_id] || games["gt4r-specii"];
@@ -68,20 +80,26 @@
         const tags = element("div", "specii-lobby-tags");
         tags.append(element("span", `specii-game-badge ${game.badge}`, game.name));
         tags.append(element("span", `specii-race-state${racing ? " is-racing" : ""}`, racing ? "Racing" : "In Lobby"));
+        const spectators = Number(lobby.spectators) || 0;
+        if (spectators > 0) {
+            tags.append(element("span", "specii-watch-state", `${spectators} watching`));
+        } else if (lobby.spectating_allowed === true) {
+            tags.append(element("span", "specii-watch-state", "Spectators welcome"));
+        }
         identity.append(tags);
         header.append(identity);
 
-        const join = element("a", "specii-join-button", racing ? "Join Race" : "Join Lobby");
-        const link = typeof lobby.join_link === "string" ? lobby.join_link : "";
-        if (link.startsWith(game.scheme)) {
-            join.href = link;
-            join.setAttribute("aria-label", `${racing ? "Join race" : "Join lobby"} in ${game.name}: ${lobby.name || "Online Lobby"}`);
-        } else {
-            join.classList.add("is-disabled");
-            join.setAttribute("aria-disabled", "true");
-            join.removeAttribute("href");
+        const name = lobby.name || "Online Lobby";
+        const actions = element("div", "specii-lobby-actions");
+        // A race its host lets others watch (the feed's watchable; only games with spectating host such a lobby).
+        if (lobby.watchable === true && typeof lobby.watch_link === "string" && lobby.watch_link.startsWith(game.scheme)) {
+            const watch = linkButton("Watch Race", lobby.watch_link, game, `Watch race in ${game.name}: ${name}`);
+            watch.classList.add("is-watch");
+            watch.title = "Opens the game as a spectator. Needs a version of the game with spectating.";
+            actions.append(watch);
         }
-        header.append(join);
+        actions.append(linkButton(racing ? "Join Race" : "Join Lobby", lobby.join_link, game, `${racing ? "Join race" : "Join lobby"} in ${game.name}: ${name}`));
+        header.append(actions);
         card.append(header);
 
         const track = element("div", "specii-track-line");
