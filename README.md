@@ -15,6 +15,10 @@
 </p>
 
 <p align="center">
+  <a href="https://discord.gg/FAaYMn8AFM"><img src="https://img.shields.io/badge/Discord-GT4%20SpecII%20Revisited%20%26%20GT%20Mod%20Manager-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" height="32"></a>
+</p>
+
+<p align="center">
   <a href="https://www.buymeacoffee.com/sxdot"><img src="https://www.gtmods.site/coffee.svg" alt="Buy me a coffee" height="50"></a>
   <a href="https://cash.app/$DylanHarkleroad4"><img src="https://img.shields.io/badge/Cash_App-$DylanHarkleroad4-00D64F?style=for-the-badge&logo=cashapp&logoColor=white" alt="Cash App" height="50"></a>
   <a href="https://venmo.com/u/DHarkleroad"><img src="https://img.shields.io/badge/Venmo-@DHarkleroad-008CFF?style=for-the-badge&logo=venmo&logoColor=white" alt="Venmo" height="50"></a>
