@@ -39,6 +39,11 @@ bool write_png(const std::string& path, const Picture& p);
 // (brake: lit while braking; else self-lit), as GT3 Revisited's glTF materials name them.
 void tag_lamps(gt3r::scene::Model& m, const gt3r::scene::Model& lit, bool brake);
 
+// The light GT4's lit brake lenses (`lit`: the same body with the brake on) have over the unlit ones, as shapes of their own
+// that GT3 Revisited adds while braking. After tag_lamps(m, lit, true).
+void add_brake_glow(gt3r::scene::Model& m, const gt3r::scene::Model& lit);
+inline constexpr const char* kBrakeGlowTexture = "brake_glow_"; // its pictures' names begin with it
+
 // A car seen from the front three-quarters as the games' dealer pictures show it: w x h, a transparent background with a
 // soft ground shadow (render.cpp). `azimuth_deg`: how far round from straight ahead the camera stands.
 Picture render_car(const gt3r::scene::Model& car, u32 w, u32 h, float azimuth_deg = 35);

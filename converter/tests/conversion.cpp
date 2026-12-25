@@ -99,6 +99,32 @@ int main() {
         check(off.meshes[0].primitives.size() == 2, "lens must split from surrounding trim");
         check(off.meshes[0].primitives[0].index_count == 3 && off.meshes[0].primitives[0].material.lamp_emission[0] == 0,
               "trim lit with majority lens");
+        // Two pictures on one triangle (a sticker over its panel), alike with the brake on: neither is a lamp.
+        off = triangle_model();
+        off.textures.push_back(off.textures[0]);
+        off.textures[1].rgba[0] = 0xFF30C030;
+        off.meshes[0].primitives.push_back(off.meshes[0].primitives[0]);
+        off.meshes[0].primitives[1].texture = 1;
+        on = off;
+        tag_lamps(off, on, true);
+        check(off.meshes[0].primitives[0].material.lamp_emission[0] == 0 && off.meshes[0].primitives[1].material.lamp_emission[0] == 0,
+              "a sticker over its panel lit as a lamp");
+        on.textures[1].rgba[0] = 0xFF40FFFF;
+        tag_lamps(off, on, true);
+        check(off.meshes[0].primitives[0].material.lamp_emission[0] == 0 && off.meshes[0].primitives[1].material.lamp_emission[0] > 0,
+              "the lens over its panel missed");
+        // The lit picture's own light, in a shape that is black until the brake is down.
+        add_brake_glow(off, on);
+        check(off.meshes.size() == 2 && off.textures.size() == 3, "brake glow missing");
+        check(off.textures[2].rgba[0] == 0xFF103F0Fu && off.textures[2].name.rfind(kBrakeGlowTexture, 0) == 0, "brake glow is not lit less unlit");
+        const auto& glow = off.meshes[1].primitives[0];
+        check((glow.flags & scene::kAdditive) && glow.material.ambient[0] == 0 && glow.material.diffuse[0] == 0 && glow.material.emission[0] == 0 &&
+                  glow.material.lamp_emission[0] == 1, "brake glow shows without the brake");
+        bool dark = false;
+        for (const auto& mesh : load_glb(export_glb(off)).meshes)
+            for (const auto& p : mesh.primitives)
+                dark |= (p.flags & scene::kAdditive) && p.material.ambient[0] == 0 && p.material.emission[0] == 0 && p.material.lamp_emission[0] == 1;
+        check(dark, "GLB export/import lost the brake glow");
         auto night = triangle_model(2);
         night.meshes[0].primitives[0].index_count = 3;
         night.meshes[0].primitives[0].material.valid = true;
