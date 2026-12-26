@@ -217,12 +217,17 @@ const tests = {
             && box.getBoundingClientRect().bottom <= innerHeight), "the search box left the screen again");
     },
     async "top bars fit"(page) {
-        for (const width of [1010, 1280, 375]) {
+        for (const width of [1010, 1210, 1280, 1510, 375]) {
             await page.setViewportSize({ width, height: 800 });
             for (const path of ["/mod-manager", "/races", "/", "/gt4-re-specii/online-races", "/gt4-re-specii/leaderboards"]) {
                 await page.goto(site + path);
-                const [bar, over] = await page.locator(".topbar").evaluate(e => [e.clientHeight, document.documentElement.scrollWidth - innerWidth]);
-                assert(over <= 0 && (width < 1000 || bar < 90), `${path} at ${width}: bar ${bar}px high, page ${over}px too wide`);
+                const [bar, over, covered] = await page.locator(".topbar").evaluate(e => [e.clientHeight, document.documentElement.scrollWidth - innerWidth,
+                    [...e.querySelectorAll("nav > *")].some(item => {
+                        const a = item.getBoundingClientRect(), b = e.querySelector(".brand").getBoundingClientRect();
+                        return a.width && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+                    })]);
+                assert(!covered, `${path} at ${width}: the logo covers a button`);
+                assert(over <= 0 && (width < 1200 || bar < 90), `${path} at ${width}: bar ${bar}px high, page ${over}px too wide`);
             }
         }
     },

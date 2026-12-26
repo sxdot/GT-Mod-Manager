@@ -357,9 +357,15 @@ accountReady.then(() => {
     document.addEventListener("accountchange", showAccount);
     return loadRaces();
 }).then(() => {
-    // Discord messages from before races had pages link to /races#race-7.
-    const race = /^#race-(\d+)$/.exec(location.hash);
-    if (race && races.some(r => r.id === Number(race[1]))) location.replace("/races/" + race[1]);
-    else restoreScroll();
+    if (!openLinkedRace()) restoreScroll();
+    window.addEventListener("hashchange", openLinkedRace);
 });
+
+// Discord messages from before races had pages link to /races#race-7.
+function openLinkedRace() {
+    const race = /^#race-(\d+)$/.exec(location.hash);
+    if (!race || !races.some(r => r.id === Number(race[1]))) return false;
+    location.replace("/races/" + race[1]);
+    return true;
+}
 })();

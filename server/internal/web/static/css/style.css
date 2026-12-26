@@ -1042,9 +1042,20 @@ dialog .checkbox-label input {
 .topbar nav #account-name:not(:empty) { min-height: 0; padding: 0 4px; border: 0; background: none; color: #a8c8f7; cursor: default; }
 .layout { min-height: calc(100vh - 60px); }
 @media (min-width: 1001px) {
-    .topbar, .topbar nav, .specii-nav { flex-wrap: nowrap; }
-    .topbar nav, .specii-nav { min-width: 0; }
-    .specii-brand-logo { width: min(270px, 21vw); }
+    .topbar:not(.specii-topbar), .topbar nav:not(.specii-nav) { flex-wrap: nowrap; }
+    .topbar nav { min-width: 0; }
+}
+/* The SpecII pages have more buttons: their own row below 1200px, smaller buttons below 1500px. */
+@media (max-width: 1199px) { .specii-nav { flex-basis: 100%; justify-content: flex-start; } }
+@media (min-width: 1200px) {
+    .specii-topbar, .specii-topbar .specii-nav { flex-wrap: nowrap; }
+    .specii-topbar .brand { flex-shrink: 0; }
+    .specii-brand-logo { width: 270px; }
+}
+@media (min-width: 1200px) and (max-width: 1499px) {
+    .specii-brand-logo { width: 200px; }
+    .specii-topbar .specii-nav { gap: 5px; }
+    .specii-topbar .specii-online-nav { padding: 0 8px; font-size: 12px; }
 }
 @media (max-width: 750px) {
     .topbar nav a.narrow-only { display: inline-flex; }
@@ -1155,8 +1166,9 @@ dialog .checkbox-label input {
     .filters-button { display: block; width: 100%; text-align: left; }
     .filters-done { display: block; position: sticky; bottom: 12px; width: 100%; margin: 16px 0 12px; }
     #catalog-form, #catalog-search { width: 100%; }
-    .narrowed :is(.hero-home h1, .games) { display: none; }
-    .narrowed .hero-home { margin-bottom: 16px; }
+    .narrowed :is(.hero-home, .games) { display: none; }
+    .tz-setting { flex-wrap: wrap; }
+    .tz-setting select { max-width: 100%; }
 }
 
 /* A race's title on its own page and in the calendar's list. */
