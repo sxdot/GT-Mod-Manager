@@ -297,6 +297,8 @@ const accountTests = {
         page.on("dialog", dialog => dialog.accept());
         await page.goto(site + "/admin/moderation");
         await page.getByText("Waiting mod renamed").waitFor();
+        const topbar = await page.locator(".topbar").evaluate(bar => [bar.scrollWidth - bar.clientWidth, bar.clientHeight]);
+        assert(topbar[0] <= 0 && topbar[1] < 80, `the top bar does not fit: ${topbar}`);
         await page.getByRole("button", { name: "Reject" }).click();
         await page.locator("#reject-form button[value=reject]").click();
         await page.getByText("was rejected").waitFor();
