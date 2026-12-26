@@ -1,5 +1,13 @@
 # Development status
 
+## December 25, 2026: choose the game when installing
+
+- A GT4 Revisited mod can go to GT4 Revisited or GT4 SpecII Revisited: Install asks which when each has a mods folder of
+  its own (Android with both games installed; a computer where either has a changed folder). Before, Android always used
+  GT4 Revisited's folder when it had one, so the mod never showed in SpecII. On a computer with the shared folder nothing
+  is asked. Status, Installed, Roll back, Uninstall and Validate follow each game's own folder. The installer key stays
+  `gt4r-<slug>` in both.
+
 ## December 23, 2026: Car mods keep one version
 
 - Site: once a newer version of a car mod is approved (auto-approved upload or moderator approval), its older approved

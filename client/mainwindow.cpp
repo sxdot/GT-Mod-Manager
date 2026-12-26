@@ -85,6 +85,9 @@ struct CatalogEntry {
     QString changelog;
     QString license;
     QString folder; // an installed mod's (first) folder in the mods folder
+    // The game whose mods folder it is (or goes) in, when that is settled: specii for a GT4 Revisited mod (game gt4r, as
+    // the site and the installer's key have it) in GT4 SpecII Revisited's own folder.
+    QString target;
     bool screenshot = false;
     bool pcsx2 = false;
     bool includesDumps = false;
@@ -94,6 +97,11 @@ struct CatalogEntry {
         return id > 0 && size > 0 && size <= archiveLimit && checksum.size() == 32;
     }
 };
+
+QString targetGame(const CatalogEntry &entry)
+{
+    return entry.target.isEmpty() ? entry.game : entry.target;
+}
 
 void setRelease(CatalogEntry &entry, const QJsonObject &object)
 {
@@ -1095,7 +1103,7 @@ private:
         for (const QString &key : gameKeys()) {
             if (!gameFilter.isEmpty() && gameFilter != key)
                 continue;
-            const auto folder = gameFolder(key, false);
+            const auto folder = ownGameFolder(key, false);
             if (!folder.isEmpty())
                 folders[folder].append(key);
         }
@@ -1126,7 +1134,8 @@ private:
                     entry.folder = current.value(QStringLiteral("folders")).toArray().first().toObject().value(QStringLiteral("id")).toString();
                     if (renamableSet(entry) && !entry.folder.isEmpty())
                         entry.name = entry.folder; // disc sets go by their folder: the name the player gave it
-                    if (games.contains(entry.game))
+                    entry.target = gameInFolder(entry.game, games);
+                    if (!entry.target.isEmpty())
                         local->mods.append(entry);
                 }
                 if (--local->remaining != 0)
@@ -1134,7 +1143,7 @@ private:
                 entries_ = local->mods;
                 for (const auto &entry : entries_) {
                     list_->addItem(entry.name + QStringLiteral("\n") + entry.version + QStringLiteral(" · ") +
-                                   gameProfile(entry.game).label);
+                                   gameProfile(targetGame(entry)).label);
                 }
                 if (!local->errors.isEmpty()) {
                     statusBar()->showMessage(local->errors.join(QStringLiteral("; ")));
@@ -1234,7 +1243,8 @@ private:
 
         const auto *entry = selection();
         title_->setText(entry ? entry->name : QStringLiteral("Select a mod"));
-        const QString gameLabel = entry ? catalogGameLabel(entry->game) : QString();
+        const QString gameLabel = !entry ? QString() :
+            entry->target.isEmpty() ? catalogGameLabel(entry->game) : gameProfile(entry->target).label;
         meta_->setText(entry && !entry->category.isEmpty() ?
             gameLabel + QStringLiteral(" · ") + entry->category : gameLabel);
         description_ = entry ? entry->description : QString();
@@ -1357,8 +1367,8 @@ private:
         if (!chosen || !renamableSet(*chosen) || installerBusy_)
             return;
         const CatalogEntry entry = *chosen;
-        const GameProfile &profile = gameProfile(entry.game);
-        const QString folder = gameFolder(entry.game, false);
+        const GameProfile &profile = gameProfile(targetGame(entry));
+        const QString folder = entryFolder(entry, false);
         if (folder.isEmpty())
             return;
         QInputDialog ask(this);
@@ -1434,17 +1444,20 @@ private:
         fetch_->setToolTip(release && !release->canDownload() ?
             QStringLiteral("Archive size and checksum are unavailable from this repository.") : QString());
         cancel_->setVisible(downloadReply_ != nullptr);
-        const bool installed = !installedVersion_.isEmpty();
+        const bool installed = !installedVersions_.isEmpty();
+        // Installed for every game it can go to (a GT4 Revisited mod can go to two): nothing left to install.
+        const bool everywhere = release && installed && std::all_of(installedGames_.cbegin(), installedGames_.cend(),
+            [this, release](const QString &game) { return installedVersions_.value(game) == release->version; });
         install_->setText(installed ? QStringLiteral("Install this version") : QStringLiteral("Install version"));
-        if (installed && release && release->version == installedVersion_)
+        if (everywhere)
             install_->setText(QStringLiteral("Installed"));
-        if (release && release->pcsx2 && release->version != installedVersion_)
+        if (release && release->pcsx2 && !everywhere)
             install_->setText(QStringLiteral("Convert and install"));
         // A PCSX2 texture pack is converted by the bundled converter (or the game's gt3tool / gt4tool on a computer).
         const bool noConverter = release && release->pcsx2 && phone && installer_.carPortProgram().isEmpty();
         install_->setEnabled(release && release->canDownload() && installer_.available() && !noConverter &&
-            !busy && !checkingInstalled_ && release->version != installedVersion_);
-        rollback_->setEnabled(installed && !previousVersion_.isEmpty() && !busy && !checkingInstalled_);
+            !busy && !checkingInstalled_ && !everywhere);
+        rollback_->setEnabled(installed && !previousVersions_.isEmpty() && !busy && !checkingInstalled_);
         uninstall_->setEnabled(installed && !busy && !checkingInstalled_);
         const auto *chosen = selection();
         rename_->setVisible(installedOnly_ && chosen && renamableSet(*chosen));
@@ -1469,8 +1482,9 @@ private:
     {
         const auto request = ++installationRequest_;
         checkingInstalled_ = false;
-        installedVersion_.clear();
-        previousVersion_.clear();
+        installedGames_.clear();
+        installedVersions_.clear();
+        previousVersions_.clear();
         installedStatus_->clear();
         updateDownloadActions();
         if (installerBusy_)
@@ -1482,8 +1496,12 @@ private:
             installedStatus_->setText(QStringLiteral("Installation helper unavailable."));
             return;
         }
-        const QString folder = gameFolder(entry->game, false);
-        if (folder.isEmpty()) {
+        installedGames_ = entry->target.isEmpty() ? installGames(entry->game) : QStringList{entry->target};
+        QMap<QString, QString> folders; // by game
+        for (const QString &game : installedGames_)
+            if (const QString folder = ownGameFolder(game, false); !folder.isEmpty())
+                folders.insert(game, folder);
+        if (folders.isEmpty()) {
             installedStatus_->setText(QStringLiteral("Choose a game mods folder when installing."));
             return;
         }
@@ -1492,32 +1510,122 @@ private:
         checkingInstalled_ = true;
         installedStatus_->setText(QStringLiteral("Checking installed versions…"));
         updateDownloadActions();
-        installer_.run(folder, {}, [this, request, key](int code, const QJsonObject &result, const QString &error) {
-            if (request != installationRequest_)
-                return;
-            checkingInstalled_ = false;
-            if (code != 0) {
-                installedStatus_->setText(error);
+        auto remaining = std::make_shared<int>(int(folders.size()));
+        auto errors = std::make_shared<QStringList>();
+        for (auto folder = folders.cbegin(); folder != folders.cend(); ++folder) {
+            installer_.run(folder.value(), {}, [this, request, key, remaining, errors, game = folder.key()](int code, const QJsonObject &result, const QString &error) {
+                if (request != installationRequest_)
+                    return;
+                if (code != 0)
+                    errors->append(error);
+                for (const auto value : result.value(QStringLiteral("installed")).toArray()) {
+                    const auto item = value.toObject();
+                    if (code != 0 || item.value(QStringLiteral("key")).toString() != key)
+                        continue;
+                    const auto version = [&item](const QString &which) {
+                        return item.value(which).toObject().value(QStringLiteral("version")).toString();
+                    };
+                    if (const QString current = version(QStringLiteral("current")); !current.isEmpty())
+                        installedVersions_.insert(game, current);
+                    if (const QString previous = version(QStringLiteral("previous")); !previous.isEmpty())
+                        previousVersions_.insert(game, previous);
+                    break;
+                }
+                if (--*remaining != 0)
+                    return;
+                checkingInstalled_ = false;
+                installedStatus_->setText(errors->isEmpty() ? installedText() : errors->join(QStringLiteral("; ")));
                 updateDownloadActions();
-                return;
-            }
-            for (const auto value : result.value(QStringLiteral("installed")).toArray()) {
-                const auto item = value.toObject();
-                if (item.value(QStringLiteral("key")).toString() != key)
-                    continue;
-                installedVersion_ = item.value(QStringLiteral("current")).toObject().value(QStringLiteral("version")).toString();
-                previousVersion_ = item.value(QStringLiteral("previous")).toObject().value(QStringLiteral("version")).toString();
-                break;
-            }
-            QString status = installedVersion_.isEmpty() ? QStringLiteral("Not installed by GT Mod Manager") :
-                QStringLiteral("Installed version: %1").arg(installedVersion_);
-            if (!previousVersion_.isEmpty())
-                status += QStringLiteral(" · Rollback available: %1").arg(previousVersion_);
-            if (!gt3InstalledVersion_.isEmpty())
-                status += QStringLiteral(" · GT3 Revisited: %1 installed").arg(gt3InstalledVersion_);
-            installedStatus_->setText(status);
-            updateDownloadActions();
-        });
+            });
+        }
+    }
+
+    // What refreshInstalled found, for each game when the mod can go to more than one.
+    QString installedText() const
+    {
+        QStringList parts;
+        if (installedVersions_.isEmpty())
+            parts.append(QStringLiteral("Not installed by GT Mod Manager"));
+        for (const QString &game : installedGames_) {
+            const QString version = installedVersions_.value(game);
+            if (version.isEmpty())
+                continue;
+            parts.append(installedGames_.size() > 1 ? QStringLiteral("%1: %2 installed").arg(gameProfile(game).label, version) :
+                                                      QStringLiteral("Installed version: %1").arg(version));
+            if (const QString previous = previousVersions_.value(game); !previous.isEmpty())
+                parts.append(QStringLiteral("Rollback available: %1").arg(previous));
+        }
+        if (!gt3InstalledVersion_.isEmpty())
+            parts.append(QStringLiteral("GT3 Revisited: %1 installed").arg(gt3InstalledVersion_));
+        return parts.join(QStringLiteral(" · "));
+    }
+
+    // The games a site mod can be installed for. GT4 Revisited's mods play in GT4 SpecII Revisited too: both, when each has
+    // a mods folder of its own (always on Android, where only the installed games count; on a computer they share one
+    // unless the player chose another folder for either).
+    QStringList installGames(const QString &game)
+    {
+        const QString specii = QStringLiteral("specii");
+        if (game != QStringLiteral("gt4r"))
+            return {game};
+#ifdef Q_OS_ANDROID
+        if (!androidInstalled(specii))
+            return {game};
+        return androidInstalled(game) ? QStringList{game, specii} : QStringList{specii};
+#else
+        const QString own = ownGameFolder(game, false), other = ownGameFolder(specii, false);
+        if (other.isEmpty() || (!own.isEmpty() && QFileInfo(own).canonicalFilePath() == QFileInfo(other).canonicalFilePath()))
+            return {game};
+        return {game, specii};
+#endif
+    }
+
+    // Which of `games`, whose mods folder it is, an installed mod of `game` counts for; empty: none.
+    static QString gameInFolder(const QString &game, const QStringList &games)
+    {
+        const QString specii = QStringLiteral("specii");
+        return games.contains(game) ? game : game == QStringLiteral("gt4r") && games.contains(specii) ? specii : QString();
+    }
+
+    QString entryFolder(const CatalogEntry &entry, bool choose)
+    {
+        return entry.target.isEmpty() ? gameFolder(entry.game, choose) : ownGameFolder(entry.target, choose);
+    }
+
+    // The player picks one of `games`; those in `off` are shown but cannot be picked. Empty: canceled.
+    QString chooseGame(const QString &title, const QString &question, const QStringList &games, const QStringList &off = {})
+    {
+        if (games.size() == 1)
+            return games.first();
+        QDialog dialog(this);
+        dialog.setObjectName(QStringLiteral("gameChoice"));
+        dialog.setWindowTitle(title);
+        auto *layout = new QVBoxLayout(&dialog);
+        auto *text = new QLabel(question, &dialog);
+        text->setTextFormat(Qt::PlainText);
+        text->setWordWrap(true);
+        layout->addWidget(text);
+        QString chosen;
+        const QString filter = filterValue(game_);
+        for (const QString &game : games) {
+            const bool taken = off.contains(game);
+            auto *button = new QPushButton(gameProfile(game).label + (taken ? QStringLiteral(" (installed)") : QString()), &dialog);
+            button->setObjectName(QStringLiteral("choose-") + game);
+            button->setEnabled(!taken);
+            button->setAutoDefault(false);
+            if (!phone)
+                button->setToolTip(QDir::toNativeSeparators(ownGameFolder(game, false)));
+            connect(button, &QPushButton::clicked, &dialog, [&dialog, &chosen, game] { chosen = game; dialog.accept(); });
+            layout->addWidget(button);
+            if (!taken && game == filter) // the game the catalog is showing
+                button->setDefault(true);
+        }
+        auto *cancel = new QPushButton(QStringLiteral("Cancel"), &dialog);
+        cancel->setAutoDefault(false);
+        connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+        layout->addWidget(cancel);
+        dialog.setMinimumWidth(phone ? width() - 32 : 380);
+        return dialog.exec() == QDialog::Accepted ? chosen : QString();
     }
 
     // A GT4 Revisited car mod may also be installed into GT3 Revisited, converted (key gt3r-<slug>).
@@ -1560,6 +1668,7 @@ private:
                            "Close the game before changing mods.").arg(entry.name)))
             return;
         entry.game = QStringLiteral("gt3r");
+        entry.target.clear();
         runInstallOperation(InstallRequest{folder, QStringLiteral("uninstall"), entry, {}});
     }
 
@@ -1736,13 +1845,22 @@ private:
         const auto *selected = selectedRelease();
         if (!selected || !selected->canDownload() || installerBusy_ || downloadReply_)
             return;
-        const auto release = *selected;
-        const QString folder = gameFolder(release.game, true);
+        auto release = *selected;
+        const QStringList games = installGames(release.game);
+        QStringList off;
+        for (const QString &game : games)
+            if (installedVersions_.value(game) == release.version)
+                off.append(game);
+        release.target = chooseGame(QStringLiteral("Install version"),
+            QStringLiteral("Which game do you want to install %1 %2 for?").arg(release.name, release.version), games, off);
+        if (release.target.isEmpty())
+            return;
+        const QString folder = entryFolder(release, true);
         if (folder.isEmpty())
             return;
         if (!confirmModChange(QStringLiteral("Install version"),
             QStringLiteral("Install %1 %2?\n\nMods folder: %3\n\nClose the game before changing mods.")
-                .arg(release.name, release.version, phone ? gameProfile(release.game).label + QStringLiteral(" › mods") :
+                .arg(release.name, release.version, phone ? gameProfile(release.target).label + QStringLiteral(" › mods") :
                     QDir::toNativeSeparators(folder))))
             return;
         auto archive = std::make_shared<QTemporaryDir>();
@@ -2188,15 +2306,21 @@ private:
     void changeInstalled(const QString &operation)
     {
         const auto *selected = selection();
-        if (!selected || installedVersion_.isEmpty() || installerBusy_ || downloadReply_)
+        const bool rollback = operation == QStringLiteral("rollback");
+        const auto &versions = rollback ? previousVersions_ : installedVersions_;
+        if (!selected || versions.isEmpty() || installerBusy_ || downloadReply_)
             return;
-        const auto entry = *selected;
-        const QString folder = gameFolder(entry.game, false);
+        auto entry = *selected;
+        entry.target = chooseGame(rollback ? QStringLiteral("Roll back") : QStringLiteral("Uninstall"),
+            (rollback ? QStringLiteral("Roll back %1 in which game?") : QStringLiteral("Uninstall %1 from which game?")).arg(entry.name),
+            versions.keys());
+        if (entry.target.isEmpty())
+            return;
+        const QString folder = entryFolder(entry, false);
         if (folder.isEmpty())
             return;
-        const bool rollback = operation == QStringLiteral("rollback");
         const QString message = rollback ?
-            QStringLiteral("Restore %1 %2? Close the game before changing mods.").arg(entry.name, previousVersion_) :
+            QStringLiteral("Restore %1 %2? Close the game before changing mods.").arg(entry.name, versions.value(entry.target)) :
             QStringLiteral("Uninstall %1 and its saved rollback version? Close the game before changing mods.").arg(entry.name);
         if (confirmModChange(rollback ? QStringLiteral("Roll back") : QStringLiteral("Uninstall"), message)) {
             runInstallOperation(InstallRequest{folder, operation, entry, {}});
@@ -2229,7 +2353,7 @@ private:
             return;
         QMap<QString, QStringList> folders;
         for (const QString &key : gameKeys())
-            if (const QString folder = gameFolder(key, false); !folder.isEmpty())
+            if (const QString folder = ownGameFolder(key, false); !folder.isEmpty())
                 folders[folder].append(key);
         if (folders.isEmpty()) {
             statusBar()->showMessage(QStringLiteral("No game mods folders were found."));
@@ -2242,8 +2366,11 @@ private:
             installer_.run(folder.key(), {}, [this, targets, remaining, path = folder.key(), games = folder.value()](int code, const QJsonObject &result, const QString &) {
                 if (code == 0)
                     for (const auto value : result.value(QStringLiteral("installed")).toArray())
-                        if (const auto target = validationTarget(path, value.toObject()); games.contains(target.game) && !target.folders.isEmpty())
-                            targets->append(target);
+                        if (auto target = validationTarget(path, value.toObject()); !target.folders.isEmpty()) {
+                            target.game = gameInFolder(target.game, games);
+                            if (!target.game.isEmpty())
+                                targets->append(target);
+                        }
                 if (--*remaining == 0) {
                     statusBar()->clearMessage();
                     pickModsToValidate(*targets);
@@ -2465,7 +2592,7 @@ private:
     {
         // The game reads its mods folder only when it starts: a change made while it runs shows up only after a restart,
         // and one it is reading can be half there.
-        const GameProfile &game = gameProfile(request.entry.game);
+        const GameProfile &game = gameProfile(targetGame(request.entry));
         while (!acceptOverlap && game.running()) {
             QMessageBox prompt(QMessageBox::Warning, QStringLiteral("%1 is running").arg(game.label),
                 QStringLiteral("%1 is open. It only finds mods when it starts, so this change will not show up until you "
@@ -2555,8 +2682,12 @@ private:
                 const QString key = request.discCars.isEmpty() && !request.carPort.isEmpty() ? QStringLiteral("gt3r-") + request.entry.slug :
                                                                                                 installKey(request.entry);
                 for (const auto value : result.value(QStringLiteral("installed")).toArray())
-                    if (const auto item = value.toObject(); item.value(QStringLiteral("key")).toString() == key)
-                        validateMods({validationTarget(request.folder, item)}, true);
+                    if (const auto item = value.toObject(); item.value(QStringLiteral("key")).toString() == key) {
+                        auto target = validationTarget(request.folder, item);
+                        if (!request.entry.target.isEmpty())
+                            target.game = request.entry.target;
+                        validateMods({target}, true);
+                    }
             }
         });
     }
@@ -2781,7 +2912,9 @@ private:
             refreshInstalled();
     }
 #else
-    QString gameFolder(const QString &key, bool choose)
+    QString gameFolder(const QString &key, bool choose) { return ownGameFolder(key, choose); }
+
+    QString ownGameFolder(const QString &key, bool choose)
     {
         const auto &game = gameProfile(key);
         QSettings settings;
@@ -2840,8 +2973,9 @@ private:
     bool installedOnly_ = false;
     bool installerBusy_ = false;
     bool checkingInstalled_ = false;
-    QString installedVersion_;
-    QString previousVersion_;
+    QStringList installedGames_; // the games the selected mod can be installed for, and its versions in each
+    QMap<QString, QString> installedVersions_;
+    QMap<QString, QString> previousVersions_;
     QNetworkReply *catalogReply_ = nullptr;
     QNetworkReply *downloadReply_ = nullptr;
     QNetworkReply *detailsReply_ = nullptr;

@@ -264,6 +264,74 @@ int main(int argc, char **argv)
         qCritical() << "Uninstalling from the native app failed:" << window->statusBar()->currentMessage();
         return 1;
     }
+
+    // GT4 SpecII Revisited with a mods folder of its own: Install asks which game, and each keeps its own copy.
+    QDir(temp.path()).mkpath(QStringLiteral("specii/mods"));
+    QSettings().setValue(QStringLiteral("modsFolders/specii"), temp.filePath("specii/mods"));
+    const QString inSpecii = temp.filePath(QStringLiteral("specii/mods/desktop-test/files/example"));
+    QPushButton *modsTab = nullptr;
+    for (auto *button : window->findChildren<QPushButton *>(QStringLiteral("navTab")))
+        if (button->text() == QStringLiteral("Mods"))
+            modsTab = button;
+    if (!modsTab) {
+        qCritical() << "Mods view is missing.";
+        return 1;
+    }
+    modsTab->click();
+    bool asked = false, otherOff = false;
+    const auto installFor = [&](const QString &game, const QString &other) {
+        asked = false;
+        QTimer::singleShot(50, [&, game, other] {
+            auto *choice = window->findChild<QDialog *>(QStringLiteral("gameChoice"));
+            auto *button = choice ? choice->findChild<QPushButton *>(QStringLiteral("choose-") + game) : nullptr;
+            auto *otherButton = choice ? choice->findChild<QPushButton *>(QStringLiteral("choose-") + other) : nullptr;
+            asked = button && otherButton;
+            otherOff = otherButton && !otherButton->isEnabled();
+            // The confirmation follows the choice.
+            QTimer::singleShot(100, [&] {
+                auto *prompt = window->findChild<QMessageBox *>();
+                if (prompt && prompt->button(QMessageBox::Yes))
+                    prompt->button(QMessageBox::Yes)->click();
+            });
+            if (button)
+                button->click();
+            else if (choice)
+                choice->reject();
+        });
+        install->click();
+    };
+    if (!waitFor([&] { return install->isEnabled() && versions->count() == 2; })) {
+        qCritical() << "Install is unavailable with two GT4 mods folders.";
+        return 1;
+    }
+    installFor(QStringLiteral("specii"), QStringLiteral("gt4r"));
+    if (!asked || otherOff || !waitFor([&] { return QFileInfo::exists(inSpecii) && install->isEnabled(); }) || QFileInfo::exists(installed)) {
+        qCritical() << "Installing for GT4 SpecII Revisited did not use its own folder:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+    installFor(QStringLiteral("gt4r"), QStringLiteral("specii"));
+    if (!asked || !otherOff || !waitFor([&] { return QFileInfo::exists(installed) && install->text() == QStringLiteral("Installed"); }) ||
+        install->isEnabled()) {
+        qCritical() << "Installing for GT4 Revisited as well failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+    installedTab->click();
+    if (!waitFor([&] { return list->count() == 2; })) {
+        qCritical() << "The Installed view does not show each game's copy.";
+        return 1;
+    }
+    for (int row = 0; row < list->count(); ++row)
+        if (list->item(row)->text().contains(QStringLiteral("SpecII")))
+            list->setCurrentRow(row);
+    if (!list->currentItem()->text().contains(QStringLiteral("SpecII")) || !waitFor([&] { return uninstall->isEnabled(); })) {
+        qCritical() << "GT4 SpecII Revisited's copy cannot be managed in the Installed view.";
+        return 1;
+    }
+    clickAndConfirm(uninstall);
+    if (!waitFor([&] { return !QFileInfo::exists(inSpecii) && list->count() == 1; }) || !QFileInfo::exists(installed)) {
+        qCritical() << "Uninstalling GT4 SpecII Revisited's copy failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
 #endif
 
 }
