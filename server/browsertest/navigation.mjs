@@ -176,6 +176,8 @@ const tests = {
         await page.locator(".filters-button").tap();
         await page.locator("#catalog-filters a", { hasText: "Cars" }).tap();
         await page.locator("#catalog-filters a.make", { hasText: "Nissan" }).tap();
+        await page.waitForURL("**/mod-manager?category=cars&make=nissan"); // the next link keeps the make
+        await page.locator("#catalog-filters a.make.selected", { hasText: "Nissan" }).waitFor();
         await page.locator("#catalog-filters a", { hasText: "GT3-Revisited" }).tap();
         await page.waitForURL("**/mod-manager?category=cars&game=gt3r&make=nissan");
         await page.locator(".filters-done").tap();
