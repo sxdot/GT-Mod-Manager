@@ -210,8 +210,8 @@ func TestModerationAndPublicDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = check("GET", "/mod-manager", "", "", "", "", 200)
-	if !strings.Contains(body, "before=102#catalog-results") || strings.Contains(body, "Fixture 101") {
-		t.Fatal("homepage did not show the first catalog page and cursor")
+	if !strings.Contains(body, `href="/mod-manager?show=100"`) || strings.Contains(body, "Fixture 101") {
+		t.Fatal("homepage did not show the first catalog page and the link to more")
 	}
 	body = check("GET", "/api/v1/mods?before=102", "", "", "", "", 200)
 	if !strings.Contains(body, "Fixture 101") || !strings.Contains(body, "Example") || strings.Contains(body, "Fixture 102") {

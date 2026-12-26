@@ -28,18 +28,24 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -p 2 -count=1 ./server/...
+      # The checks do not depend on each other: one failing still shows the others' results.
       - run: go vet ./server/...
+        if: ${{ !cancelled() }}
       - run: CGO_ENABLED=0 go build -p 2 -trimpath ./server/cmd/gtmodrepo
+        id: build
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: gtmodrepo-linux-x64
           path: gtmodrepo
           if-no-files-found: error
-      # After the upload, so a build that fails here can still be looked at.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           node-version: 24
       - name: Browser test (Back, reload and links keep the visitor's place)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           npm install --no-save --prefix server/browsertest playwright-core@1.66.1
           node server/browsertest/navigation.mjs ./gtmodrepo

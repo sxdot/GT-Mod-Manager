@@ -125,7 +125,7 @@ func TestCMSCatalogLifecycle(t *testing.T) {
 	if ok, err := database.ValidCategory(context.Background(), db, "sound-packs"); err != nil || !ok {
 		t.Fatal("new upload category not accepted", err)
 	}
-	if home := request("GET", "/mod-manager", "", "", "", 200); !strings.Contains(home, `data-category="sound-packs"`) || !strings.Contains(home, `value="sound-packs"`) {
+	if home := request("GET", "/mod-manager", "", "", "", 200); !strings.Contains(home, `href="/mod-manager?category=sound-packs"`) || !strings.Contains(home, `value="sound-packs"`) {
 		t.Fatal("category not wired into filters and upload form")
 	}
 	rename := `{"slug":"sound-packs","label":"Audio collections","sort_order":8,"active":true,"revision":0}`
@@ -141,7 +141,7 @@ func TestCMSCatalogLifecycle(t *testing.T) {
 	if ok, err := database.ValidCategory(context.Background(), db, "sound-packs"); err != nil || ok {
 		t.Fatal("retired category accepts new uploads", err)
 	}
-	if home := request("GET", "/mod-manager", "", "", "", 200); !strings.Contains(home, `data-category="sound-packs"`) || strings.Contains(home, `value="sound-packs"`) {
+	if home := request("GET", "/mod-manager", "", "", "", 200); !strings.Contains(home, `href="/mod-manager?category=sound-packs"`) || strings.Contains(home, `value="sound-packs"`) {
 		t.Fatal("retired category not preserved for filtering")
 	}
 	if _, err = db.Exec(database.CMSSchema); err != nil {

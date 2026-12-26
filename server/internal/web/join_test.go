@@ -31,9 +31,10 @@ func TestJoinTarget(t *testing.T) {
 }
 
 func TestJoinPage(t *testing.T) {
-	templates := template.Must(template.ParseFS(assets, "templates/join.html"))
+	templates := template.Must(template.New("").Funcs(template.FuncMap{"asset": func(path string) string { return path }}).
+		ParseFS(assets, "templates/join.html"))
 	mux := http.NewServeMux()
-	registerJoinRoutes(mux, templates, "1")
+	registerJoinRoutes(mux, templates)
 	rr := httptest.NewRecorder()
 	mux.ServeHTTP(rr, httptest.NewRequest("GET", "/join/gt4r/abcd-2345", nil))
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `href="gt4r://join/ABCD-2345"`) {

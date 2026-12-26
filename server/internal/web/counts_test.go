@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"gtmodmanager/server/internal/database"
 )
 
 func TestLiveModCounts(t *testing.T) {
