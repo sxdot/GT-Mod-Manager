@@ -1,6 +1,6 @@
 # Development status
 
-## December 25, 2026: choose the game when installing
+## December 26, 2026: GT Mod Manager 1.9, choose the game when installing
 
 - A GT4 Revisited mod can go to GT4 Revisited or GT4 SpecII Revisited: Install asks which when each has a mods folder of
   its own (Android with both games installed; a computer where either has a changed folder). Before, Android always used
