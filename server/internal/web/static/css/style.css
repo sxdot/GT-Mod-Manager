@@ -831,7 +831,7 @@ dialog .checkbox-label input {
 .specii-topbar { justify-content: space-between; }
 .specii-topbar .brand { gap: 0; }
 .specii-nav { display: flex; flex: 1 1 680px; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.specii-brand-logo { display: block; width: min(360px, 55vw); height: auto; }
+.specii-brand-logo { display: block; width: min(270px, 55vw); height: auto; }
 .specii-online-nav { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 12px; border: 1px solid rgba(140,183,255,.38); border-radius: 8px; background: rgba(41,87,160,.25); color: #dbe8ff; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .specii-online-nav[aria-current="page"] { background: #233f68; border-color: #5683bc; color: #edf5ff; }
 .specii-online-nav:hover { background: rgba(54,108,190,.4); border-color: #8cb7ff; }
@@ -1167,8 +1167,8 @@ dialog .checkbox-label input {
     .filters-done { display: block; position: sticky; bottom: 12px; width: 100%; margin: 16px 0 12px; }
     #catalog-form, #catalog-search { width: 100%; }
     .narrowed :is(.hero-home, .games) { display: none; }
-    .tz-setting { flex-wrap: wrap; }
-    .tz-setting select { max-width: 100%; }
+    .tz-setting { display: flex; flex-wrap: wrap; margin-right: 0; }
+    .tz-setting select { min-width: 0; max-width: 100%; }
 }
 
 /* A race's title on its own page and in the calendar's list. */
