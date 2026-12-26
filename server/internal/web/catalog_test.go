@@ -34,8 +34,11 @@ func catalogTestSite(t *testing.T, user **database.User) func(path string, want 
 		if i == 121 {
 			name, game, category = "Castrol colours", "gt3r", "liveries"
 		}
-		if _, err := db.Exec(`INSERT INTO mods(id,slug,name,game,category) VALUES(?,?,?,?,?); INSERT INTO mod_versions(id,mod_id) VALUES(?,?)`,
-			i, fmt.Sprintf("mod-%d", i), name, game, category, i, i); err != nil {
+		if _, err := db.Exec(`INSERT INTO mods(id,slug,name,game,category) VALUES(?,?,?,?,?)`,
+			i, fmt.Sprintf("mod-%d", i), name, game, category); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO mod_versions(id,mod_id) VALUES(?,?)`, i, i); err != nil {
 			t.Fatal(err)
 		}
 	}
