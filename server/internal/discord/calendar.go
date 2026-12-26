@@ -94,6 +94,12 @@ func (r *Reminder) calendarJobs(ctx context.Context) {
 		}
 	}
 }
+
+// raceURL is a race's own page.
+func raceURL(publicURL string, id int64) string {
+	return publicURL + "/races/" + strconv.FormatInt(id, 10)
+}
+
 func calendarContent(event database.RaceEvent, publicURL string, deleted bool) string {
 	var b strings.Builder
 	heading := "Race scheduled"
@@ -117,7 +123,7 @@ func calendarContent(event database.RaceEvent, publicURL string, deleted bool) s
 	if len(desc) > 0 {
 		fmt.Fprintf(&b, "\n> %s", strings.ReplaceAll(string(desc), "\n", "\n> "))
 	}
-	fmt.Fprintf(&b, "\n\nCalendar: %s/races#race-%d", publicURL, event.ID)
+	fmt.Fprintf(&b, "\n\nCalendar: %s", raceURL(publicURL, event.ID))
 	return b.String()
 }
 func messageBody(content string, roles []string) map[string]any {
@@ -167,7 +173,8 @@ func (r *Reminder) findAnnouncement(ctx context.Context, eventID int64) (string,
 		return "", err
 	}
 	before := ""
-	link := r.PublicURL + "/races#race-" + strconv.FormatInt(eventID, 10)
+	link := raceURL(r.PublicURL, eventID)
+	oldLink := r.PublicURL + "/races#race-" + strconv.FormatInt(eventID, 10) // before races had pages
 	for page := 0; page < 10; page++ {
 		path := "/channels/" + r.AnnounceChannelID + "/messages?limit=100"
 		if before != "" {
@@ -186,7 +193,8 @@ func (r *Reminder) findAnnouncement(ctx context.Context, eventID int64) (string,
 			}
 			// Only the generated final calendar link identifies the event. Ignore links
 			// a contributor may have placed inside another race's title/description.
-			if strings.HasSuffix(strings.TrimSpace(m.Content), link) {
+			content := strings.TrimSpace(m.Content)
+			if strings.HasSuffix(content, link) || strings.HasSuffix(content, oldLink) {
 				return m.ID, nil
 			}
 		}
@@ -262,7 +270,7 @@ func (r *Reminder) deliverCalendar(ctx context.Context, j calendarJob) error {
 				notice = "<@&" + r.AnnounceRoleID + "> "
 				pingRoles = roles
 			}
-			notice += fmt.Sprintf("⏰ **Race time changed: %s** (%s)\nPrevious start: <t:%d:F>\n**New start: <t:%d:F> (<t:%d:R>)**\nThe calendar and reminder schedule have been updated.\n%s/races#race-%d", event.Title, gameName(event.Game), before.StartsAt, event.StartsAt, event.StartsAt, r.PublicURL, event.ID)
+			notice += fmt.Sprintf("⏰ **Race time changed: %s** (%s)\nPrevious start: <t:%d:F>\n**New start: <t:%d:F> (<t:%d:R>)**\nThe calendar and reminder schedule have been updated.\n%s", event.Title, gameName(event.Game), before.StartsAt, event.StartsAt, event.StartsAt, raceURL(r.PublicURL, event.ID))
 		}
 		noticeID, err := r.postCalendar(ctx, channel, notice, fmt.Sprintf("r%d-n", j.ID), pingRoles)
 		if err != nil {

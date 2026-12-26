@@ -10,7 +10,7 @@
     <nav>
         <a href="/mod-manager"{{if eq .Current "discover"}} aria-current="page"{{end}}>Discover</a>
         <a href="/gt4-re-specii">GT4 SpecII Revisited</a>
-        <a href="/races">Race Calendar</a>
+        <a href="/races"{{if eq .Current "races"}} aria-current="page"{{end}}>Race Calendar</a>
         <a class="narrow-only" href="/gt3/">GT3 Revisited Web</a>
         <a class="narrow-only" href="/gt4/">GT4 Revisited Web</a>
         <button id="login-button">Sign in</button>

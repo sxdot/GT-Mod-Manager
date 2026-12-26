@@ -28,6 +28,8 @@ function goToNextPage() {
     return true;
 }
 
+let account = null; // who is signed in; pages hear of a change by the "accountchange" event
+
 async function refreshAccount() {
     try {
         const response = await fetch("/api/v1/auth/me");
@@ -40,10 +42,13 @@ async function refreshAccount() {
             uploadButton.hidden = true;
             document.getElementById("cms-link").hidden = true;
             submissionsLink.hidden = true;
+            account = null;
+            document.dispatchEvent(new Event("accountchange"));
             return;
         }
 
-        const user = await response.json();
+        const user = account = await response.json();
+        document.dispatchEvent(new Event("accountchange"));
 
         accountName.textContent =
             user.username +

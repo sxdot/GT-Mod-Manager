@@ -102,7 +102,7 @@ func (r *Reminder) remind(ctx context.Context, event database.RaceEvent) {
 	// Discord rounds its live countdown to whole hours, so state the time left ourselves.
 	label := reminderLabel(time.Until(time.Unix(event.StartsAt, 0)))
 	when := fmt.Sprintf("<t:%d:F>", event.StartsAt)
-	link := r.PublicURL + "/races#race-" + fmt.Sprint(event.ID)
+	link := raceURL(r.PublicURL, event.ID)
 	var mentioned, unmatched, failed []string
 	for _, signup := range event.Signups {
 		if err := r.DB.QueryRowContext(ctx, `SELECT starts_at FROM race_events WHERE id=?`, event.ID).Scan(&currentStart); err != nil || currentStart != event.StartsAt {
@@ -171,7 +171,7 @@ func (r *Reminder) Announce(event database.RaceEvent) {
 			}
 			fmt.Fprintf(&b, "\n> %s", strings.ReplaceAll(string(desc), "\n", "\n> "))
 		}
-		fmt.Fprintf(&b, "\n\nRSVP here: %s/races#race-%d", r.PublicURL, event.ID)
+		fmt.Fprintf(&b, "\n\nRSVP here: %s", raceURL(r.PublicURL, event.ID))
 		if err := r.sendMentions(ctx, r.AnnounceChannelID, b.String(), nil, roles); err != nil {
 			log.Printf("Race %d: announcement: %v", event.ID, err)
 			return

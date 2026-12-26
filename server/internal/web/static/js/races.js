@@ -1,9 +1,13 @@
 "use strict";
 
+// The race calendar, and the page of one race: there the list holds only that race and there is no calendar.
+(() => {
+
 const $ = (id) => document.getElementById(id);
 const tokenKey = "gtmods.raceSignups";
 let races = [];
 let user = null;
+const onlyRace = $("race-list").dataset.race;
 let month = new Date();
 month.setDate(1);
 // The address names the month shown (?month=2027-01), for Back, reload and links; without it, this month.
@@ -104,12 +108,13 @@ function jsonOptions(method, body, headers = {}) {
 
 async function loadRaces() {
     try {
-        races = (await request("/api/v1/races")).races;
+        races = onlyRace ? [await request("/api/v1/races/" + onlyRace)] : (await request("/api/v1/races")).races;
         $("races-status").textContent = races.length ? "" : "No races scheduled yet.";
         $("races-status").hidden = races.length > 0;
     } catch (error) {
         $("races-status").textContent = "Could not load races: " + error.message;
         $("races-status").hidden = false;
+        if (onlyRace) return; // keep what the server wrote
     }
     renderCalendar();
     renderList();
@@ -120,6 +125,7 @@ function sameDay(a, b) {
 }
 
 function renderCalendar() {
+    if (onlyRace) return;
     $("month-title").textContent = month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
     const grid = $("calendar-grid");
     grid.replaceChildren();
@@ -145,7 +151,7 @@ function renderCalendar() {
             const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone });
             cell.append(el("a", {
                 className: "calendar-race " + race.game,
-                href: "#race-" + race.id,
+                href: "/races/" + race.id,
                 textContent: time + " " + race.title,
                 title: `${race.title} · ${race.signups.length} signed up`,
             }));
@@ -162,14 +168,15 @@ function renderList() {
 function raceCard(race) {
     const when = new Date(race.starts_at * 1000);
     const started = when <= new Date();
+    const finished = Date.now() - when > 6 * 3600 * 1000;
     const full = race.capacity > 0 && race.signups.length >= race.capacity;
     const tokens = savedTokens();
     const canManage = user && (user.id === race.organizer_id || user.role === "admin");
 
     const card = el("article", { className: "submission-card race-card", id: "race-" + race.id });
     card.append(
-        el("h3", {}, race.title, " ", el("span", { className: "race-game " + race.game, textContent: gameName(race.game) })),
-        el("p", { className: "race-when", textContent: formatIn(when, zoneFor(race), { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }) + (started ? " · In progress" : "") }),
+        el(onlyRace ? "h1" : "h3", {}, onlyRace ? race.title : el("a", { href: "/races/" + race.id, textContent: race.title }), " ", el("span", { className: "race-game " + race.game, textContent: gameName(race.game) })),
+        el("p", { className: "race-when", textContent: formatIn(when, zoneFor(race), { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }) + (finished ? " · Finished" : started ? " · In progress" : "") }),
     );
     const full_ = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
     if (zoneFor(race) !== race.timezone) {
@@ -186,7 +193,7 @@ function raceCard(race) {
     const count = race.capacity > 0 ? `${race.signups.length} / ${race.capacity}` : `${race.signups.length}`;
     card.append(el("h4", { textContent: `Drivers signed up (${count})` }));
     const roster = el("ul", { className: "race-roster" });
-    if (!race.signups.length) roster.append(el("li", { className: "field-help", textContent: "No drivers yet. Be the first!" }));
+    if (!race.signups.length) roster.append(el("li", { className: "field-help", textContent: started ? "No drivers signed up." : "No drivers yet. Be the first!" }));
     for (const signup of race.signups) {
         const item = el("li", { textContent: signup.nickname });
         if (tokens[signup.id] || canManage) {
@@ -231,7 +238,8 @@ function raceCard(race) {
             if (!confirm(`Delete "${race.title}" and all its signups?`)) return;
             try {
                 await request(`/api/v1/races/${race.id}`, { method: "DELETE" });
-                await loadRaces();
+                if (onlyRace) location.assign("/races");
+                else await loadRaces();
             } catch (err) {
                 alert(err.message);
             }
@@ -253,15 +261,14 @@ async function cancelSignup(race, signup, token) {
     }
 }
 
-async function loadUser() {
-    try {
-        user = await request("/api/v1/auth/me");
-        $("account-name").textContent = user.username;
-        $("new-race-button").hidden = false;
-    } catch {
-        user = null;
-        $("sign-in-hint").hidden = false;
+function showAccount() {
+    const changed = (user?.id ?? 0) !== (account?.id ?? 0);
+    user = account;
+    if (!onlyRace) {
+        $("new-race-button").hidden = !user;
+        $("sign-in-hint").hidden = Boolean(user);
     }
+    if (changed && races.length) renderList(); // organizers see more on their races
 }
 
 function setupZones() {
@@ -281,69 +288,78 @@ function setupZones() {
         renderList();
     });
 
+    if (onlyRace) return;
     const raceZone = $("race-tz");
     for (const zone of zones) raceZone.append(el("option", { value: zone, textContent: zoneLabel(zone) }));
     raceZone.value = localZone;
 }
 
 setupZones();
-$("prev-month").addEventListener("click", () => { showMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1)); renderCalendar(); });
-$("next-month").addEventListener("click", () => { showMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1)); renderCalendar(); });
-function syncJoinFields() {
-    const join = $("race-join").checked;
-    $("race-join-fields").hidden = !join;
-    $("race-join-username").required = join;
-}
-$("race-join").addEventListener("change", syncJoinFields);
-$("new-race-button").addEventListener("click", () => {
-    $("race-error").textContent = "";
-    if (!$("race-join-username").value) $("race-join-username").value = localStorage.getItem("gtmods.discordName") || "";
-    if (!$("race-join-nickname").value) $("race-join-nickname").value = localStorage.getItem("gtmods.discordNickname") || "";
-    syncJoinFields();
-    $("race-dialog").showModal();
-});
-$("race-cancel").addEventListener("click", () => $("race-dialog").close());
-$("race-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = new FormData(event.target);
-    const local = String(form.get("starts_at") || "").slice(0, 16);
-    const match = /^(\d{4})-(\d{2})-\d{2}T\d{2}:\d{2}$/.exec(local);
-    if (!match) {
-        $("race-error").textContent = "Choose a start time";
-        return;
-    }
-    try {
-        const body = {
-            title: form.get("title"),
-            game: form.get("game"),
-            description: form.get("description"),
-            starts_at: local,
-            timezone: form.get("timezone"),
-            capacity: Number(form.get("capacity") || 0),
-        };
-        body.nickname = form.get("nickname");
-        if ($("race-join").checked) body.discord_name = form.get("discord_name");
-        const result = await request("/api/v1/races", jsonOptions("POST", body));
-        localStorage.setItem("gtmods.discordNickname", body.nickname.trim());
-        if (result.signup) {
-            saveToken(result.signup.id, result.signup.cancel_token);
-            localStorage.setItem("gtmods.discordName", result.signup.discord_name);
-            localStorage.setItem("gtmods.discordNickname", result.signup.nickname);
-        }
-        $("race-dialog").close();
-        event.target.reset();
-        syncJoinFields();
-        $("race-tz").value = localZone;
-        showMonth(new Date(Number(match[1]), Number(match[2]) - 1, 1));
-        await loadRaces();
-        location.hash = "race-" + result.id;
-    } catch (err) {
-        $("race-error").textContent = err.message;
-    }
-});
+if (!onlyRace) setupCalendar();
 
-loadUser().then(loadRaces).then(() => {
-    // A link to a race opens at it; Back and reload return to where the visitor was.
-    if (location.hash && history.state?.scroll === undefined) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+function setupCalendar() {
+    $("prev-month").addEventListener("click", () => { showMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1)); renderCalendar(); });
+    $("next-month").addEventListener("click", () => { showMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1)); renderCalendar(); });
+    function syncJoinFields() {
+        const join = $("race-join").checked;
+        $("race-join-fields").hidden = !join;
+        $("race-join-username").required = join;
+    }
+    $("race-join").addEventListener("change", syncJoinFields);
+    $("new-race-button").addEventListener("click", () => {
+        $("race-error").textContent = "";
+        if (!$("race-join-username").value) $("race-join-username").value = localStorage.getItem("gtmods.discordName") || "";
+        if (!$("race-join-nickname").value) $("race-join-nickname").value = localStorage.getItem("gtmods.discordNickname") || "";
+        syncJoinFields();
+        $("race-dialog").showModal();
+    });
+    $("race-cancel").addEventListener("click", () => $("race-dialog").close());
+    $("race-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.target);
+        const local = String(form.get("starts_at") || "").slice(0, 16);
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) {
+            $("race-error").textContent = "Choose a start time";
+            return;
+        }
+        try {
+            const body = {
+                title: form.get("title"),
+                game: form.get("game"),
+                description: form.get("description"),
+                starts_at: local,
+                timezone: form.get("timezone"),
+                capacity: Number(form.get("capacity") || 0),
+            };
+            body.nickname = form.get("nickname");
+            if ($("race-join").checked) body.discord_name = form.get("discord_name");
+            const result = await request("/api/v1/races", jsonOptions("POST", body));
+            localStorage.setItem("gtmods.discordNickname", body.nickname.trim());
+            if (result.signup) {
+                saveToken(result.signup.id, result.signup.cancel_token);
+                localStorage.setItem("gtmods.discordName", result.signup.discord_name);
+                localStorage.setItem("gtmods.discordNickname", result.signup.nickname);
+            }
+            location.assign("/races/" + result.id);
+        } catch (err) {
+            $("race-error").textContent = err.message;
+        }
+    });
+
+    $("sign-in-hint").querySelector("a").addEventListener("click", event => {
+        event.preventDefault();
+        loginButton.click();
+    });
+}
+
+accountReady.then(() => {
+    showAccount();
+    document.addEventListener("accountchange", showAccount);
+    return loadRaces();
+}).then(() => {
+    // Discord messages from before races had pages link to /races#race-7.
+    const race = /^#race-(\d+)$/.exec(location.hash);
+    if (race && races.some(r => r.id === Number(race[1]))) location.replace("/races/" + race[1]);
     else restoreScroll();
 });
+})();

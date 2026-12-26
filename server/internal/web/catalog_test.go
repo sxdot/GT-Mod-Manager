@@ -25,7 +25,9 @@ func catalogTestSite(t *testing.T, user **database.User) func(path string, want 
 	if _, err := db.Exec(`
 		CREATE TABLE mods(id INTEGER PRIMARY KEY,slug TEXT,name TEXT,game TEXT,category TEXT,description TEXT DEFAULT '',status TEXT DEFAULT 'approved');
 		CREATE TABLE mod_versions(id INTEGER PRIMARY KEY,mod_id INTEGER,version TEXT DEFAULT '1.0',size_bytes INTEGER DEFAULT 1,sha256 TEXT DEFAULT '',status TEXT DEFAULT 'approved');
-		CREATE TABLE version_pcsx2(version_id INTEGER PRIMARY KEY,includes_dumps INTEGER);` + database.CMSSchema); err != nil {
+		CREATE TABLE version_pcsx2(version_id INTEGER PRIMARY KEY,includes_dumps INTEGER);
+		CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT); INSERT INTO users VALUES(1,'boss');` + database.CMSSchema + database.RacesSchema + `
+		INSERT INTO race_events(id,user_id,title,game,description,starts_at) VALUES(7,1,'Sunday <Cup>','gt4r-specii','Laps',1000000000);`); err != nil {
 		t.Fatal(err)
 	}
 	// 120 Nissans for GT4, then one GT3 livery.
@@ -145,5 +147,33 @@ func TestAccountPages(t *testing.T) {
 	user.Role = "admin"
 	if page := get("/admin/moderation", 200); !strings.Contains(page, "Back to CMS") {
 		t.Fatal("wrong moderation page for the administrator")
+	}
+}
+
+func TestRacePage(t *testing.T) {
+	var user *database.User
+	get := catalogTestSite(t, &user)
+	page := get("/races/7", 200) // over long ago, and still there
+	for _, text := range []string{"<title>Sunday &lt;Cup&gt; · Race Calendar</title>", `property="og:title" content="Sunday &lt;Cup&gt;"`,
+		"GT4 SpecII Revisited race, Sunday, September 9, 2001, 01:46 UTC. Organized by boss.", `data-race="7"`} {
+		if !strings.Contains(page, text) {
+			t.Fatalf("race page has no %q", text)
+		}
+	}
+	for _, path := range []string{"/races/8", "/races/x"} {
+		if page := get(path, 404); !strings.Contains(page, "no longer on the calendar") {
+			t.Fatalf("%s has no explanation", path)
+		}
+	}
+}
+
+func TestBannerShrinksWhileLooking(t *testing.T) {
+	var user *database.User
+	get := catalogTestSite(t, &user)
+	if strings.Contains(get("/mod-manager?show=100", 200), "narrowed") {
+		t.Fatal("small banner on the plain page")
+	}
+	if page := get("/mod-manager?q=skyline&game=gt4r", 200); !strings.Contains(page, `<main class="narrowed">`) || !strings.Contains(page, `>: GT4-Revisited</span>`) {
+		t.Fatal("no small banner, or the Filters button does not name the game")
 	}
 }

@@ -6,14 +6,10 @@
     <meta name="theme-color" content="#101218">
     <title>{{.Mod.Name}} · GT Mod Manager</title>
     <link rel="stylesheet" href="{{asset "css/style.css"}}">
+    <script src="{{asset "js/app.js"}}" defer></script>
 </head>
 <body>
-<header class="topbar">
-    <div class="brand-and-support">
-    <a href="/mod-manager" class="brand"><span class="logo">GT</span><span>MOD MANAGER</span></a>
-    </div>
-    <nav><a href="/mod-manager#catalog-results">Discover</a> <a href="/gt4-re-specii">GT4 SpecII Revisited</a> <a href="/races">Race Calendar</a><a href="/gt3/">GT3 Revisited Web</a> <a href="/gt4/">GT4 Revisited Web</a></nav>
-</header>
+{{template "topbar.html" .}}
 <main class="mod-page">
     <section class="hero">
         <p class="mod-filters"><a href="/mod-manager?game={{.Mod.Game}}">{{gameName .Mod.Game}}</a> &middot; <a href="/mod-manager?category={{.Mod.Category}}&amp;game={{.Mod.Game}}">{{.Mod.CategoryLabel}}</a> &middot; Uploaded by {{.Mod.Username}}</p>
@@ -38,5 +34,7 @@
         {{end}}
     </section>
 </main>
+
+{{template "dialogs.html" .}}
 </body>
 </html>

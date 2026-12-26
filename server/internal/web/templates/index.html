@@ -15,15 +15,19 @@
 
 <div class="layout">
 
-    <aside class="sidebar">
+    <!-- Beside the list on wide screens; on a phone the Filters button opens it. -->
+    <aside class="sidebar" id="filters" popover aria-label="Games and categories">
+        <div class="wide-only">
         <div class="section-label">PLAY IN YOUR BROWSER</div>
         <a class="play-link" href="/gt3/">GT3 Revisited Web</a>
         <a class="play-link" href="/gt4/">GT4 Revisited Web</a>
+        </div>
 
         {{template "filters.html" .}}
+        <button type="button" class="primary filters-done" popovertarget="filters" popovertargetaction="hide">Show mods</button>
     </aside>
 
-    <main>
+    <main{{if .View.Narrowed}} class="narrowed"{{end}}>
         <section class="hero hero-home">
             <div class="hero-copy">
                 <div class="eyebrow">THE COMMUNITY MOD REPOSITORY</div>
@@ -97,6 +101,7 @@
                            aria-label="Search mods"
                            id="catalog-search" maxlength="80" autocomplete="off">
                 </form>
+                <button type="button" class="filters-button" popovertarget="filters">Filters<span id="filters-chosen">{{if .Filters}}: {{.Filters}}{{end}}</span></button>
             </div>
 
             {{template "list.html" .}}

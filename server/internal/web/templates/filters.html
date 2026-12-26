@@ -1,4 +1,4 @@
-<div id="catalog-filters">
+<div id="catalog-filters"{{if .View.Narrowed}} data-narrowed{{end}}>
     {{$view := .View}}
     <div class="section-label">GAMES</div>
     <a class="filter{{if eq $view.Game ""}} selected{{end}}" data-game="all" href="{{$view.GameURL ""}}"{{if eq $view.Game ""}} aria-current="true"{{end}}>All games</a>

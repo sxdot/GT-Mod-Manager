@@ -5,6 +5,7 @@
 // the address and the browser's history the same as if the page had been loaded.
 const catalogForm = document.getElementById("catalog-form");
 const catalogSearch = document.getElementById("catalog-search");
+const catalogMain = document.querySelector(".layout > main");
 const catalogStatus = document.getElementById("catalog-status");
 let shownQuery = location.search; // of the address whose list is on the page
 let catalogRequest;
@@ -29,8 +30,15 @@ async function showCatalog() {
         const filters = [...document.querySelectorAll("#catalog-filters a")];
         const focused = filters.indexOf(document.activeElement);
         const label = filters[focused]?.firstChild.textContent.trim();
-        for (const id of ["catalog-filters", "catalog-title", "catalog-results", "catalog-more"]) {
+        const narrowed = catalogMain.classList.contains("narrowed");
+        const place = catalogForm.getBoundingClientRect().top;
+        for (const id of ["catalog-filters", "filters-chosen", "catalog-title", "catalog-results", "catalog-more"]) {
             document.getElementById(id).replaceWith(page.getElementById(id));
+        }
+        // The banner is small while looking for something. The search box stays where it is on the screen if it can.
+        catalogMain.classList.toggle("narrowed", "narrowed" in document.getElementById("catalog-filters").dataset);
+        if (narrowed !== catalogMain.classList.contains("narrowed")) {
+            window.scrollBy(0, catalogForm.getBoundingClientRect().top - place);
         }
         if (label) {
             [...document.querySelectorAll("#catalog-filters a")]

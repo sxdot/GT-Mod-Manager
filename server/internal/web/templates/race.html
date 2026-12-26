@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    {{if .Race.ID}}<title>{{.Race.Title}} · Race Calendar</title>
+    <meta name="description" content="{{.Game}} race, {{.When}}. Organized by {{.Race.Organizer}}.">
+    <meta property="og:title" content="{{.Race.Title}}">
+    <meta property="og:description" content="{{.Game}} race, {{.When}}. Organized by {{.Race.Organizer}}.">
+    <meta property="og:site_name" content="GT Mod Manager">{{else}}<title>Race not found · Race Calendar</title>{{end}}
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
+    <script src="{{asset "js/scroll.js"}}" defer></script>
+    <script src="{{asset "js/app.js"}}" defer></script>
+    {{if .Race.ID}}<script src="{{asset "js/races.js"}}" defer></script>{{end}}
+</head>
+<body>
+{{template "topbar.html" .}}
+<main class="races-page">
+    <p><a href="/races">&larr; Race Calendar</a></p>
+    {{if .Race.ID}}
+    <label class="tz-setting">Show times in
+        <select id="display-tz">
+            <option value="auto">My time zone</option>
+            <option value="event">The race's own time zone</option>
+        </select>
+    </label>
+    <p id="races-status" role="status" hidden></p>
+    <div id="race-list" data-race="{{.Race.ID}}">
+        <article class="submission-card race-card">
+            <h1>{{.Race.Title}} <span class="race-game {{.Race.Game}}">{{.Game}}</span></h1>
+            <p class="race-when">{{.When}}</p>
+            <p class="field-help">Organized by {{.Race.Organizer}}</p>
+            {{if .Race.Description}}<p class="race-description">{{.Race.Description}}</p>{{end}}
+        </article>
+    </div>
+    {{else}}
+    <h1>Race not found</h1>
+    <p>This race is no longer on the calendar.</p>
+    {{end}}
+</main>
+
+{{template "dialogs.html" .}}
+</body>
+</html>

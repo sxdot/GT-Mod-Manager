@@ -173,8 +173,14 @@ const tests = {
         const page = await newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
         await page.goto(site + "/mod-manager");
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page is wider than the phone");
-        await page.locator(".game-card.gt3").tap();
-        await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "GT3-Revisited modifications");
+        await page.locator(".filters-button").tap();
+        await page.locator("#catalog-filters a", { hasText: "Cars" }).tap();
+        await page.locator("#catalog-filters a.make", { hasText: "Nissan" }).tap();
+        await page.locator("#catalog-filters a", { hasText: "GT3-Revisited" }).tap();
+        await page.waitForURL("**/mod-manager?category=cars&game=gt3r&make=nissan");
+        await page.locator(".filters-done").tap();
+        await page.locator("#filters").waitFor({ state: "hidden" });
+        assert.equal(await page.locator(".filters-button").textContent(), "Filters: Nissan · Cars · GT3-Revisited");
         await search(page, "skyline");
         const link = page.locator("#catalog-results h3 a").nth(Math.min(4, await results(page) - 1));
         await link.scrollIntoViewIfNeeded();
@@ -194,6 +200,31 @@ const tests = {
         await page.locator("#catalog-search").press("Enter");
         await page.waitForURL("**q=skyline**");
         assert.match(await first(page), /skyline/i);
+    },
+    async "small banner while searching"(page) {
+        await page.goto(site + "/mod-manager");
+        await page.locator("#catalog-search").click();
+        await search(page, "skyline");
+        await page.locator("main.narrowed").waitFor();
+        const top = await page.locator("#catalog-results").evaluate(list => list.getBoundingClientRect().top + scrollY);
+        assert(top < 400, `the list starts at ${top}`);
+        assert(await page.locator("#catalog-search").evaluate(box => box === document.activeElement
+            && box.getBoundingClientRect().top >= 0 && box.getBoundingClientRect().bottom <= innerHeight), "the search box left the screen");
+        await page.locator("#catalog-search").fill("");
+        await page.locator("main:not(.narrowed)").waitFor();
+        await settle(page);
+        assert(await page.locator("#catalog-search").evaluate(box => box.getBoundingClientRect().top >= 0
+            && box.getBoundingClientRect().bottom <= innerHeight), "the search box left the screen again");
+    },
+    async "top bars fit"(page) {
+        for (const width of [1010, 1280, 375]) {
+            await page.setViewportSize({ width, height: 800 });
+            for (const path of ["/mod-manager", "/races", "/", "/gt4-re-specii/online-races", "/gt4-re-specii/leaderboards"]) {
+                await page.goto(site + path);
+                const [bar, over] = await page.locator(".topbar").evaluate(e => [e.clientHeight, document.documentElement.scrollWidth - innerWidth]);
+                assert(over <= 0 && (width < 1000 || bar < 90), `${path} at ${width}: bar ${bar}px high, page ${over}px too wide`);
+            }
+        }
     },
     async "calendar month and leaderboard sort"(page) {
         await page.goto(site + "/races");
@@ -222,10 +253,34 @@ const accountTests = {
         await page.locator("#race-9").waitFor();
         await settle(page);
         near(await scroll(page), at, "scroll in the calendar");
-        await page.goto(site + "/races#race-12");
-        await page.locator("#race-12").waitFor();
+        await page.locator("#race-9 h3 a").click();
+        await page.waitForURL("**/races/9");
+        await page.locator("#race-9 h1", { hasText: "Test race 9" }).waitFor();
+        await page.goBack();
+        await page.locator("#race-9").waitFor();
         await settle(page);
-        assert(await scroll(page) > at, "a link to a race opens at it");
+        near(await scroll(page), at, "scroll after a race's page");
+        await page.goto(site + "/races#race-12"); // in older Discord messages
+        await page.waitForURL("**/races/12");
+    },
+    async "a race's page"(page) {
+        await page.goto(site + "/races/3");
+        await page.locator("[name=discord_name]").fill("tester");
+        await page.locator(".race-signup [name=nickname]").fill("Tester");
+        await page.locator(".race-signup button").click();
+        await page.locator(".race-roster", { hasText: "Tester" }).waitFor();
+        assert.equal(await page.locator(".race-card").count(), 1);
+        assert.equal(await page.getByText("Delete race").count(), 0);
+        await page.locator("#login-button").click(); // sign in without leaving the race
+        await signIn(page, "boss");
+        await page.getByText("Delete race").waitFor();
+        assert.equal(page.url(), site + "/races/3");
+        page.once("dialog", dialog => dialog.accept());
+        await page.getByText("Delete race").click();
+        await page.waitForURL("**/races");
+        assert.equal((await page.goto(site + "/races/3")).status(), 404);
+        await page.locator("#logout-button").click();
+        await page.locator("#login-button").waitFor();
     },
     async "sign in returns to the page that asked"(page) {
         await page.goto(site + "/mod-manager/submissions");

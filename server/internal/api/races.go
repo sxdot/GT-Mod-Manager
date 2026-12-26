@@ -31,6 +31,7 @@ type RaceAPI struct {
 
 func (a *RaceAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/races", a.list)
+	mux.HandleFunc("GET /api/v1/races/{id}", a.detail)
 	mux.HandleFunc("POST /api/v1/races", a.create)
 	mux.HandleFunc("DELETE /api/v1/races/{id}", a.remove)
 	mux.HandleFunc("POST /api/v1/races/{id}/signups", a.signup)
@@ -94,6 +95,19 @@ func (a *RaceAPI) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, map[string]any{"races": events})
+}
+
+func (a *RaceAPI) detail(w http.ResponseWriter, r *http.Request) {
+	event, err := database.FindRace(r.Context(), a.Auth.DB, pathID(r, "id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 404, "Race not found")
+		return
+	}
+	if err != nil {
+		fail(w, 500, "Could not load the race")
+		return
+	}
+	respond(w, 200, event)
 }
 
 func cleanText(value string, max int, multiline bool) (string, bool) {

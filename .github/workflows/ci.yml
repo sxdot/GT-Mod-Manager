@@ -20,6 +20,28 @@ permissions:
   contents: read
 
 jobs:
+  # A push that touches only the website and its server does not rebuild the apps. Anything else does, and so do
+  # release tags, manual runs and changes that cannot be listed. The apps share only the installer's Go packages.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      app: ${{ steps.files.outputs.app }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          app=true
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$GITHUB_REF" != refs/tags/* ]] &&
+             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[] | .filename, (.previous_filename // empty)'); then
+            website='^(server/(browsertest|cmd/gtmodrepo|internal/(analytics|api|auth|carpackage|database|discord|storage|web))/|docs/|[^/]+\.md$)'
+            # GitHub lists at most 300 files.
+            if [[ -n "$files" && $(wc -l <<< "$files") -lt 300 ]] && ! grep -qvE "$website" <<< "$files"; then app=false; fi
+          fi
+          echo "app=$app" | tee -a "$GITHUB_OUTPUT"
+
   server:
     runs-on: ubuntu-24.04
     steps:
@@ -51,6 +73,8 @@ jobs:
           node server/browsertest/navigation.mjs ./gtmodrepo
 
   desktop-linux:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -93,7 +117,8 @@ jobs:
           if-no-files-found: error
 
   desktop-windows:
-    if: ${{ !inputs.linux_only }}
+    needs: changes
+    if: ${{ !inputs.linux_only && needs.changes.outputs.app == 'true' }}
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -126,7 +151,8 @@ jobs:
           if-no-files-found: error
 
   desktop-macos:
-    if: ${{ !inputs.linux_only }}
+    needs: changes
+    if: ${{ !inputs.linux_only && needs.changes.outputs.app == 'true' }}
     runs-on: macos-15
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache

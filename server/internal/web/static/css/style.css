@@ -130,8 +130,17 @@ a {
     min-height: calc(100vh - 72px);
 }
 
+/* A popover for phones (the end of this file); here its browser defaults are undone. */
 .sidebar {
+    display: block;
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    color: inherit;
     padding: 24px 16px;
+    border: 0;
     border-right: 1px solid var(--border);
     background: #14171f;
 }
@@ -173,7 +182,7 @@ a {
     background: var(--surface-hover);
 }
 
-.sidebar > .section-label:first-child {
+.sidebar .wide-only .section-label {
     margin-top: 0;
 }
 
@@ -824,6 +833,7 @@ dialog .checkbox-label input {
 .specii-nav { display: flex; flex: 1 1 680px; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .specii-brand-logo { display: block; width: min(360px, 55vw); height: auto; }
 .specii-online-nav { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 12px; border: 1px solid rgba(140,183,255,.38); border-radius: 8px; background: rgba(41,87,160,.25); color: #dbe8ff; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.specii-online-nav[aria-current="page"] { background: #233f68; border-color: #5683bc; color: #edf5ff; }
 .specii-online-nav:hover { background: rgba(54,108,190,.4); border-color: #8cb7ff; }
 .specii-online-nav:focus-visible, .specii-refresh-button:focus-visible, .specii-join-button:focus-visible { outline: 2px solid #91bbff; outline-offset: 3px; }
 .specii-main { width: min(100% - 48px, 1120px); margin: 0 auto; padding: 64px 0 80px; }
@@ -1034,7 +1044,7 @@ dialog .checkbox-label input {
 @media (min-width: 1001px) {
     .topbar, .topbar nav, .specii-nav { flex-wrap: nowrap; }
     .topbar nav, .specii-nav { min-width: 0; }
-    .specii-brand-logo { width: min(280px, 22vw); }
+    .specii-brand-logo { width: min(270px, 21vw); }
 }
 @media (max-width: 750px) {
     .topbar nav a.narrow-only { display: inline-flex; }
@@ -1113,3 +1123,43 @@ dialog .checkbox-label input {
 .submission-card .dialog-actions { flex-wrap: wrap; }
 .danger-button { border-color: #7d3b45; color: #ff9c9c; }
 .danger-button:hover { background: #3a2028; }
+
+/* The Discover page while the visitor searches or filters: a small banner, so the list starts near the top. */
+.layout > main { overflow-anchor: none; }
+.narrowed .hero-home { display: block; padding: 12px 20px; }
+.narrowed :is(.eyebrow, .hero-copy > p, .hero-support, .hero-donors, .game-number, .game-description) { display: none; }
+.narrowed .hero-title-row { margin: 0; }
+.narrowed .hero-home h1 { margin: 0 auto 0 0; font-size: 20px; }
+.narrowed .games { gap: 12px; margin: 12px 0 16px; }
+.narrowed .game-card { min-height: 0; padding: 10px 20px; }
+.narrowed .game-title { font-size: 15px; }
+
+/* Filters on a phone: a drawer from the left. */
+.filters-button, .filters-done { display: none; }
+@media (max-width: 750px) {
+    .wide-only { display: none; }
+    .sidebar { display: none; }
+    .sidebar:popover-open {
+        display: block;
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: min(320px, 86vw);
+        height: 100dvh;
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding-bottom: 0;
+        color: var(--text);
+    }
+    .sidebar::backdrop { background: rgba(0, 0, 0, .6); }
+    .sidebar .section-label { margin-top: 12px; }
+    .filters-button { display: block; width: 100%; text-align: left; }
+    .filters-done { display: block; position: sticky; bottom: 12px; width: 100%; margin: 16px 0 12px; }
+    #catalog-form, #catalog-search { width: 100%; }
+    .narrowed :is(.hero-home h1, .games) { display: none; }
+    .narrowed .hero-home { margin-bottom: 16px; }
+}
+
+/* A race's title on its own page and in the calendar's list. */
+.race-card h1 { margin: 0 0 12px; font-size: clamp(24px, 4vw, 34px); }
+.race-card h3 a { color: inherit; }
+.race-card h3 a:hover { text-decoration: underline; }

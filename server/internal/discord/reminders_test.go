@@ -41,7 +41,7 @@ func TestAnnounce(t *testing.T) {
 			t.Errorf("allowed role mentions = %v, want [99]", roles)
 		}
 		for _, want := range []string{"New race scheduled: Aussie Cup", "GT4-Revisited", "<t:1800000000:F>",
-			"Organized by sx", "12 drivers max", "> Line one\n> Line two", "https://example.test/races#race-7"} {
+			"Organized by sx", "12 drivers max", "> Line one\n> Line two", "https://example.test/races/7"} {
 			if !strings.Contains(content, want) {
 				t.Errorf("announcement missing %q:\n%s", want, content)
 			}

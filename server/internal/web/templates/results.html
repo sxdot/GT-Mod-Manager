@@ -2,5 +2,6 @@
 <!DOCTYPE html>
 <title>{{.PageTitle}}</title>
 {{template "filters.html" .}}
+<span id="filters-chosen">{{if .Filters}}: {{.Filters}}{{end}}</span>
 <h2 id="catalog-title">{{.View.Title}}</h2>
 {{template "list.html" .}}

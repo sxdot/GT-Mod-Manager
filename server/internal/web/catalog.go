@@ -124,9 +124,15 @@ func (v catalogView) Title() string {
 	return "Latest modifications"
 }
 
+// Narrowed: the visitor is looking for something, so the page makes room for the list.
+func (v catalogView) Narrowed() bool {
+	return v.CatalogFilter != database.CatalogFilter{} || v.Before > 0
+}
+
 type homePage struct {
 	View         catalogView
 	PageTitle    string
+	Filters      string // the chosen game, category and make
 	Categories   []database.Category
 	CarMakes     []database.Make
 	Collections  []database.Collection
@@ -165,35 +171,50 @@ func loadCatalogPage(w http.ResponseWriter, r *http.Request, db *sql.DB) (homePa
 	if next != 0 {
 		page.MoreURL = page.View.more(next)
 	}
+	page.Filters = page.filters()
 	page.PageTitle = page.title()
 	return page, true
 }
 
-// title names the view in the browser's tab and history.
-func (p homePage) title() string {
+// filters names the chosen make, category and game, or is empty.
+func (p homePage) filters() string {
 	var parts []string
-	add := func(part string) {
-		if part != "" {
-			parts = append(parts, part)
-		}
+	if label := database.MakeLabel(p.View.Make); label != "" {
+		parts = append(parts, label)
 	}
-	add(p.View.Search)
-	add(database.MakeLabel(p.View.Make))
 	for _, c := range p.Categories {
 		if c.Slug == p.View.Category {
-			add(c.Label)
+			parts = append(parts, c.Label)
 		}
 	}
 	for _, c := range p.Collections {
 		if c.Slug == p.View.Collection {
-			add(c.Label)
+			parts = append(parts, c.Label)
 		}
 	}
 	if p.View.Game == "gt3r" || p.View.Game == "gt4r" {
-		add(gameName(p.View.Game))
+		parts = append(parts, gameName(p.View.Game))
 	}
-	add("GT Mod Manager")
 	return strings.Join(parts, " · ")
+}
+
+// title names the view in the browser's tab and history.
+func (p homePage) title() string {
+	title := "GT Mod Manager"
+	if p.Filters != "" {
+		title = p.Filters + " · " + title
+	}
+	if p.View.Search != "" {
+		title = p.View.Search + " · " + title
+	}
+	return title
+}
+
+func raceGameName(game string) string {
+	if game == "gt4r-specii" {
+		return "GT4 SpecII Revisited"
+	}
+	return gameName(game)
 }
 
 func gameName(game string) string {

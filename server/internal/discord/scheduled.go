@@ -25,7 +25,7 @@ func truncateRunes(s string, n int) string {
 }
 
 func (r *Reminder) scheduledEventBody(event database.RaceEvent) map[string]any {
-	link := fmt.Sprintf("%s/races#race-%d", r.PublicURL, event.ID)
+	link := raceURL(r.PublicURL, event.ID)
 	var desc strings.Builder
 	fmt.Fprintf(&desc, "%s race organized by %s", gameName(event.Game), event.Organizer)
 	if event.Capacity > 0 {

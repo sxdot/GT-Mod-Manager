@@ -107,15 +107,15 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, sessionUser func(*http.Reque
 	})
 
 	speciiPageHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		render(w, "specii.html", struct{ CurrentVersion string }{releaseWatcher.current()})
+		render(w, "specii.html", struct{ Current, CurrentVersion string }{"home", releaseWatcher.current()})
 	})
 	mux.Handle("GET /{$}", speciiPageHandler)
 	mux.Handle("GET /gt4-re-specii", speciiPageHandler)
 	mux.HandleFunc("GET /gt4-re-specii/online-races", func(w http.ResponseWriter, r *http.Request) {
-		render(w, "specii_online.html", nil)
+		render(w, "specii_online.html", struct{ Current string }{"online"})
 	})
 	mux.HandleFunc("GET /gt4-re-specii/leaderboards", func(w http.ResponseWriter, r *http.Request) {
-		render(w, "specii_times.html", nil)
+		render(w, "specii_times.html", struct{ Current string }{"leaderboards"})
 	})
 
 	mux.HandleFunc("GET /mod-manager", func(w http.ResponseWriter, r *http.Request) {
@@ -172,8 +172,39 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, sessionUser func(*http.Reque
 
 	registerJoinRoutes(mux, templates)
 
+	// The pages with the account buttons (topbar.html) need the categories for the upload dialog.
+	categories := func(r *http.Request) []database.Category {
+		list, err := database.Categories(r.Context(), db)
+		if err != nil {
+			log.Printf("Load categories: %v", err)
+		}
+		return list
+	}
 	mux.HandleFunc("GET /races", func(w http.ResponseWriter, r *http.Request) {
-		render(w, "races.html", nil)
+		render(w, "races.html", struct {
+			Current    string
+			Categories []database.Category
+		}{"races", categories(r)})
+	})
+	mux.HandleFunc("GET /races/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		race, err := database.FindRace(r.Context(), db, id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("Load race: %v", err)
+			http.Error(w, "Unable to load the race", http.StatusInternalServerError)
+			return
+		}
+		setPageHeaders(w)
+		if err != nil { // deleted, though Discord may still link to it
+			w.WriteHeader(http.StatusNotFound)
+		}
+		render(w, "race.html", struct {
+			Current    string
+			Categories []database.Category
+			Race       database.RaceEvent
+			Game, When string
+		}{"races", categories(r), race, raceGameName(race.Game),
+			time.Unix(race.StartsAt, 0).UTC().Format("Monday, January 2, 2006, 15:04 UTC")})
 	})
 
 	mux.HandleFunc("GET /mods/{game}/{slug}", func(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +219,11 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, sessionUser func(*http.Reque
 			http.Error(w, "Unable to load mod", http.StatusInternalServerError)
 			return
 		}
-		render(w, "mod.html", struct{ Mod database.PublicMod }{mod})
+		render(w, "mod.html", struct {
+			Current    string
+			Categories []database.Category
+			Mod        database.PublicMod
+		}{"mod", categories(r), mod})
 	})
 
 	return nil

@@ -197,12 +197,28 @@ type RaceEvent struct {
 
 // UpcomingRaces returns events starting after since, with their signups.
 func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEvent, error) {
+	return races(ctx, db, `e.starts_at >= ?`, since.Unix())
+}
+
+// FindRace returns one race with its signups, however long ago it was, or sql.ErrNoRows.
+func FindRace(ctx context.Context, db *sql.DB, id int64) (RaceEvent, error) {
+	events, err := races(ctx, db, `e.id = ?`, id)
+	if err != nil {
+		return RaceEvent{}, err
+	}
+	if len(events) == 0 {
+		return RaceEvent{}, sql.ErrNoRows
+	}
+	return events[0], nil
+}
+
+func races(ctx context.Context, db *sql.DB, where string, arg int64) ([]RaceEvent, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT e.id, e.user_id, COALESCE(NULLIF(e.organizer_name, ''), u.username), e.title, e.game, e.description, e.starts_at, e.timezone, e.capacity
 		FROM race_events e JOIN users u ON u.id = e.user_id
-		WHERE e.starts_at >= ?
+		WHERE `+where+`
 		ORDER BY e.starts_at, e.id LIMIT 300
-	`, since.Unix())
+	`, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -227,8 +243,8 @@ func UpcomingRaces(ctx context.Context, db *sql.DB, since time.Time) ([]RaceEven
 	signups, err := db.QueryContext(ctx, `
 		SELECT s.event_id, s.id, s.discord_name, s.nickname FROM race_signups s
 		JOIN race_events e ON e.id = s.event_id
-		WHERE e.starts_at >= ? ORDER BY s.id
-	`, since.Unix())
+		WHERE `+where+` ORDER BY s.id
+	`, arg)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,35 @@
+{{/* The GT4 SpecII Revisited pages' top bar. */}}
+<header class="topbar specii-topbar">
+    <a href="/" class="brand" aria-label="GT4 R-Spec home">
+        <img class="specii-brand-logo" src="{{asset "images/gt4-r-spec-logo.webp"}}" width="900" height="184" alt="GT4 R-Spec">
+    </a>
+    <nav class="specii-nav" aria-label="Site navigation">
+        <a class="specii-online-nav" href="/mod-manager">Mod Manager</a>
+        <a class="specii-online-nav" href="/races">Race Calendar</a>
+        <a class="specii-online-nav" href="/gt3/">GT3 Revisited Web</a>
+        <a class="specii-online-nav" href="/gt4/">GT4 Revisited Web</a>
+        <a class="specii-online-nav" href="/gt4-re-specii/online-races"{{if eq .Current "online"}} aria-current="page"{{end}}>Online Races</a>
+        <a class="specii-online-nav" href="/gt4-re-specii/leaderboards"{{if eq .Current "leaderboards"}} aria-current="page"{{end}}>Leaderboards</a>
+        <a class="specii-online-nav" id="specii-sign-in" href="/mod-manager?dialog=login&amp;next={{if eq .Current "online"}}/gt4-re-specii/online-races{{else if eq .Current "leaderboards"}}/gt4-re-specii/leaderboards{{else}}/{{end}}">Sign in</a>
+        <a class="specii-online-nav" id="specii-register" href="/mod-manager?dialog=register&amp;next={{if eq .Current "online"}}/gt4-re-specii/online-races{{else if eq .Current "leaderboards"}}/gt4-re-specii/leaderboards{{else}}/{{end}}">Create account</a>
+    </nav>
+</header>
+<script>
+(() => {
+    // Show who is signed in instead of the sign-in links.
+    (async () => {
+        try {
+            const response = await fetch("/api/v1/auth/me", { cache: "no-store" });
+            if (!response.ok) return;
+            const user = await response.json();
+            const signIn = document.getElementById("specii-sign-in");
+            signIn.textContent = user.username;
+            signIn.href = "/mod-manager";
+            signIn.title = "Signed in as " + user.username;
+            document.getElementById("specii-register").hidden = true;
+        } catch (_) {
+            // Keep the sign-in links when the account check fails.
+        }
+    })();
+})();
+</script>

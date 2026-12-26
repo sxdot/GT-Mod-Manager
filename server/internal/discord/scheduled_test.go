@@ -72,7 +72,7 @@ func TestScheduledEventFollowsRace(t *testing.T) {
 	start := time.Unix(race.StartsAt, 0).UTC()
 	if b["name"] != "Sunday Cup (GT4-Revisited)" || b["entity_type"] != float64(3) || b["privacy_level"] != float64(2) ||
 		b["scheduled_start_time"] != start.Format(time.RFC3339) || b["scheduled_end_time"] != start.Add(2*time.Hour).Format(time.RFC3339) ||
-		b["entity_metadata"].(map[string]any)["location"] != "https://example.test/races#race-1" ||
+		b["entity_metadata"].(map[string]any)["location"] != "https://example.test/races/1" ||
 		!strings.Contains(b["description"].(string), "Bring a 400 PP car.") {
 		t.Fatalf("bad event body: %+v", b)
 	}

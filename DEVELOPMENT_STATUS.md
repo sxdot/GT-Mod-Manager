@@ -1,5 +1,16 @@
 # Development status
 
+## December 26, 2026: phone filters, race pages, GT4 R-Spec logo
+
+- Every race has a page, `/races/7` (also when it is over), with its title and time in link previews; Discord messages
+  link to it. Older messages' `/races#race-7` forwards to it, and the bot still finds its old announcements by that link.
+  New: `GET /api/v1/races/{id}`.
+- Discover on a phone: a Filters button opens the games, categories and makes. While searching or filtering the banner
+  is small, so the list starts near the top.
+- Mod pages and the calendar have the full top bar with the account buttons; the three SpecII pages share theirs, now
+  with the GT4 R-Spec logo. Names, texts and the icon still say GT4 SpecII Revisited.
+- CI: a push that touches only the website (`changes` job in `ci.yml`) no longer builds the apps.
+
 ## December 26, 2026: the site keeps the visitor's place
 
 - Discover: the address holds the search, game, category, make and how many mods are listed
