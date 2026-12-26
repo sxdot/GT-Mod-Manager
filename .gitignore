@@ -33,3 +33,6 @@
 *.swp
 *.tmp
 *~
+
+# Browser test packages
+node_modules/

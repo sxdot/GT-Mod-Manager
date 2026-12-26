@@ -52,7 +52,7 @@ func TestCMSEventsAndNavigation(t *testing.T) {
 	a.RegisterRoutes(mux)
 	announcements := 0
 	(&RaceAPI{Auth: a.Auth, OnCreate: func(database.RaceEvent) { announcements++ }}).RegisterRoutes(mux)
-	if err = web.RegisterRoutes(mux, db); err != nil {
+	if err = web.RegisterRoutes(mux, db, a.Auth.SessionUser); err != nil {
 		t.Fatal(err)
 	}
 	request := func(method, path, token, requestOrigin string, body any, want int) []byte {
@@ -100,7 +100,7 @@ func TestCMSEventsAndNavigation(t *testing.T) {
 	request("GET", "/api/v1/admin/catalog", moderator, "", nil, 403)
 	request("GET", "/api/v1/admin/events", moderator, "", nil, 403)
 	moderation := string(request("GET", "/admin/moderation", admin, "", nil, 200))
-	if !strings.Contains(moderation, `id="moderation-dialog"`) {
+	if !strings.Contains(moderation, `id="moderation-list"`) {
 		t.Fatal("CMS moderation link has no page")
 	}
 	home := string(request("GET", "/mod-manager", admin, "", nil, 200))

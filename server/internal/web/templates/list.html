@@ -1,0 +1,12 @@
+<p id="catalog-status" role="status">{{if .CatalogError}}Unable to load the catalog.{{else if not .Catalog}}No approved mods match these filters.{{end}}</p>
+<div id="catalog-results">
+    {{range .Catalog}}
+    <article class="submission-card">
+        <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
+        <p>{{gameName .Game}} &middot; {{.CategoryLabel}}{{if .MakeLabel}} &middot; {{.MakeLabel}}{{end}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
+        {{if .Description}}<p>{{.Description}}</p>{{end}}
+        <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
+    </article>
+    {{end}}
+</div>
+<a id="catalog-more" class="catalog-more" href="{{.MoreURL}}"{{if not .MoreURL}} hidden{{end}}>Load more mods</a>

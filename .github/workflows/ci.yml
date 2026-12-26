@@ -35,6 +35,14 @@ jobs:
           name: gtmodrepo-linux-x64
           path: gtmodrepo
           if-no-files-found: error
+      # After the upload, so a build that fails here can still be looked at.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Browser test (Back, reload and links keep the visitor's place)
+        run: |
+          npm install --no-save --prefix server/browsertest playwright-core@1.66.1
+          node server/browsertest/navigation.mjs ./gtmodrepo
 
   desktop-linux:
     runs-on: ubuntu-24.04

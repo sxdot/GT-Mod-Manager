@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <title>My submissions · GT Mod Manager</title>
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
+    <script src="{{asset "js/scroll.js"}}" defer></script>
+    <script src="{{asset "js/app.js"}}" defer></script>
+    <script src="{{asset "js/submissions.js"}}" defer></script>
+</head>
+<body>
+
+{{template "topbar.html" .}}
+
+<main class="mod-page">
+    <h1>My submissions</h1>
+    <p id="submissions-status" role="status"></p>
+    <div id="submissions-list"></div>
+    <div class="dialog-actions">
+        <button type="button" id="submissions-more" hidden>Load more</button>
+        <button type="button" id="submissions-refresh">Refresh</button>
+    </div>
+</main>
+
+<dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-form">
+        <h2 id="edit-title">Edit mod</h2>
+        <p id="edit-info"></p>
+
+        <label for="edit-name">Mod name</label>
+        <input id="edit-name" name="name" minlength="2" maxlength="120" required>
+        <label for="edit-category">Category</label>
+        <select id="edit-category" name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}">{{.Label}}</option>{{end}}{{end}}</select>
+        <label for="edit-description">Description</label>
+        <textarea id="edit-description" name="description" maxlength="8000" rows="5"></textarea>
+        <label for="edit-version">Version</label>
+        <input id="edit-version" name="version" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,39}" required>
+        <label for="edit-changelog">Changelog</label>
+        <textarea id="edit-changelog" name="changelog" maxlength="4000" rows="3"></textarea>
+        <label for="edit-license">License (optional)</label>
+        <input id="edit-license" name="license" maxlength="160">
+
+        <label for="edit-screenshot">Picture</label>
+        <img id="edit-preview" class="mod-screenshot" alt="Picture of this mod" hidden>
+        <input id="edit-screenshot" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="edit-screenshot-help">
+        <small id="edit-screenshot-help" class="field-help">Choose a file to add or replace the picture. JPEG or PNG, up to 4 MiB and 8.8 megapixels.</small>
+        <button type="button" id="edit-remove-picture" class="text-button danger" hidden>Remove picture</button>
+
+        <p id="edit-error" class="form-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button type="button" id="edit-cancel">Cancel</button>
+            <button type="submit" id="edit-save" class="primary">Save changes</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+    <h2 id="delete-title">Delete this mod?</h2>
+    <p id="delete-info"></p>
+    <p id="delete-error" class="form-error" role="alert"></p>
+    <div class="dialog-actions">
+        <button type="button" id="delete-cancel" autofocus>Cancel</button>
+        <button type="button" id="delete-confirm" class="danger-button">Delete permanently</button>
+    </div>
+</dialog>
+
+{{template "dialogs.html" .}}
+</body>
+</html>

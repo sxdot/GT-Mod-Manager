@@ -1,0 +1,26 @@
+{{/* The Mod Manager pages' top bar; app.js shows the buttons that fit the visitor's account. */}}
+<header class="topbar">
+    <div class="brand-and-support">
+    <a href="/mod-manager" class="brand">
+        <span class="logo">GT</span>
+        <span>MOD MANAGER</span>
+    </a>
+    </div>
+
+    <nav>
+        <a href="/mod-manager"{{if eq .Current "discover"}} aria-current="page"{{end}}>Discover</a>
+        <a href="/gt4-re-specii">GT4 SpecII Revisited</a>
+        <a href="/races">Race Calendar</a>
+        <a{{if eq .Current "discover"}} class="narrow-only"{{end}} href="/gt3/">GT3 Revisited Web</a>
+        <a{{if eq .Current "discover"}} class="narrow-only"{{end}} href="/gt4/">GT4 Revisited Web</a>
+        <button id="login-button">Sign in</button>
+        <button id="register-button" class="primary">
+            Create account
+        </button>
+        <a id="submissions-link" href="/mod-manager/submissions"{{if eq .Current "submissions"}} aria-current="page"{{end}} hidden>My submissions</a>
+        <a id="cms-link" href="/admin/catalog"{{if eq .Current "moderation"}} aria-current="page"{{end}} hidden>CMS</a>
+        <button id="upload-button" hidden>Upload mod</button>
+        <button id="logout-button" hidden>Sign out</button>
+        <span id="account-name"></span>
+    </nav>
+</header>

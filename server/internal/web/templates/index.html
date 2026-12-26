@@ -4,37 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101218">
-    <title>GT Mod Manager</title>
-    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
-    <script src="/static/js/app.js?v={{.ScriptVersion}}" defer></script>
+    <title>{{.PageTitle}}</title>
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
+    <script src="{{asset "js/app.js"}}" defer></script>
+    <script src="{{asset "js/catalog.js"}}" defer></script>
 </head>
 <body>
 
-<header class="topbar">
-    <div class="brand-and-support">
-    <a href="/mod-manager" class="brand">
-        <span class="logo">GT</span>
-        <span>MOD MANAGER</span>
-    </a>
-    </div>
-
-    <nav>
-        <a href="/mod-manager" aria-current="page">Discover</a>
-        <a href="/gt4-re-specii">GT4 SpecII Revisited</a>
-        <a href="/races">Race Calendar</a>
-        <a class="narrow-only" href="/gt3/">GT3 Revisited Web</a>
-        <a class="narrow-only" href="/gt4/">GT4 Revisited Web</a>
-        <button id="login-button">Sign in</button>
-        <button id="register-button" class="primary">
-            Create account
-        </button>
-        <button id="submissions-button" hidden>My submissions</button>
-        <a id="cms-link" href="/admin/catalog" hidden>CMS</a>
-        <button id="upload-button" hidden>Upload mod</button>
-        <button id="logout-button" hidden>Sign out</button>
-        <span id="account-name"></span>
-    </nav>
-</header>
+{{template "topbar.html" .}}
 
 <div class="layout">
 
@@ -43,37 +20,7 @@
         <a class="play-link" href="/gt3/">GT3 Revisited Web</a>
         <a class="play-link" href="/gt4/">GT4 Revisited Web</a>
 
-        <div class="section-label">GAMES</div>
-
-        <button class="filter selected" data-game="all">
-            All games
-        </button>
-
-        <button class="filter" data-game="gt3r">
-            GT3-Revisited
-        </button>
-
-        <button class="filter" data-game="gt4r">
-            GT4-Revisited
-            <span class="filter-note">Also works with GT4 SpecII Revisited</span>
-        </button>
-
-        <div class="section-label">CATEGORIES</div>
-
-        <button class="category selected" data-category="">All modifications</button>
-        {{$carMakes := .CarMakes}}
-        {{range .Categories}}{{if or .Active .ModCount}}
-        <button class="category" data-category="{{.Slug}}">{{.Label}}</button>
-        {{if and (eq .Slug "cars") $carMakes}}<div class="submenu" data-parent="cars" hidden>
-            {{range $carMakes}}<button class="category make" data-make="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
-            {{end}}</div>{{end}}
-        {{end}}{{end}}
-        {{range .Collections}}
-        <button class="category" data-collection="{{.Slug}}">{{.Label}}</button>
-        {{if .Makes}}<div class="submenu" data-parent="{{.Slug}}" hidden>
-            {{range .Makes}}<button class="category make" data-make="{{.Slug}}">{{.Label}} <span class="count">{{.ModCount}}</span></button>
-            {{end}}</div>{{end}}
-        {{end}}
+        {{template "filters.html" .}}
     </aside>
 
     <main>
@@ -119,45 +66,40 @@
 
         <section class="games">
 
-            <button class="game-card gt3" data-game="gt3r">
+            <a class="game-card gt3" data-game="gt3r" href="{{.View.GameURL "gt3r"}}">
                 <span class="game-number" data-mod-count="gt3r">{{modCount (index .ModCounts "gt3r")}}</span>
                 <span class="game-title">GT3-Revisited</span>
                 <span class="game-description">
                     Explore Gran Turismo 3 modifications
                 </span>
-            </button>
+            </a>
 
-            <button class="game-card gt4" data-game="gt4r">
+            <a class="game-card gt4" data-game="gt4r" href="{{.View.GameURL "gt4r"}}">
                 <span class="game-number" data-mod-count="gt4r">{{modCount (index .ModCounts "gt4r")}}</span>
                 <span class="game-title">GT4-Revisited/GT4 SpecII Revisited</span>
                 <span class="game-description">
                     Explore Gran Turismo 4 modifications
                 </span>
-            </button>
+            </a>
 
         </section>
 
         <section class="repository">
             <div class="section-heading">
-                <h2 id="catalog-title">Latest modifications</h2>
-                <input type="search"
-                       placeholder="Search mods..."
-                       aria-label="Search mods"
-                       id="catalog-search" maxlength="80">
+                <h2 id="catalog-title">{{.View.Title}}</h2>
+                <form id="catalog-form" action="/mod-manager" role="search">
+                    <input type="hidden" name="game" value="{{.View.Game}}">
+                    <input type="hidden" name="category" value="{{.View.Category}}">
+                    <input type="hidden" name="collection" value="{{.View.Collection}}">
+                    <input type="hidden" name="make" value="{{.View.Make}}">
+                    <input type="search" name="q" value="{{.View.Search}}"
+                           placeholder="Search mods..."
+                           aria-label="Search mods"
+                           id="catalog-search" maxlength="80" autocomplete="off">
+                </form>
             </div>
 
-            <p id="catalog-status" role="status">{{if .CatalogError}}Unable to load the catalog.{{else if not .Catalog}}No approved mods are available yet.{{end}}</p>
-            <div id="catalog-results">
-                {{range .Catalog}}
-                <article class="submission-card">
-                    <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
-                    <p>{{gameName .Game}} &middot; {{.CategoryLabel}}{{if .MakeLabel}} &middot; {{.MakeLabel}}{{end}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
-                    {{if .Description}}<p>{{.Description}}</p>{{end}}
-                    <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
-                </article>
-                {{end}}
-            </div>
-            <a id="catalog-more" class="catalog-more"{{if .CatalogNext}} href="/mod-manager?before={{.CatalogNext}}#catalog-results" data-next="{{.CatalogNext}}"{{else}} hidden{{end}}>Load more mods</a>
+            {{template "list.html" .}}
         </section>
 
         <footer>
@@ -167,233 +109,7 @@
 
 </div>
 
-<dialog id="login-dialog">
-    <form id="login-form">
-        <h2>Sign in</h2>
-        <p>Access your GT Mod Manager account.</p>
-
-        <label for="identifier">Username or email</label>
-        <input id="identifier"
-               autocomplete="username"
-               required>
-
-        <label for="password">Password</label>
-        <input id="password"
-               type="password"
-               autocomplete="current-password"
-               required>
-
-        <p id="login-error" role="alert"></p>
-
-        <div class="dialog-actions">
-            <button type="button" id="cancel-login">
-                Cancel
-            </button>
-            <button type="submit" class="primary">
-                Sign in
-            </button>
-        </div>
-    </form>
-</dialog>
-
-
-<dialog id="register-dialog">
-    <form id="register-form">
-        <h2>Create an account</h2>
-        <p>Join the GT Mod Manager community.</p>
-
-        <label for="register-username">Username</label>
-        <input id="register-username"
-               autocomplete="username"
-               minlength="3"
-               maxlength="32"
-               pattern="[a-zA-Z0-9_\-]{3,32}"
-               placeholder="Choose a username"
-               required>
-
-        <label for="register-email">Email address</label>
-        <input id="register-email"
-               type="email"
-               autocomplete="email"
-               maxlength="254"
-               placeholder="you@example.com"
-               required>
-
-        <label for="register-password">Password</label>
-        <input id="register-password"
-               type="password"
-               autocomplete="new-password"
-               minlength="12"
-               maxlength="128"
-               required>
-
-        <small class="field-help">
-            Use at least 12 characters.
-        </small>
-
-        <label for="register-confirm">Confirm password</label>
-        <input id="register-confirm"
-               type="password"
-               autocomplete="new-password"
-               required>
-
-        <p id="register-error" role="alert"></p>
-
-        <div class="dialog-actions">
-            <button type="button" id="cancel-register">
-                Cancel
-            </button>
-            <button type="submit" class="primary">
-                Create account
-            </button>
-        </div>
-
-        <div class="dialog-footer">
-            Already have an account?
-            <button type="button" class="text-button"
-                    id="switch-to-login">Sign in</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="upload-dialog">
-    <form id="upload-form">
-        <h2 id="upload-title">Upload a mod</h2>
-        <p>Submissions require administrator approval before publication.</p>
-
-        <fieldset id="upload-new-mod-fields">
-            <label for="mod-name">Mod name</label>
-            <input id="mod-name" name="name" minlength="2" maxlength="120" required>
-            <label for="mod-slug">URL slug</label>
-            <input id="mod-slug" name="slug" pattern="[a-z0-9][a-z0-9\-]{1,79}" maxlength="80" required>
-            <small class="field-help">Use 2–80 lowercase letters, numbers, or hyphens.</small>
-
-            <div class="upload-fields">
-                <label>Game
-                    <select name="game" required>
-                        <option value="gt3r">GT3-Revisited</option>
-                        <option value="gt4r">GT4-Revisited</option>
-                    </select>
-                </label>
-                <label>Category
-                    <select name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}">{{.Label}}</option>{{end}}{{end}}</select>
-                </label>
-            </div>
-            <label for="mod-description">Description</label>
-            <textarea id="mod-description" name="description" maxlength="8000" rows="3"></textarea>
-        </fieldset>
-        <label for="mod-version">Version</label>
-        <input id="mod-version" name="version" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,39}" required>
-        <label for="mod-changelog">Changelog</label>
-        <textarea id="mod-changelog" name="changelog" maxlength="4000" rows="2"></textarea>
-
-        <label for="mod-package-format">Package format</label>
-        <select id="mod-package-format" name="packageFormat" aria-describedby="pcsx2-upload-help">
-            <option value="native">Native Revisited mod ZIP</option>
-            <option value="pcsx2">PCSX2 texture pack ZIP</option>
-        </select>
-        <small id="pcsx2-upload-help" class="field-help" hidden>
-            Use the Textures category. Include one pack with PNG files in replacements/.
-            Include matching dumps/ if available. The desktop app converts the pack using the player's local game disc.
-        </small>
-        <label for="mod-license">License (optional)</label>
-        <input id="mod-license" name="license" maxlength="160" placeholder="For example, MIT or All rights reserved">
-        <label for="mod-screenshot">Screenshot (optional)</label>
-        <input id="mod-screenshot" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="screenshot-help">
-        <small id="screenshot-help" class="field-help">JPEG or PNG, up to 4 MiB and 8.8 megapixels.</small>
-
-        <label id="upload-drop" for="mod-archive">Drop a ZIP here or choose a file</label>
-        <input id="mod-archive" type="file" accept=".zip,application/zip">
-        <p id="upload-file-info" class="field-help"></p>
-
-        <progress id="upload-progress" max="100" value="0" aria-label="Upload progress" hidden></progress>
-        <p id="upload-status" role="status"></p>
-        <p id="upload-error" role="alert"></p>
-
-        <div class="dialog-actions">
-            <button id="upload-close" type="button">Close</button>
-            <button id="upload-submit" type="submit" class="primary">Submit for approval</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="moderation-dialog" aria-labelledby="moderation-title">
-    <h2 id="moderation-title">Moderation</h2>
-    <p><a href="/admin/catalog">Back to CMS</a></p>
-    <p id="moderation-status" role="status"></p>
-    <div id="moderation-list"></div>
-    <div class="dialog-actions">
-        <button type="button" id="moderation-more" hidden>Load more</button>
-        <button type="button" id="moderation-refresh">Refresh</button>
-        <form method="dialog"><button>Close</button></form>
-    </div>
-</dialog>
-
-<dialog id="reject-dialog" aria-labelledby="reject-title">
-    <form method="dialog" id="reject-form">
-        <h2 id="reject-title">Reject submission</h2>
-        <label for="reject-reason">Feedback for the contributor (optional)</label>
-        <textarea id="reject-reason" maxlength="512" rows="4"></textarea>
-        <p id="reject-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button value="cancel" formnovalidate>Cancel</button>
-            <button class="primary" value="reject">Reject submission</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="submissions-dialog" aria-labelledby="submissions-title">
-    <h2 id="submissions-title">My submissions</h2>
-    <p id="submissions-status" role="status"></p>
-    <div id="submissions-list"></div>
-    <div class="dialog-actions">
-        <button type="button" id="submissions-more" hidden>Load more</button>
-        <button type="button" id="submissions-refresh">Refresh</button>
-        <form method="dialog"><button>Close</button></form>
-    </div>
-</dialog>
-
-<dialog id="edit-dialog" aria-labelledby="edit-title">
-    <form id="edit-form">
-        <h2 id="edit-title">Edit mod</h2>
-        <p id="edit-info"></p>
-
-        <label for="edit-name">Mod name</label>
-        <input id="edit-name" name="name" minlength="2" maxlength="120" required>
-        <label for="edit-category">Category</label>
-        <select id="edit-category" name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}">{{.Label}}</option>{{end}}{{end}}</select>
-        <label for="edit-description">Description</label>
-        <textarea id="edit-description" name="description" maxlength="8000" rows="5"></textarea>
-        <label for="edit-version">Version</label>
-        <input id="edit-version" name="version" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,39}" required>
-        <label for="edit-changelog">Changelog</label>
-        <textarea id="edit-changelog" name="changelog" maxlength="4000" rows="3"></textarea>
-        <label for="edit-license">License (optional)</label>
-        <input id="edit-license" name="license" maxlength="160">
-
-        <label for="edit-screenshot">Picture</label>
-        <img id="edit-preview" class="mod-screenshot" alt="Picture of this mod" hidden>
-        <input id="edit-screenshot" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="edit-screenshot-help">
-        <small id="edit-screenshot-help" class="field-help">Choose a file to add or replace the picture. JPEG or PNG, up to 4 MiB and 8.8 megapixels.</small>
-        <button type="button" id="edit-remove-picture" class="text-button danger" hidden>Remove picture</button>
-
-        <p id="edit-error" class="form-error" role="alert"></p>
-        <div class="dialog-actions">
-            <button type="button" id="edit-cancel">Cancel</button>
-            <button type="submit" id="edit-save" class="primary">Save changes</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="delete-dialog" aria-labelledby="delete-title">
-    <h2 id="delete-title">Delete this mod?</h2>
-    <p id="delete-info"></p>
-    <p id="delete-error" class="form-error" role="alert"></p>
-    <div class="dialog-actions">
-        <button type="button" id="delete-cancel" autofocus>Cancel</button>
-        <button type="button" id="delete-confirm" class="danger-button">Delete permanently</button>
-    </div>
-</dialog>
+{{template "dialogs.html" .}}
 
 <script>
 (() => {

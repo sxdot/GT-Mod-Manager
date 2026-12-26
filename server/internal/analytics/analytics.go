@@ -176,7 +176,8 @@ func trackedPath(path string) bool {
 			return false
 		}
 	}
-	return path != "/favicon.ico" && path != "/robots.txt"
+	// The Discover page's own script asks for new results while the visitor types; that is one view, not many.
+	return path != "/favicon.ico" && path != "/robots.txt" && path != "/mod-manager/results"
 }
 
 type statusWriter struct {

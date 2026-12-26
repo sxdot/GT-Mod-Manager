@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -21,27 +22,33 @@ import (
 //go:embed templates/*.html static
 var assets embed.FS
 
-type homePage struct {
-	Categories    []database.Category
-	CarMakes      []database.Make
-	Collections   []database.Collection
-	Catalog       []database.CatalogVersion
-	CatalogError  bool
-	CatalogNext   int64
-	ModCounts     map[string]int
-	StylesVersion string
-	ScriptVersion string
-	AppVersion    string
-}
-
-func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
+// RegisterRoutes adds the website's pages. sessionUser returns who is signed in, or nil.
+func RegisterRoutes(mux *http.ServeMux, db *sql.DB, sessionUser func(*http.Request) *database.User) error {
+	staticFiles, err := fs.Sub(assets, "static")
+	if err != nil {
+		return err
+	}
+	// Every static file's address carries its content's hash, so browsers never mix old and new ones.
+	versions := map[string]string{}
+	err = fs.WalkDir(staticFiles, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(staticFiles, path)
+		versions[path] = fmt.Sprintf("%x", sha256.Sum256(data))
+		return err
+	})
+	if err != nil {
+		return err
+	}
 	templates, err := template.New("").Funcs(template.FuncMap{
-		"gameName": func(game string) string {
-			if game == "gt3r" {
-				return "GT3-Revisited"
+		"asset": func(path string) (string, error) {
+			if versions[path] == "" {
+				return "", fmt.Errorf("no static file %s", path)
 			}
-			return "GT4-Revisited"
+			return "/static/" + path + "?v=" + versions[path], nil
 		},
+		"gameName":    gameName,
 		"archiveSize": archiveSize,
 		"modCount": func(n int) string {
 			if n == 1 {
@@ -53,37 +60,13 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-
-	staticFiles, err := fs.Sub(assets, "static")
-	if err != nil {
-		return err
+	render := func(w http.ResponseWriter, name string, page any) {
+		setPageHeaders(w)
+		if err := templates.ExecuteTemplate(w, name, page); err != nil {
+			log.Printf("Render %s: %v", name, err)
+		}
 	}
 
-	styles, err := fs.ReadFile(staticFiles, "css/style.css")
-	if err != nil {
-		return err
-	}
-	script, err := fs.ReadFile(staticFiles, "js/app.js")
-	if err != nil {
-		return err
-	}
-	racesScript, err := fs.ReadFile(staticFiles, "js/races.js")
-	if err != nil {
-		return err
-	}
-	racesVersion := fmt.Sprintf("%x", sha256.Sum256(racesScript))
-	speciiOnlineScript, err := fs.ReadFile(staticFiles, "js/specii-online.js")
-	if err != nil {
-		return err
-	}
-	speciiOnlineVersion := fmt.Sprintf("%x", sha256.Sum256(speciiOnlineScript))
-	speciiTimesScript, err := fs.ReadFile(staticFiles, "js/specii-times.js")
-	if err != nil {
-		return err
-	}
-	speciiTimesVersion := fmt.Sprintf("%x", sha256.Sum256(speciiTimesScript))
-	stylesVersion := fmt.Sprintf("%x", sha256.Sum256(styles))
-	scriptVersion := fmt.Sprintf("%x", sha256.Sum256(script))
 	releaseWatcher := newSpecIIReleaseWatcher()
 	go releaseWatcher.run(context.Background())
 	appReleaseWatcher := newReleaseWatcher(modManagerLatestReleaseURL, "Mod Manager")
@@ -124,81 +107,73 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 	})
 
 	speciiPageHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		setPageHeaders(w)
-		page := struct{ StylesVersion, CurrentVersion string }{stylesVersion, releaseWatcher.current()}
-		if err := templates.ExecuteTemplate(w, "specii.html", page); err != nil {
-			log.Printf("Render GT4 SpecII Revisited page: %v", err)
-		}
+		render(w, "specii.html", struct{ CurrentVersion string }{releaseWatcher.current()})
 	})
 	mux.Handle("GET /{$}", speciiPageHandler)
 	mux.Handle("GET /gt4-re-specii", speciiPageHandler)
-
 	mux.HandleFunc("GET /gt4-re-specii/online-races", func(w http.ResponseWriter, r *http.Request) {
-		setPageHeaders(w)
-		page := struct{ StylesVersion, ScriptVersion string }{stylesVersion, speciiOnlineVersion}
-		if err := templates.ExecuteTemplate(w, "specii_online.html", page); err != nil {
-			log.Printf("Render SpecII online races page: %v", err)
-		}
+		render(w, "specii_online.html", nil)
 	})
-
 	mux.HandleFunc("GET /gt4-re-specii/leaderboards", func(w http.ResponseWriter, r *http.Request) {
-		setPageHeaders(w)
-		page := struct{ StylesVersion, ScriptVersion string }{stylesVersion, speciiTimesVersion}
-		if err := templates.ExecuteTemplate(w, "specii_times.html", page); err != nil {
-			log.Printf("Render SpecII leaderboards page: %v", err)
-		}
+		render(w, "specii_times.html", nil)
 	})
 
-	homeHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		setPageHeaders(w)
-		var before int64
-		if raw := r.URL.Query().Get("before"); raw != "" {
-			value, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil || value < 1 {
-				http.Error(w, "Invalid catalog cursor", http.StatusBadRequest)
-				return
-			}
-			before = value
+	mux.HandleFunc("GET /mod-manager", func(w http.ResponseWriter, r *http.Request) {
+		page, ok := loadCatalogPage(w, r, db)
+		if !ok {
+			return
 		}
-		catalog, next, err := database.Catalog(r.Context(), db, database.CatalogFilter{}, before)
-		if err != nil {
-			log.Printf("Load home catalog: %v", err)
+		var err error
+		if page.ModCounts, err = database.PublicModCounts(r.Context(), db); err != nil {
+			log.Printf("Count public mods: %v", err)
 		}
+		page.AppVersion = appReleaseWatcher.current()
+		render(w, "index.html", page)
+	})
+	// The same address's filters and list alone, for the page's script to swap in while the visitor searches.
+	mux.HandleFunc("GET /mod-manager/results", func(w http.ResponseWriter, r *http.Request) {
+		if page, ok := loadCatalogPage(w, r, db); ok {
+			render(w, "results.html", page)
+		}
+	})
+	accountPage := func(w http.ResponseWriter, r *http.Request, name string, user *database.User) {
 		categories, err := database.Categories(r.Context(), db)
 		if err != nil {
 			http.Error(w, "Unable to load categories", http.StatusInternalServerError)
 			return
 		}
-		makes, err := database.CarMakes(r.Context(), db)
-		if err != nil {
-			log.Printf("Load makes: %v", err)
+		render(w, name+".html", struct {
+			Current    string
+			Categories []database.Category
+			Admin      bool
+		}{name, categories, user.Role == "admin"})
+	}
+	mux.HandleFunc("GET /mod-manager/submissions", func(w http.ResponseWriter, r *http.Request) {
+		user := sessionUser(r)
+		if user == nil {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, "/mod-manager?dialog=login&next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+			return
 		}
-		collections, err := database.Collections(r.Context(), db)
-		if err != nil {
-			log.Printf("Load collections: %v", err)
-		}
-		page := homePage{Categories: categories, CarMakes: makes, Collections: collections, Catalog: catalog, CatalogError: err != nil, CatalogNext: next,
-			StylesVersion: stylesVersion, ScriptVersion: scriptVersion, AppVersion: appReleaseWatcher.current()}
-		if page.ModCounts, err = database.PublicModCounts(r.Context(), db); err != nil {
-			log.Printf("Count public mods: %v", err)
-		}
-		if err := templates.ExecuteTemplate(w, "index.html", page); err != nil {
-			log.Printf("Render home page: %v", err)
-		}
+		accountPage(w, r, "submissions", user)
 	})
-	mux.Handle("GET /mod-manager", homeHandler)
+	mux.HandleFunc("GET /admin/moderation", func(w http.ResponseWriter, r *http.Request) {
+		user := sessionUser(r)
+		if !user.CanModerate() {
+			http.NotFound(w, r)
+			return
+		}
+		accountPage(w, r, "moderation", user)
+	})
 	mux.HandleFunc("GET /mod-manager/", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/mod-manager", http.StatusPermanentRedirect)
+		target := url.URL{Path: "/mod-manager", RawQuery: r.URL.RawQuery}
+		http.Redirect(w, r, target.String(), http.StatusPermanentRedirect)
 	})
 
-	registerJoinRoutes(mux, templates, stylesVersion)
+	registerJoinRoutes(mux, templates)
 
 	mux.HandleFunc("GET /races", func(w http.ResponseWriter, r *http.Request) {
-		setPageHeaders(w)
-		page := struct{ StylesVersion, ScriptVersion string }{stylesVersion, racesVersion}
-		if err := templates.ExecuteTemplate(w, "races.html", page); err != nil {
-			log.Printf("Render races page: %v", err)
-		}
+		render(w, "races.html", nil)
 	})
 
 	mux.HandleFunc("GET /mods/{game}/{slug}", func(w http.ResponseWriter, r *http.Request) {
@@ -213,13 +188,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) error {
 			http.Error(w, "Unable to load mod", http.StatusInternalServerError)
 			return
 		}
-		page := struct {
-			Mod           database.PublicMod
-			StylesVersion string
-		}{mod, stylesVersion}
-		if err := templates.ExecuteTemplate(w, "mod.html", page); err != nil {
-			log.Printf("Render public mod: %v", err)
-		}
+		render(w, "mod.html", struct{ Mod database.PublicMod }{mod})
 	})
 
 	return nil

@@ -264,8 +264,12 @@ async function load(days, auto = false) {
     }
 }
 
-document.querySelectorAll(".range button").forEach((b) => b.addEventListener("click", () => load(Number(b.dataset.days))));
-load(30);
+document.querySelectorAll(".range button").forEach((b) => b.addEventListener("click", () => {
+    history.replaceState(null, "", b.dataset.days === "30" ? location.pathname : "?days=" + b.dataset.days);
+    load(Number(b.dataset.days));
+}));
+const askedDays = new URLSearchParams(location.search).get("days");
+load([...document.querySelectorAll(".range button")].some((b) => b.dataset.days === askedDays) ? Number(askedDays) : 30);
 setInterval(() => {
     if (document.visibilityState === "visible") {
         const active = document.querySelector('.range button[aria-pressed="true"]');

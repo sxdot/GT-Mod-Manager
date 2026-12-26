@@ -27,19 +27,6 @@ func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/event-notifications", a.eventNotifications)
 	mux.HandleFunc("POST /api/v1/admin/event-notifications/{id}/retry", a.retryEventNotification)
 	mux.HandleFunc("GET /admin/catalog", a.page)
-	mux.HandleFunc("GET /admin/moderation", func(w http.ResponseWriter, r *http.Request) {
-		if !a.Auth.sessionUser(r).CanModerate() {
-			http.NotFound(w, r)
-			return
-		}
-		clone := r.Clone(r.Context())
-		u := *r.URL
-		u.Path = "/mod-manager"
-		u.RawPath = ""
-		u.RawQuery = ""
-		clone.URL = &u
-		mux.ServeHTTP(w, clone)
-	})
 	mux.HandleFunc("GET /api/v1/admin/events", a.eventList)
 	mux.HandleFunc("GET /api/v1/admin/events/{id}", a.eventDetail)
 	mux.HandleFunc("POST /api/v1/admin/events", a.eventSave)

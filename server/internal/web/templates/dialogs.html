@@ -1,0 +1,150 @@
+{{/* Sign in, register and upload: on every page with the account buttons (topbar.html). */}}
+<dialog id="login-dialog">
+    <form id="login-form">
+        <h2>Sign in</h2>
+        <p>Access your GT Mod Manager account.</p>
+
+        <label for="identifier">Username or email</label>
+        <input id="identifier"
+               autocomplete="username"
+               required>
+
+        <label for="password">Password</label>
+        <input id="password"
+               type="password"
+               autocomplete="current-password"
+               required>
+
+        <p id="login-error" role="alert"></p>
+
+        <div class="dialog-actions">
+            <button type="button" id="cancel-login">
+                Cancel
+            </button>
+            <button type="submit" class="primary">
+                Sign in
+            </button>
+        </div>
+    </form>
+</dialog>
+
+
+<dialog id="register-dialog">
+    <form id="register-form">
+        <h2>Create an account</h2>
+        <p>Join the GT Mod Manager community.</p>
+
+        <label for="register-username">Username</label>
+        <input id="register-username"
+               autocomplete="username"
+               minlength="3"
+               maxlength="32"
+               pattern="[a-zA-Z0-9_\-]{3,32}"
+               placeholder="Choose a username"
+               required>
+
+        <label for="register-email">Email address</label>
+        <input id="register-email"
+               type="email"
+               autocomplete="email"
+               maxlength="254"
+               placeholder="you@example.com"
+               required>
+
+        <label for="register-password">Password</label>
+        <input id="register-password"
+               type="password"
+               autocomplete="new-password"
+               minlength="12"
+               maxlength="128"
+               required>
+
+        <small class="field-help">
+            Use at least 12 characters.
+        </small>
+
+        <label for="register-confirm">Confirm password</label>
+        <input id="register-confirm"
+               type="password"
+               autocomplete="new-password"
+               required>
+
+        <p id="register-error" role="alert"></p>
+
+        <div class="dialog-actions">
+            <button type="button" id="cancel-register">
+                Cancel
+            </button>
+            <button type="submit" class="primary">
+                Create account
+            </button>
+        </div>
+
+        <div class="dialog-footer">
+            Already have an account?
+            <button type="button" class="text-button"
+                    id="switch-to-login">Sign in</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="upload-dialog">
+    <form id="upload-form">
+        <h2 id="upload-title">Upload a mod</h2>
+        <p>Submissions require administrator approval before publication.</p>
+
+        <fieldset id="upload-new-mod-fields">
+            <label for="mod-name">Mod name</label>
+            <input id="mod-name" name="name" minlength="2" maxlength="120" required>
+            <label for="mod-slug">URL slug</label>
+            <input id="mod-slug" name="slug" pattern="[a-z0-9][a-z0-9\-]{1,79}" maxlength="80" required>
+            <small class="field-help">Use 2–80 lowercase letters, numbers, or hyphens.</small>
+
+            <div class="upload-fields">
+                <label>Game
+                    <select name="game" required>
+                        <option value="gt3r">GT3-Revisited</option>
+                        <option value="gt4r">GT4-Revisited</option>
+                    </select>
+                </label>
+                <label>Category
+                    <select name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}">{{.Label}}</option>{{end}}{{end}}</select>
+                </label>
+            </div>
+            <label for="mod-description">Description</label>
+            <textarea id="mod-description" name="description" maxlength="8000" rows="3"></textarea>
+        </fieldset>
+        <label for="mod-version">Version</label>
+        <input id="mod-version" name="version" maxlength="40" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,39}" required>
+        <label for="mod-changelog">Changelog</label>
+        <textarea id="mod-changelog" name="changelog" maxlength="4000" rows="2"></textarea>
+
+        <label for="mod-package-format">Package format</label>
+        <select id="mod-package-format" name="packageFormat" aria-describedby="pcsx2-upload-help">
+            <option value="native">Native Revisited mod ZIP</option>
+            <option value="pcsx2">PCSX2 texture pack ZIP</option>
+        </select>
+        <small id="pcsx2-upload-help" class="field-help" hidden>
+            Use the Textures category. Include one pack with PNG files in replacements/.
+            Include matching dumps/ if available. The desktop app converts the pack using the player's local game disc.
+        </small>
+        <label for="mod-license">License (optional)</label>
+        <input id="mod-license" name="license" maxlength="160" placeholder="For example, MIT or All rights reserved">
+        <label for="mod-screenshot">Screenshot (optional)</label>
+        <input id="mod-screenshot" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="screenshot-help">
+        <small id="screenshot-help" class="field-help">JPEG or PNG, up to 4 MiB and 8.8 megapixels.</small>
+
+        <label id="upload-drop" for="mod-archive">Drop a ZIP here or choose a file</label>
+        <input id="mod-archive" type="file" accept=".zip,application/zip">
+        <p id="upload-file-info" class="field-help"></p>
+
+        <progress id="upload-progress" max="100" value="0" aria-label="Upload progress" hidden></progress>
+        <p id="upload-status" role="status"></p>
+        <p id="upload-error" role="alert"></p>
+
+        <div class="dialog-actions">
+            <button id="upload-close" type="button">Close</button>
+            <button id="upload-submit" type="submit" class="primary">Submit for approval</button>
+        </div>
+    </form>
+</dialog>

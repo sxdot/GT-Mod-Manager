@@ -243,7 +243,7 @@ func main() {
 	})
 
 	analytics.RegisterDownloadRoutes(mux, db)
-	if err := web.RegisterRoutes(mux, db); err != nil {
+	if err := web.RegisterRoutes(mux, db, authAPI.SessionUser); err != nil {
 		log.Fatal("Website initialization failed: ", err)
 	}
 

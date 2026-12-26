@@ -59,7 +59,7 @@ func androidJoinLink(link string) string {
 
 // registerJoinRoutes serves https://gtmods.site/join/<game>/<code>: Discord's link buttons open only https
 // addresses, so the bot links here and the page hands the browser the game's own join link.
-func registerJoinRoutes(mux *http.ServeMux, templates *template.Template, stylesVersion string) {
+func registerJoinRoutes(mux *http.ServeMux, templates *template.Template) {
 	mux.HandleFunc("GET /join/{game}/{code}", func(w http.ResponseWriter, r *http.Request) {
 		link, name, code, ok := joinTarget(r.PathValue("game"), r.PathValue("code"), r.URL.Query().Get("server"))
 		if !ok {
@@ -69,9 +69,9 @@ func registerJoinRoutes(mux *http.ServeMux, templates *template.Template, styles
 		setPageHeaders(w)
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		page := struct {
-			StylesVersion, Name, Code string
-			Link, AndroidLink         template.URL // (checked above: schemes html/template does not know)
-		}{stylesVersion, name, code, template.URL(link), template.URL(androidJoinLink(link))}
+			Name, Code        string
+			Link, AndroidLink template.URL // (checked above: schemes html/template does not know)
+		}{name, code, template.URL(link), template.URL(androidJoinLink(link))}
 		if err := templates.ExecuteTemplate(w, "join.html", page); err != nil {
 			log.Printf("Render join page: %v", err)
 		}

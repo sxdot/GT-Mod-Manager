@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let categories = [], current = null, dirty = false, next = 0, loading = false;
+let listed = null;  // the search the list shows; null before the first one
 const form = $('mod-form');
 function status(message, error = false) {
     $('cms-status').textContent = message;
@@ -27,6 +28,39 @@ async function api(path, method = 'GET', body) {
     }
     if (!response.ok) throw Error(data.error || 'Request failed');
     return data;
+}
+// The address names the open tab, search, mod and event, so Back, reload and links return to them.
+const tabs = ['mods', 'categories', 'events'];
+let shownAddress = location.href;
+function address(changes) {
+    const url = new URL(location.href);
+    for (const [name, value] of Object.entries(changes)) {
+        if (value) url.searchParams.set(name, value);
+        else url.searchParams.delete(name);
+    }
+    return url.href;
+}
+// go adds a step for Back; with replace it corrects the current one.
+function go(changes, replace = false) {
+    const url = address(changes);
+    if (url !== location.href) history[replace ? 'replaceState' : 'pushState'](null, '', url);
+    shownAddress = url;
+}
+// A list entry is a link, so it also opens in a new tab; a plain click opens it here.
+function card(changes, current, open) {
+    const link = node('a');
+    link.className = 'cms-card';
+    link.href = address(changes);
+    link.setAttribute('aria-current', String(current));
+    link.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        open();
+    });
+    return link;
+}
+function markCard(list, link) {
+    for (const other of list.children) other.setAttribute('aria-current', String(other === link));
 }
 function discard() {
     return !dirty || confirm('Discard your unsaved mod changes?');
@@ -65,18 +99,18 @@ async function list(append = false) {
         const result = await api(
             '/api/v1/admin/catalog?' +
             new URLSearchParams({q: $('cms-search').value, after: append ? next : 0}));
+        listed = $('cms-search').value.trim();
         if (!append) $('cms-list').replaceChildren();
         for (const m of result.mods) {
-            const b = node('button');
-            b.className = 'cms-card';
-            b.type = 'button';
-            b.setAttribute('aria-current', String(current?.id === m.id));
+            const b = card({tab: '', event: '', mod: m.id}, current?.id === m.id, () => {
+                if (!discard()) return;
+                go({mod: m.id});
+                markCard($('cms-list'), b);
+                openMod(m.id);
+            });
             b.append(
                 node('strong', m.name),
                 node('small', `${m.game} · ${m.status}${m.hidden ? ' · Private' : ''}`));
-            b.addEventListener('click', () => {
-                if (discard()) openMod(m.id);
-            });
             $('cms-list').append(b);
         }
         next = result.next;
@@ -89,7 +123,7 @@ async function list(append = false) {
         loading = false;
     }
 }
-async function history(entity, key, target) {
+async function changeHistory(entity, key, target) {
     try {
         const rows =
             await api('/api/v1/admin/catalog-history?' + new URLSearchParams({entity, key}));
@@ -165,11 +199,20 @@ async function openMod(id) {
         }
         dirty = false;
         $('history-panel').hidden = false;
-        history('mod', id, $('cms-history'));
+        changeHistory('mod', id, $('cms-history'));
         status('Loaded saved details.');
     } catch (e) {
         status(e.message, true);
     }
+}
+function closeMod() {
+    current = null;
+    dirty = false;
+    form.hidden = true;
+    $('history-panel').hidden = true;
+    $('editor-empty').hidden = false;
+    $('editor-empty').textContent = 'Choose a mod to edit its details and versions.';
+    markCard($('cms-list'), null);
 }
 form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -225,12 +268,11 @@ $('delete-mod').addEventListener('click', async () => {
     status('Deleting mod…');
     try {
         await api('/api/v1/admin/catalog/' + id, 'DELETE', {name, revision});
-        current = null;
-        dirty = false;
-        form.hidden = true;
-        $('editor-empty').hidden = false;
+        closeMod();
+        go({mod: ''}, true);
+        $('history-panel').hidden = false;
         $('editor-empty').textContent = 'Mod deleted. Choose another mod to edit.';
-        await history('mod', id, $('cms-history'));
+        await changeHistory('mod', id, $('cms-history'));
         await list();
         status(`Deleted “${name}” (${game}).`);
     } catch (e) {
@@ -283,7 +325,7 @@ function renderCategories() {
         save.type = 'submit';
         const h = node('button', 'History');
         h.type = 'button';
-        h.addEventListener('click', () => history('category', c.slug, $('category-history')));
+        h.addEventListener('click', () => changeHistory('category', c.slug, $('category-history')));
         row.append(save, h);
         row.append(node('small', c.mod_count + ' mods'));
         row.addEventListener('submit', async event => {
@@ -337,33 +379,68 @@ $('new-category').addEventListener('submit', async event => {
         document.querySelector('main.cms').inert = false;
     }
 });
-function tab(which) {
-    if (!discard()) return;
-    if (which !== 'events' && window.CMSEvents && !window.CMSEvents.canLeave()) return;
-    dirty = false;
-    for (const name of ['mods', 'categories', 'events']) {
+function showTab(which) {
+    for (const name of tabs) {
         $(name + '-panel').hidden = which !== name;
         $('tab-' + name).setAttribute('aria-pressed', String(which === name));
     }
-    if (which === 'mods' && current) openMod(current.id);
-    if (which === 'events') window.CMSEvents?.enter();
 }
-$('tab-mods').addEventListener('click', () => tab('mods'));
-$('tab-categories').addEventListener('click', () => tab('categories'));
-$('tab-events').addEventListener('click', () => tab('events'));
-$('cms-search-button').addEventListener('click', () => list());
+function canLeave() {
+    return discard() && (!window.CMSEvents || window.CMSEvents.canLeave());
+}
+// Shows what the address names.
+async function showAddress() {
+    const wanted = new URLSearchParams(location.search);
+    const which = tabs.includes(wanted.get('tab')) ? wanted.get('tab') : 'mods';
+    shownAddress = location.href;
+    dirty = false;
+    showTab(which);
+    const query = wanted.get('q') || '';
+    if (listed !== query) {
+        $('cms-search').value = query;
+        await list();
+    }
+    if (which === 'mods') {
+        const id = Number(wanted.get('mod'));
+        if (id) await openMod(id);
+        else if (current) closeMod();
+        for (const link of $('cms-list').querySelectorAll('a')) {
+            link.setAttribute('aria-current', String(Number(new URL(link.href).searchParams.get('mod')) === current?.id));
+        }
+    }
+    if (which === 'events') {
+        await window.CMSEvents.show(
+            wanted.get('event_q') || '', wanted.get('scope') || 'upcoming', Number(wanted.get('event')));
+    }
+}
+function tab(which) {
+    if (!canLeave()) return;
+    go({tab: which === 'mods' ? '' : which, event: ''});
+    showAddress();
+}
+for (const name of tabs) $('tab-' + name).addEventListener('click', () => tab(name));
+function search() {
+    go({q: $('cms-search').value.trim()});
+    list();
+}
+$('cms-search-button').addEventListener('click', search);
 $('cms-search').addEventListener('keydown', e => {
     if (e.key === 'Enter') {
         e.preventDefault();
-        list();
+        search();
     }
 });
 $('cms-more').addEventListener('click', () => list(true));
-(async () => {
+window.addEventListener('popstate', () => {
+    if (canLeave()) showAddress();
+    else history.pushState(null, '', shownAddress);
+});
+// After cms-events.js, which the calendar tab needs.
+window.addEventListener('DOMContentLoaded', async () => {
     try {
         await loadCategories();
-        await list();
+        await showAddress();
     } catch (e) {
         status(e.message, true);
     }
-})();
+});

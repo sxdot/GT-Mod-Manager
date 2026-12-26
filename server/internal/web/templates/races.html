@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101218">
     <title>Race Calendar · GT Mod Manager</title>
-    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
 </head>
 <body>
 <header class="topbar">
@@ -34,7 +34,7 @@
             </select>
         </label>
         <button id="new-race-button" class="primary" hidden>Schedule a race</button>
-        <p id="sign-in-hint" class="field-help" hidden><a href="/mod-manager?dialog=login">Sign in</a> to schedule a race.</p>
+        <p id="sign-in-hint" class="field-help" hidden><a href="/mod-manager?dialog=login&amp;next=/races">Sign in</a> to schedule a race.</p>
     </section>
 
     <section class="calendar" aria-labelledby="month-title">
@@ -82,6 +82,7 @@
     </form>
 </dialog>
 
-<script src="/static/js/races.js?v={{.ScriptVersion}}" defer></script>
+<script src="{{asset "js/scroll.js"}}" defer></script>
+<script src="{{asset "js/races.js"}}" defer></script>
 </body>
 </html>

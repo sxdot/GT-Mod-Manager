@@ -50,7 +50,7 @@
         changed = false;
         preview();
         if (e.id) {
-            history('event', e.id, $('event-history'));
+            changeHistory('event', e.id, $('event-history'));
             notificationEvent = e.id;
             notifications(e.id);
         }
@@ -79,19 +79,18 @@
             if (request !== listRequest) return;
             if (!append) $('event-list').replaceChildren();
             for (const e of result.events) {
-                const b = node('button');
-                b.type = 'button';
-                b.className = 'cms-card';
+                const b = card({tab: 'events', mod: '', event: e.id}, selected?.id === e.id, () => {
+                    if (!discard()) return;
+                    go({event: e.id});
+                    markCard($('event-list'), b);
+                    open(e.id);
+                });
                 b.append(
                     node('strong', e.title),
                     node(
                         'small',
                         `${e.local_time.replace('T', ' ')} · ${e.timezone} · ${
                             e.signups} signups`));
-                b.setAttribute('aria-current', String(selected?.id === e.id));
-                b.addEventListener('click', () => {
-                    if (discard()) open(e.id);
-                });
                 $('event-list').append(b);
             }
             next = result.next;
@@ -104,8 +103,17 @@
             if (request === listRequest) $('event-search-button').disabled = false;
         }
     }
+    function search() {
+        go({
+            event_q: $('event-search').value.trim(),
+            scope: $('event-scope').value === 'upcoming' ? '' : $('event-scope').value
+        });
+        list();
+    }
     $('new-event').addEventListener('click', () => {
         if (!discard()) return;
+        go({event: ''});
+        markCard($('event-list'), null);
         ++detailRequest;
         const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
         render({
@@ -136,6 +144,7 @@
                 '/api/v1/admin/events' + (selected.id ? '/' + selected.id : ''),
                 selected.id ? 'PUT' : 'POST', payload);
             render(e);
+            go({event: e.id}, true);
             await list();
             status(
                 'Saved. The calendar is updated.' +
@@ -164,11 +173,12 @@
             selected = null;
             changed = false;
             ++detailRequest;
+            go({event: ''}, true);
             form.hidden = true;
             $('event-empty').hidden = false;
             $('event-empty').textContent = 'Event deleted. Choose another event or add one.';
             $('event-history-panel').hidden = false;
-            await history('event', id, $('event-history'));
+            await changeHistory('event', id, $('event-history'));
             notificationEvent = id;
             notifications(id);
             await list();
@@ -179,14 +189,14 @@
             main.inert = false;
         }
     });
-    $('event-search-button').addEventListener('click', () => list());
+    $('event-search-button').addEventListener('click', search);
     $('event-search').addEventListener('keydown', e => {
         if (e.key === 'Enter') {
             e.preventDefault();
-            list();
+            search();
         }
     });
-    $('event-scope').addEventListener('change', () => list());
+    $('event-scope').addEventListener('change', search);
     $('event-more').addEventListener('click', () => list(true));
     async function notifications(id) {
         try {
@@ -230,7 +240,12 @@
     }, 5000);
     window.CMSEvents = {
         dirty: () => changed,
-        enter: () => list(),
+        show: async (query, scope, id) => {
+            $('event-search').value = query;
+            $('event-scope').value = scope;
+            if (id) await open(id);
+            await list();
+        },
         canLeave: () => {
             if (!discard()) return false;
             changed = false;

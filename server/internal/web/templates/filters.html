@@ -1,0 +1,23 @@
+<div id="catalog-filters">
+    {{$view := .View}}
+    <div class="section-label">GAMES</div>
+    <a class="filter{{if eq $view.Game ""}} selected{{end}}" data-game="all" href="{{$view.GameURL ""}}"{{if eq $view.Game ""}} aria-current="true"{{end}}>All games</a>
+    <a class="filter{{if eq $view.Game "gt3r"}} selected{{end}}" data-game="gt3r" href="{{$view.GameURL "gt3r"}}"{{if eq $view.Game "gt3r"}} aria-current="true"{{end}}>GT3-Revisited</a>
+    <a class="filter{{if eq $view.Game "gt4r"}} selected{{end}}" data-game="gt4r" href="{{$view.GameURL "gt4r"}}"{{if eq $view.Game "gt4r"}} aria-current="true"{{end}}>GT4-Revisited
+        <span class="filter-note">Also works with GT4 SpecII Revisited</span></a>
+
+    <div class="section-label">CATEGORIES</div>
+    {{$all := and (eq $view.Category "") (eq $view.Collection "")}}
+    <a class="category{{if $all}} selected{{end}}" href="{{$view.CategoryURL ""}}"{{if $all}} aria-current="true"{{end}}>All modifications</a>
+    {{$carMakes := .CarMakes}}
+    {{range .Categories}}{{if or .Active .ModCount}}{{$open := and (eq $view.Collection "") (eq $view.Category .Slug)}}
+    <a class="category{{if $open}} selected{{end}}" href="{{$view.CategoryURL .Slug}}"{{if $open}} aria-current="true"{{end}}>{{.Label}}</a>
+    {{if and $open (eq .Slug "cars")}}{{range $carMakes}}
+    <a class="category make{{if eq $view.Make .Slug}} selected{{end}}" href="{{$view.MakeURL .Slug}}"{{if eq $view.Make .Slug}} aria-current="true"{{end}}>{{.Label}} <span class="count">{{.ModCount}}</span></a>{{end}}{{end}}
+    {{end}}{{end}}
+    {{range .Collections}}{{$open := eq $view.Collection .Slug}}
+    <a class="category{{if $open}} selected{{end}}" href="{{$view.CollectionURL .Slug}}"{{if $open}} aria-current="true"{{end}}>{{.Label}}</a>
+    {{if $open}}{{range .Makes}}
+    <a class="category make{{if eq $view.Make .Slug}} selected{{end}}" href="{{$view.MakeURL .Slug}}"{{if eq $view.Make .Slug}} aria-current="true"{{end}}>{{.Label}} <span class="count">{{.ModCount}}</span></a>{{end}}{{end}}
+    {{end}}
+</div>

@@ -144,7 +144,10 @@ a {
     margin: 24px 12px 12px;
 }
 
-.sidebar button {
+.sidebar :is(.filter, .category) {
+    color: var(--text);
+    border-radius: 6px;
+    padding: 10px 16px;
     display: block;
     width: 100%;
     text-align: left;
@@ -153,7 +156,7 @@ a {
     margin-bottom: 4px;
 }
 
-.sidebar button:hover {
+.sidebar :is(.filter, .category):not(.selected):hover {
     background: var(--surface-hover);
 }
 
@@ -170,7 +173,7 @@ a {
     background: var(--surface-hover);
 }
 
-.sidebar .section-label:first-child {
+.sidebar > .section-label:first-child {
     margin-top: 0;
 }
 
@@ -221,6 +224,7 @@ p {
 }
 
 .game-card {
+    border: 1px solid var(--border);
     min-height: 170px;
     text-align: left;
     padding: 24px;
@@ -228,6 +232,10 @@ p {
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+.game-card:hover {
+    background: var(--surface-hover);
 }
 
 .gt3 {
@@ -483,13 +491,6 @@ button:disabled {
     color: #ff9c9c;
 }
 
-#submissions-dialog,
-#moderation-dialog {
-    width: min(680px, calc(100% - 2rem));
-    max-height: calc(100dvh - 2rem);
-    overflow: auto;
-}
-
 .submission-card {
     padding: 16px;
     margin: 12px 0;
@@ -530,6 +531,11 @@ button:disabled {
 .mod-page {
     max-width: 980px;
     margin: 0 auto;
+}
+
+.mod-filters a:hover {
+    color: var(--text);
+    text-decoration: underline;
 }
 
 .mod-page .mod-description {
@@ -992,7 +998,7 @@ dialog .checkbox-label input {
     font-size: 0.85em;
 }
 
-.submenu .make {
+.category.make {
     padding-left: 36px;
     font-size: 0.92em;
 }

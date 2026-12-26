@@ -1,0 +1,6 @@
+{{/* What a search or a filter changes on the Discover page; catalog.js swaps these in. */}}
+<!DOCTYPE html>
+<title>{{.PageTitle}}</title>
+{{template "filters.html" .}}
+<h2 id="catalog-title">{{.View.Title}}</h2>
+{{template "list.html" .}}

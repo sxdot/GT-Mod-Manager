@@ -1,5 +1,17 @@
 # Development status
 
+## December 26, 2026: the site keeps the visitor's place
+
+- Discover: the address holds the search, game, category, make and how many mods are listed
+  (`/mod-manager?category=cars&game=gt4r&q=skyline&show=100`). The server makes the list from it, so Back, reload, shared
+  links and new tabs give the same list, also without scripts. Filters are links; `catalog.js` swaps in
+  `/mod-manager/results` (the same templates, not counted as a page view) instead of loading the page.
+- My submissions (`/mod-manager/submissions`) and Moderation (`/admin/moderation`) are pages, no longer dialogs over
+  Discover. Signing in returns to the page that asked (`/mod-manager?dialog=login&next=/races`).
+- In the address too: calendar month, leaderboard sort, CMS tab, search, mod and event, analytics range.
+- No new stack: Go templates, SQLite and small scripts. No schema change; the app and game API is unchanged.
+- `server/browsertest/navigation.mjs` checks all this in Chrome; CI runs it on the built server.
+
 ## December 26, 2026: GT Mod Manager 1.9, choose the game when installing
 
 - A GT4 Revisited mod can go to GT4 Revisited or GT4 SpecII Revisited: Install asks which when each has a mods folder of

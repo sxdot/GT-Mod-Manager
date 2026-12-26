@@ -6,6 +6,18 @@ let races = [];
 let user = null;
 let month = new Date();
 month.setDate(1);
+// The address names the month shown (?month=2027-01), for Back, reload and links; without it, this month.
+const askedMonth = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(new URLSearchParams(location.search).get("month") || "");
+if (askedMonth) month = new Date(Number(askedMonth[1]), Number(askedMonth[2]) - 1, 1);
+
+function showMonth(date) {
+    month = date;
+    const now = new Date();
+    const url = new URL(location.href);
+    if (month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth()) url.searchParams.delete("month");
+    else url.searchParams.set("month", localKey(month).slice(0, 7));
+    history.replaceState(history.state, "", url);
+}
 
 function savedTokens() {
     try {
@@ -101,7 +113,6 @@ async function loadRaces() {
     }
     renderCalendar();
     renderList();
-    if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
 }
 
 function sameDay(a, b) {
@@ -276,8 +287,8 @@ function setupZones() {
 }
 
 setupZones();
-$("prev-month").addEventListener("click", () => { month.setMonth(month.getMonth() - 1); renderCalendar(); });
-$("next-month").addEventListener("click", () => { month.setMonth(month.getMonth() + 1); renderCalendar(); });
+$("prev-month").addEventListener("click", () => { showMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1)); renderCalendar(); });
+$("next-month").addEventListener("click", () => { showMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1)); renderCalendar(); });
 function syncJoinFields() {
     const join = $("race-join").checked;
     $("race-join-fields").hidden = !join;
@@ -323,7 +334,7 @@ $("race-form").addEventListener("submit", async (event) => {
         event.target.reset();
         syncJoinFields();
         $("race-tz").value = localZone;
-        month = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+        showMonth(new Date(Number(match[1]), Number(match[2]) - 1, 1));
         await loadRaces();
         location.hash = "race-" + result.id;
     } catch (err) {
@@ -331,4 +342,8 @@ $("race-form").addEventListener("submit", async (event) => {
     }
 });
 
-loadUser().then(loadRaces);
+loadUser().then(loadRaces).then(() => {
+    // A link to a race opens at it; Back and reload return to where the visitor was.
+    if (location.hash && history.state?.scroll === undefined) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    else restoreScroll();
+});

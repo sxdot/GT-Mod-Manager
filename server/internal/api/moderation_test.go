@@ -82,7 +82,7 @@ func TestModerationAndPublicDownload(t *testing.T) {
 	adminAPI.RegisterRoutes(mux)
 	downloads.RegisterRoutes(mux)
 	adminAPI.Auth.RegisterRoutes(mux)
-	if err := web.RegisterRoutes(mux, db); err != nil {
+	if err := web.RegisterRoutes(mux, db, adminAPI.Auth.SessionUser); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(mux)

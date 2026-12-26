@@ -28,7 +28,7 @@ func TestLiveModCounts(t *testing.T) {
  INSERT INTO mods VALUES(1,'gt3r','pending','Car'),(2,'gt4r','approved','Car'),(3,'gt4r','approved','Nissan Skyline (GT4 Rebadged)');
  INSERT INTO mod_versions VALUES(1,1,'pending'),(2,2,'approved'),(5,3,'approved');`)
 	mux := http.NewServeMux()
-	if err := RegisterRoutes(mux, db); err != nil {
+	if err := RegisterRoutes(mux, db, func(*http.Request) *database.User { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	check := func(gt3, gt4 int) {

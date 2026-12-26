@@ -56,7 +56,7 @@ func TestCMSCatalogLifecycle(t *testing.T) {
 	mux := http.NewServeMux()
 	a.RegisterRoutes(mux)
 	(&DownloadAPI{DB: db, DataDir: dir}).RegisterRoutes(mux)
-	if err = web.RegisterRoutes(mux, db); err != nil {
+	if err = web.RegisterRoutes(mux, db, a.Auth.SessionUser); err != nil {
 		t.Fatal(err)
 	}
 	request := func(method, path, token, origin, body string, want int) string {

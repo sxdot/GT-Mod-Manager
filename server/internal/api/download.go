@@ -90,7 +90,7 @@ func (a *DownloadAPI) canSeePrivate(r *http.Request, owner int64) bool {
 	if a.Auth == nil {
 		return false
 	}
-	user := a.Auth.sessionUser(r)
+	user := a.Auth.SessionUser(r)
 	return user != nil && (user.Role == "admin" || user.ID == owner)
 }
 

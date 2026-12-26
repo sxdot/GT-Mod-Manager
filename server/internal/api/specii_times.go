@@ -135,7 +135,7 @@ func (a *SpecIITimesAPI) board(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Unknown track or car")
 		return
 	}
-	if user := a.Auth.sessionUser(r); user.CanModerate() {
+	if user := a.Auth.SessionUser(r); user.CanModerate() {
 		filter.Details = true
 	}
 	times, err := database.SpecIIBoard(r.Context(), a.Auth.DB, filter)

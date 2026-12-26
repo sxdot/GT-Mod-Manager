@@ -28,7 +28,13 @@ type CatalogFilter struct {
 	Game, Category, Make, Collection, Search string
 }
 
+// Catalog returns one page of 50 public mods, newest first, and the cursor of the next page (0 at the end).
 func Catalog(ctx context.Context, db *sql.DB, f CatalogFilter, before int64) ([]CatalogVersion, int64, error) {
+	return CatalogPage(ctx, db, f, before, 50)
+}
+
+// CatalogPage is Catalog with up to limit mods.
+func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64, limit int) ([]CatalogVersion, int64, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT v.id, m.slug, m.name, m.game, m.category, COALESCE(c.label,m.category), m.description, v.version, v.size_bytes, v.sha256,
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0), gtmods_make(m.name), gtmods_collection(m.name)
@@ -46,8 +52,8 @@ func Catalog(ctx context.Context, db *sql.DB, f CatalogFilter, before int64) ([]
 		  AND (? = '' OR gtmods_make(m.name) = ?)
 		  AND (? = '' OR gtmods_collection(m.name) = ?)
 		  AND (? = '' OR instr(lower(m.name || ' ' || m.description), lower(?)) > 0)
-		ORDER BY v.id DESC LIMIT 51
-	`, before, before, f.Game, f.Game, f.Category, f.Category, f.Collection, f.Make, f.Make, f.Collection, f.Collection, f.Search, f.Search)
+		ORDER BY v.id DESC LIMIT ?
+	`, before, before, f.Game, f.Game, f.Category, f.Category, f.Collection, f.Make, f.Make, f.Collection, f.Collection, f.Search, f.Search, limit+1)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -65,8 +71,8 @@ func Catalog(ctx context.Context, db *sql.DB, f CatalogFilter, before int64) ([]
 		return nil, 0, err
 	}
 	var next int64
-	if len(mods) > 50 {
-		mods = mods[:50]
+	if len(mods) > limit {
+		mods = mods[:limit]
 		next = mods[len(mods)-1].ID
 	}
 	return mods, next, nil

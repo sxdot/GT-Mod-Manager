@@ -105,6 +105,7 @@
             button.type = "button";
             button.addEventListener("click", () => {
                 sort = {key: c.key, up: sort.key === c.key ? !sort.up : true};
+                writeAddress(filters());
                 draw();
             });
             th.append(button);
@@ -149,13 +150,25 @@
         }));
     }
 
-    async function load() {
-        const mine = ++asked;
+    // The address keeps the filters and the sorted column, for Back, reload and links.
+    function writeAddress(filters) {
+        const query = new URLSearchParams(filters);
+        if (sort.key) query.set("sort", (sort.up ? "" : "-") + sort.key);
+        history.replaceState(history.state, "", query.size ? `?${query}` : location.pathname);
+    }
+
+    function filters() {
         const query = new URLSearchParams();
         for (const name of ["course", "class", "drivetrain", "car", "tune"]) {
             if (form.elements[name].value) query.set(name, form.elements[name].value);
         }
-        history.replaceState(null, "", query.size ? `?${query}` : location.pathname);
+        return query;
+    }
+
+    async function load() {
+        const mine = ++asked;
+        const query = filters();
+        writeAddress(query);
         // With no track: every track's top 20, by track, each numbered on its track.
         if (!form.elements.course.value) query.set("per_track", "20");
         try {
@@ -190,12 +203,15 @@
             const value = wanted.get(select.name);
             if (value && [...select.options].some(o => o.value === value)) select.value = value;
         }
+        const wantedSort = wanted.get("sort") || "";
+        const sortKey = wantedSort.replace(/^-/, "");
+        if (columns.some(c => c.key === sortKey)) sort = {key: sortKey, up: !wantedSort.startsWith("-")};
         form.addEventListener("change", () => {
             sort = {key: "", up: true};
             load();
         });
         form.addEventListener("submit", event => event.preventDefault());
-        load();
+        load().then(restoreScroll);
         const me = await fetch("/api/v1/auth/me", {cache: "no-store"}).catch(() => null);
         const user = me && me.ok ? await me.json() : null;
         if (user && (user.role === "admin" || user.moderator)) {

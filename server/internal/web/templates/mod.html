@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101218">
     <title>{{.Mod.Name}} · GT Mod Manager</title>
-    <link rel="stylesheet" href="/static/css/style.css?v={{.StylesVersion}}">
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
 </head>
 <body>
 <header class="topbar">
@@ -16,7 +16,7 @@
 </header>
 <main class="mod-page">
     <section class="hero">
-        <p>{{gameName .Mod.Game}} &middot; {{.Mod.CategoryLabel}} &middot; Uploaded by {{.Mod.Username}}</p>
+        <p class="mod-filters"><a href="/mod-manager?game={{.Mod.Game}}">{{gameName .Mod.Game}}</a> &middot; <a href="/mod-manager?category={{.Mod.Category}}&amp;game={{.Mod.Game}}">{{.Mod.CategoryLabel}}</a> &middot; Uploaded by {{.Mod.Username}}</p>
         <h1>{{.Mod.Name}}</h1>
         {{if .Mod.Description}}<p class="mod-description">{{.Mod.Description}}</p>{{end}}
     </section>

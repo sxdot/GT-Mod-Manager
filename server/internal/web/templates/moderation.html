@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <title>Moderation · GT Mod Manager</title>
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
+    <script src="{{asset "js/app.js"}}" defer></script>
+    <script src="{{asset "js/moderation.js"}}" defer></script>
+</head>
+<body>
+
+{{template "topbar.html" .}}
+
+<main class="mod-page">
+    <h1>Moderation</h1>
+    {{if .Admin}}<p><a href="/admin/catalog">Back to CMS</a></p>{{end}}
+    <p id="moderation-status" role="status"></p>
+    <div id="moderation-list"></div>
+    <div class="dialog-actions">
+        <button type="button" id="moderation-more" hidden>Load more</button>
+        <button type="button" id="moderation-refresh">Refresh</button>
+    </div>
+</main>
+
+<dialog id="reject-dialog" aria-labelledby="reject-title">
+    <form method="dialog" id="reject-form">
+        <h2 id="reject-title">Reject submission</h2>
+        <label for="reject-reason">Feedback for the contributor (optional)</label>
+        <textarea id="reject-reason" maxlength="512" rows="4"></textarea>
+        <p id="reject-error" role="alert"></p>
+        <div class="dialog-actions">
+            <button value="cancel" formnovalidate>Cancel</button>
+            <button class="primary" value="reject">Reject submission</button>
+        </div>
+    </form>
+</dialog>
+
+{{template "dialogs.html" .}}
+</body>
+</html>

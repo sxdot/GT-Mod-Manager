@@ -166,7 +166,7 @@ func TestUploadIntegration(t *testing.T) {
 	downloads := &DownloadAPI{DB: db, DataDir: dataDir}
 	downloads.RegisterRoutes(mux)
 	(&ModerationAPI{Auth: authAPI, Downloads: downloads}).RegisterRoutes(mux)
-	if err := web.RegisterRoutes(mux, db); err != nil {
+	if err := web.RegisterRoutes(mux, db, authAPI.SessionUser); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(mux)
