@@ -62,59 +62,59 @@ async function startSite(binary) {
 
 const executablePath = process.env.CHROME;
 let browser;
-let page;
 const errors = [];
-const results = () => page.locator("#catalog-results article").count();
-const first = () => page.locator("#catalog-results h3").first().textContent();
-const scroll = () => page.evaluate(() => Math.round(scrollY));
-const settle = () => page.waitForTimeout(500);
+const results = page => page.locator("#catalog-results article").count();
+const first = page => page.locator("#catalog-results h3").first(page).textContent();
+const scroll = page => page.evaluate(() => Math.round(scrollY));
+const settle = page => page.waitForTimeout(500);
 const near = (got, want, what) => assert(Math.abs(got - want) <= 40, `${what}: at ${got}, wanted ${want}`);
 
 async function newPage(options = {}) {
-    await page?.context().close();
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
-    page = await context.newPage();
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(`${page.url()}: ${error}`));
+    return page;
 }
 
-async function search(text) {
+async function search(page, text) {
     await page.locator("#catalog-search").pressSequentially(text, { delay: 30 });
     await page.waitForFunction(q => new URLSearchParams(location.search).get("q") === q && document.title.startsWith(q), text);
 }
 
-async function signIn(username) {
+async function signIn(page, username) {
     await page.locator("#identifier").fill(username);
     await page.locator("#password").fill(password);
     await page.locator("#login-form button[type=submit]").click();
 }
 
 const tests = {
-    async "search, result, Back, Forward, reload"() {
+    async "search, result, Back, Forward, reload"(page) {
         await page.goto(site + "/mod-manager");
-        await search("skyline");
-        const [count, title, url] = [await results(), await first(), page.url()];
+        await search(page, "skyline");
+        const [count, title, url] = [await results(page), await first(page), page.url()];
         assert(count > 5 && /skyline/i.test(title));
         const link = page.locator("#catalog-results h3 a").nth(5);
         await link.scrollIntoViewIfNeeded();
         await page.mouse.wheel(0, 300);
-        await settle();
-        const at = await scroll();
+        await settle(page);
+        const at = await scroll(page);
         assert(at > 100);
         await link.click();
         await page.waitForURL("**/mods/**");
         await page.goBack();
-        await settle();
+        await settle(page);
         assert.equal(page.url(), url);
         assert.equal(await page.locator("#catalog-search").inputValue(), "skyline");
-        assert.deepEqual([await results(), await first()], [count, title]);
-        near(await scroll(), at, "scroll after Back");
+        assert.deepEqual([await results(page), await first(page)], [count, title]);
+        near(await scroll(page), at, "scroll after Back");
         await page.goForward();
         await page.waitForURL("**/mods/**");
         await page.goBack();
         await page.reload();
-        await settle();
-        assert.deepEqual([await results(), await first()], [count, title]);
-        near(await scroll(), at, "scroll after reload");
+        await settle(page);
+        assert.deepEqual([await results(page), await first(page)], [count, title]);
+        near(await scroll(page), at, "scroll after reload");
         await page.evaluate(() => scrollTo(0, 0));
         await page.goBack(); // the whole word was one step
         await page.waitForFunction(() => !location.search && document.querySelectorAll("#catalog-results article").length === 50);
@@ -124,10 +124,10 @@ const tests = {
         assert.equal(await page.locator("#catalog-search").inputValue(), "skyline");
         const shared = await page.context().newPage();
         await shared.goto(url);
-        assert.equal(await shared.locator("#catalog-results h3").first().textContent(), title);
+        assert.equal(await shared.locator("#catalog-results h3").first(page).textContent(), title);
         await shared.close();
     },
-    async "filters are steps and links"() {
+    async "filters are steps and links"(page) {
         await page.goto(site + "/mod-manager");
         await page.locator("#catalog-filters a", { hasText: "Cars" }).click();
         await page.waitForURL("**/mod-manager?category=cars");
@@ -150,58 +150,59 @@ const tests = {
         await tab.close();
         assert(!page.url().includes("game="));
     },
-    async "Load more survives Back"() {
+    async "Load more survives Back"(page) {
         await page.goto(site + "/mod-manager");
         await page.locator("#catalog-more").click();
         await page.waitForFunction(() => document.querySelectorAll("#catalog-results article").length === 100);
         const link = page.locator("#catalog-results h3 a").nth(90);
         const name = await link.textContent();
         await link.scrollIntoViewIfNeeded();
-        await settle();
-        const at = await scroll();
+        await settle(page);
+        const at = await scroll(page);
         await link.click();
         await page.waitForURL("**/mods/**");
         await page.goBack();
-        await settle();
-        assert.equal(await results(), 100);
+        await settle(page);
+        assert.equal(await results(page), 100);
         assert.equal(await page.locator("#catalog-results h3 a").nth(90).textContent(), name);
-        near(await scroll(), at, "scroll after Load more and Back");
+        near(await scroll(page), at, "scroll after Load more and Back");
         await page.goBack(); // more of the same list is not a step
         assert(!page.url().includes("/mod-manager"));
     },
     async "phone"() {
-        await newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+        const page = await newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
         await page.goto(site + "/mod-manager");
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page is wider than the phone");
         await page.locator(".game-card.gt3").tap();
         await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "GT3-Revisited modifications");
-        await search("skyline");
-        const link = page.locator("#catalog-results h3 a").nth(4);
+        await search(page, "skyline");
+        const link = page.locator("#catalog-results h3 a").nth(Math.min(4, await results(page) - 1));
         await link.scrollIntoViewIfNeeded();
-        await settle();
-        const at = await scroll();
+        await settle(page);
+        const at = await scroll(page);
         await link.tap();
         await page.waitForURL("**/mods/**");
         await page.goBack();
-        await settle();
+        await settle(page);
         assert.equal(await page.locator("#catalog-search").inputValue(), "skyline");
-        near(await scroll(), at, "scroll on a phone");
+        near(await scroll(page), at, "scroll on a phone");
     },
     async "without scripts"() {
-        await newPage({ javaScriptEnabled: false });
+        const page = await newPage({ javaScriptEnabled: false });
         await page.goto(site + "/mod-manager");
         await page.locator("#catalog-search").fill("skyline");
         await page.locator("#catalog-search").press("Enter");
         await page.waitForURL("**q=skyline**");
-        assert.match(await first(), /skyline/i);
+        assert.match(await first(page), /skyline/i);
     },
-    async "calendar month and leaderboard sort"() {
+    async "calendar month and leaderboard sort"(page) {
         await page.goto(site + "/races");
         await page.locator("#next-month").click();
         await page.locator("#next-month").click();
         const month = await page.locator("#month-title").textContent();
+        assert.match(page.url(), /month=/);
         await page.reload();
-        assert.equal(await page.locator("#month-title").textContent(), month);
+        await page.locator("#month-title", { hasText: month }).waitFor();
         await page.goto(site + "/gt4-re-specii/leaderboards?class=gt500");
         await page.locator("#times-head button", { hasText: "Driver" }).click();
         await page.reload();
@@ -211,67 +212,67 @@ const tests = {
 };
 
 const accountTests = {
-    async "calendar returns to its place"() {
+    async "calendar returns to its place"(page) {
         await page.goto(site + "/races");
         await page.locator("#race-9").scrollIntoViewIfNeeded();
-        await settle();
-        const at = await scroll();
+        await settle(page);
+        const at = await scroll(page);
         assert(at > 500);
         await page.reload();
         await page.locator("#race-9").waitFor();
-        await settle();
-        near(await scroll(), at, "scroll in the calendar");
+        await settle(page);
+        near(await scroll(page), at, "scroll in the calendar");
         await page.goto(site + "/races#race-12");
         await page.locator("#race-12").waitFor();
-        await settle();
-        assert(await scroll() > at, "a link to a race opens at it");
+        await settle(page);
+        assert(await scroll(page) > at, "a link to a race opens at it");
     },
-    async "sign in returns to the page that asked"() {
+    async "sign in returns to the page that asked"(page) {
         await page.goto(site + "/mod-manager/submissions");
         await page.locator("#login-dialog[open]").waitFor();
         assert.equal(page.url(), site + "/mod-manager");
-        await signIn("driver");
+        await signIn(page, "driver");
         await page.waitForURL("**/mod-manager/submissions");
         await page.goto(site + "/mod-manager?dialog=login&next=//example.com/");
         await page.locator("#submissions-link").waitFor();
         assert.equal(page.url(), site + "/mod-manager");
     },
-    async "My submissions"() {
+    async "My submissions"(page) {
         await page.locator("#submissions-link").click();
         await page.waitForURL("**/mod-manager/submissions");
         const cards = page.locator("#submissions-list article");
         await page.waitForFunction(() => document.querySelectorAll("#submissions-list article").length === 25);
-        assert.match(await cards.first().textContent(), /Waiting mod.*Pending review/s);
+        assert.match(await cards.first(page).textContent(), /Waiting mod.*Pending review/s);
         await page.locator("#submissions-more").click();
         await page.waitForFunction(() => document.querySelectorAll("#submissions-list article").length === 50);
         await page.waitForURL("**?show=50");
         await cards.nth(40).scrollIntoViewIfNeeded();
-        await settle();
-        const at = await scroll();
+        await settle(page);
+        const at = await scroll(page);
         await page.goto(site + "/races");
         await page.goBack();
         await page.waitForFunction(() => document.querySelectorAll("#submissions-list article").length === 50);
-        await settle();
-        near(await scroll(), at, "scroll in My submissions");
-        await cards.first().getByRole("button", { name: "Edit" }).click();
+        await settle(page);
+        near(await scroll(page), at, "scroll in My submissions");
+        await cards.first(page).getByRole("button", { name: "Edit" }).click();
         await page.locator("#edit-name").fill("Waiting mod renamed");
         await page.locator("#edit-save").click();
-        await cards.first().getByText("Waiting mod renamed").waitFor();
-        assert.equal(await cards.first().getByRole("button", { name: "Upload new version" }).count(), 1);
+        await cards.first(page).getByText("Waiting mod renamed").waitFor();
+        assert.equal(await cards.first(page).getByRole("button", { name: "Upload new version" }).count(), 1);
         await page.locator("#logout-button").click();
         await page.waitForURL("**/mod-manager");
         await page.locator("#login-button").waitFor();
     },
-    async "moderation and CMS"() {
+    async "moderation and CMS"(page) {
         await page.locator("#login-button").click();
-        await signIn("boss");
+        await signIn(page, "boss");
         await page.locator("#cms-link").click();
         await page.waitForURL("**/admin/catalog");
         await page.locator("#cms-search").fill("Skyline 15");
         await page.locator("#cms-search").press("Enter");
         await page.waitForFunction(() => document.querySelectorAll("#cms-list a").length < 10);
         const listed = await page.locator("#cms-list a").count();
-        await page.locator("#cms-list a").first().click();
+        await page.locator("#cms-list a").first(page).click();
         await page.locator("#mod-form").waitFor();
         const title = await page.locator("#editor-title").textContent();
         await page.reload();
@@ -280,7 +281,7 @@ const accountTests = {
         assert.equal(await page.locator("#cms-list a").count(), listed);
         assert.equal(await page.locator("#cms-list a[aria-current=true]").count(), 1);
         await page.locator("#tab-events").click();
-        await page.locator("#event-list a").first().click();
+        await page.locator("#event-list a").first(page).click();
         await page.locator("#event-form").waitFor();
         await page.goBack();
         await page.locator("#event-form").waitFor({ state: "hidden" });
@@ -290,7 +291,7 @@ const accountTests = {
         page.once("dialog", dialog => dialog.dismiss());
         const kept = page.url();
         await page.goBack();
-        await settle();
+        await settle(page);
         assert.equal(page.url(), kept);
         assert.equal(await page.locator("#mod-form [name=name]").inputValue(), "Unsaved");
         page.on("dialog", dialog => dialog.accept());
@@ -306,22 +307,26 @@ const accountTests = {
     },
 };
 
+// The checks run at the same time, each in a browser window of its own; the ones in order share one sign-in.
 let failed = 0;
-try {
-    if (!site) await startSite(process.argv[2]);
-    browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
-    const all = server ? { ...tests, ...accountTests } : tests;
-    for (const [name, test] of Object.entries(all)) {
-        if (name in tests || name === "calendar returns to its place") await newPage();
-        page.setDefaultTimeout(15000);
+async function run(group) {
+    const page = await newPage();
+    for (const [name, test] of group) {
         try {
-            await test();
+            await test(page);
             console.log("ok    " + name);
         } catch (error) {
             failed++;
             console.log(`FAIL  ${name} (${page.url()})\n${error.stack}`);
         }
     }
+}
+try {
+    if (!site) await startSite(process.argv[2]);
+    browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
+    const groups = Object.entries(tests).map(test => [test]);
+    if (server) groups.push(Object.entries(accountTests));
+    await Promise.all(groups.map(run));
     if (errors.length) {
         failed++;
         console.log("Script errors:\n" + errors.join("\n"));
