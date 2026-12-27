@@ -162,8 +162,8 @@ func BuildDownloadSummary(ctx context.Context, db *sql.DB, days int) (*DownloadS
 	}
 	const from = ` FROM download_log d LEFT JOIN mod_versions v ON v.id = d.version_id LEFT JOIN mods m ON m.id = v.mod_id
 		WHERE d.started_at >= ? `
-	if err := each(`SELECT `+downloadLabel+` AS name, COUNT(*), COUNT(DISTINCT d.ip), SUM(d.bytes)`+from+`
-		AND d.result <> 'refused' GROUP BY name ORDER BY SUM(d.bytes) DESC, name LIMIT 25`,
+	if err := each(`SELECT `+downloadLabel+`, COUNT(*), COUNT(DISTINCT d.ip), SUM(d.bytes)`+from+`
+		AND d.result <> 'refused' GROUP BY 1 ORDER BY SUM(d.bytes) DESC, 1 LIMIT 25`,
 		func(rows *sql.Rows) error {
 			var f DownloadFile
 			err := rows.Scan(&f.Label, &f.Downloads, &f.Addresses, &f.Bytes)
