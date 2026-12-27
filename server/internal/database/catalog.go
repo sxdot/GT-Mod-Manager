@@ -22,11 +22,13 @@ type CatalogVersion struct {
 	MakeLabel     string `json:"make_label,omitempty"`
 	Collection    string `json:"collection,omitempty"`
 	Downloads     int64  `json:"downloads"`
+	ScreenshotID  int64  `json:"-"` // the newest version with a picture, or 0
 }
 
 // CatalogFilter narrows the public catalog; empty fields match everything.
 type CatalogFilter struct {
 	Game, Category, Make, Collection, Search string
+	User                                     string // who uploaded it
 }
 
 // Catalog returns one page of 50 public mods, newest first, and the cursor of the next page (0 at the end).
@@ -39,7 +41,9 @@ func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64,
 	rows, err := db.QueryContext(ctx, `
 		SELECT v.id, m.slug, m.name, m.game, m.category, COALESCE(c.label,m.category), m.description, v.version, v.size_bytes, v.sha256,
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0), gtmods_make(m.name), gtmods_collection(m.name),
-		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0)
+		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0),
+		       COALESCE((SELECT MAX(p.version_id) FROM version_presentation p JOIN mod_versions pv ON pv.id = p.version_id
+		                 WHERE pv.mod_id = m.id AND pv.status = 'approved' AND p.screenshot_path IS NOT NULL), 0)
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
  LEFT JOIN mod_categories c ON c.slug=m.category
 		LEFT JOIN version_pcsx2 x ON x.version_id = v.id
@@ -54,8 +58,9 @@ func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64,
 		  AND (? = '' OR gtmods_make(m.name) = ?)
 		  AND (? = '' OR gtmods_collection(m.name) = ?)
 		  AND (? = '' OR instr(lower(m.name || ' ' || m.description), lower(?)) > 0)
+		  AND (? = '' OR m.user_id = (SELECT u.id FROM users u WHERE u.username = ? COLLATE NOCASE))
 		ORDER BY v.id DESC LIMIT ?
-	`, before, before, f.Game, f.Game, f.Category, f.Category, f.Collection, f.Make, f.Make, f.Collection, f.Collection, f.Search, f.Search, limit+1)
+	`, before, before, f.Game, f.Game, f.Category, f.Category, f.Collection, f.Make, f.Make, f.Collection, f.Collection, f.Search, f.Search, f.User, f.User, limit+1)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -63,7 +68,7 @@ func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64,
 	mods := make([]CatalogVersion, 0)
 	for rows.Next() {
 		var v CatalogVersion
-		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection, &v.Downloads); err != nil {
+		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection, &v.Downloads, &v.ScreenshotID); err != nil {
 			return nil, 0, err
 		}
 		v.MakeLabel = MakeLabel(v.Make)
@@ -104,4 +109,31 @@ func PublicModCounts(ctx context.Context, db *sql.DB) (map[string]int, error) {
 		counts[game] = n
 	}
 	return counts, rows.Err()
+}
+
+// Uploader is someone with public mods.
+type Uploader struct {
+	Username string
+	ModCount int
+}
+
+// Uploaders returns everyone with public mods, alphabetically; game narrows it to one game's mods unless empty.
+func Uploaders(ctx context.Context, db *sql.DB, game string) ([]Uploader, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT u.username, COUNT(*) FROM mods m JOIN users u ON u.id = m.user_id
+		WHERE `+publicModFilter+` AND (? = '' OR m.game = ?)
+		GROUP BY u.id ORDER BY u.username COLLATE NOCASE`, game, game)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Uploader
+	for rows.Next() {
+		var u Uploader
+		if err := rows.Scan(&u.Username, &u.ModCount); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }

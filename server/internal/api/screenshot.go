@@ -50,7 +50,8 @@ func readScreenshot(body io.Reader, size int64) (image.Image, error) {
 	return picture, err
 }
 
-func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending bool) {
+// findScreenshot looks up a version's picture that the visitor may see. It answers the request itself when it returns false.
+func (a *DownloadAPI) findScreenshot(w http.ResponseWriter, r *http.Request, pending bool) (key string, size int64, ok bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
 		http.NotFound(w, r)
@@ -69,8 +70,7 @@ func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending
 	} else {
 		query += " AND v.status = 'approved' AND m.status = 'approved'"
 	}
-	var key string
-	var size, owner int64
+	var owner int64
 	var private bool
 	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &size, &owner, &private)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -86,9 +86,17 @@ func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending
 		http.NotFound(w, r)
 		return
 	}
+	return key, size, true
+}
+
+func (a *DownloadAPI) screenshot(w http.ResponseWriter, r *http.Request, pending bool) {
+	key, size, ok := a.findScreenshot(w, r, pending)
+	if !ok {
+		return
+	}
 	file, err := openStoredArchive(a.DataDir, key, size)
 	if err != nil {
-		log.Printf("Open screenshot %d: %v", id, err)
+		log.Printf("Open screenshot %s: %v", key, err)
 		fail(w, 503, "Screenshot unavailable")
 		return
 	}

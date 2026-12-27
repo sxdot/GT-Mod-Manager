@@ -152,6 +152,27 @@ const tests = {
         await tab.close();
         assert(!page.url().includes("game="));
     },
+    async "By User"(page) {
+        await page.goto(site + "/mod-manager");
+        await page.locator("#catalog-filters a", { hasText: "By User" }).click();
+        await page.waitForURL("**/mod-manager?by=user");
+        const uploader = page.locator("#catalog-results .uploader").first();
+        await uploader.waitFor();
+        const name = (await uploader.evaluate(link => link.firstChild.textContent)).trim();
+        await uploader.click();
+        await page.waitForURL("**/mod-manager?user=" + name);
+        await page.locator("#catalog-results .mod-row").first().waitFor();
+        assert.equal(await page.locator("#catalog-title").textContent(), "Mods by " + name);
+        assert.equal(await page.locator("#catalog-results").getByText("Download ZIP").count(), 0);
+        await page.locator("#catalog-results h3 a").first().click();
+        await page.waitForURL("**/mods/**");
+        await page.goBack();
+        await page.locator("#catalog-results .mod-row").first().waitFor();
+        await page.goBack();
+        await uploader.waitFor();
+        await page.locator("#catalog-filters a", { hasText: "All modifications" }).click();
+        await page.waitForFunction(() => !location.search && document.querySelector("#catalog-results .submission-card"));
+    },
     async "Load more survives Back"(page) {
         await page.goto(site + "/mod-manager");
         await page.locator("#catalog-more").click();
@@ -384,7 +405,7 @@ const accountTests = {
         const stop = new AbortController();
         const held = await fetch(`${site}/api/v1/versions/${id}/download`, { signal: stop.signal });
         assert.equal(held.status, 200);
-        for (const path of ["/mods/gt4r/mod-1", "/mod-manager?q=skyline"]) {
+        for (const path of ["/mods/gt4r/mod-1", "/mod-manager"]) {
             await page.goto(site + path);
             const url = page.url();
             await page.locator('a[href^="/api/v1/versions/"][href$="/download"]').first().click();

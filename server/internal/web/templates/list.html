@@ -1,5 +1,22 @@
-<p id="catalog-status" role="status">{{if .CatalogError}}Unable to load the catalog.{{else if not .Catalog}}No approved mods match these filters.{{end}}</p>
+<p id="catalog-status" role="status">{{if .CatalogError}}Unable to load the catalog.{{else if .View.Users}}{{if not .Uploaders}}No one has uploaded mods for this game yet.{{end}}{{else if not .Catalog}}No approved mods match these filters.{{end}}</p>
 <div id="catalog-results">
+    {{if .View.Users}}
+    <ul class="uploader-list">
+        {{range .Uploaders}}
+        <li><a class="uploader" href="{{$.View.UserURL .Username}}">{{.Username}} <span class="count">{{modCount .ModCount}}</span></a></li>
+        {{end}}
+    </ul>
+    {{else if .View.Compact}}
+    {{range .Catalog}}
+    <article class="mod-row">
+        <a class="mod-row-picture" href="/mods/{{.Game}}/{{.Slug}}" tabindex="-1" aria-hidden="true">{{if .ScreenshotID}}<img src="/api/v1/versions/{{.ScreenshotID}}/thumbnail" alt="" width="120" height="68" loading="lazy" decoding="async">{{end}}</a>
+        <div>
+            <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a></h3>
+            <p>{{.CategoryLabel}}</p>
+        </div>
+    </article>
+    {{end}}
+    {{else}}
     {{range .Catalog}}
     <article class="submission-card">
         <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
@@ -8,6 +25,7 @@
         <p class="mod-downloads">Downloads since 12/26/2026: {{.Downloads}}</p>
         <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
     </article>
+    {{end}}
     {{end}}
 </div>
 <a id="catalog-more" class="catalog-more" href="{{.MoreURL}}"{{if not .MoreURL}} hidden{{end}}>Load more mods</a>

@@ -19,7 +19,7 @@ async function showCatalog() {
     const request = catalogRequest = new AbortController();
     const query = shownQuery = location.search;
     const params = new URLSearchParams(query);
-    for (const name of ["game", "category", "collection", "make"]) {
+    for (const name of ["game", "category", "collection", "make", "user"]) {
         catalogForm.elements[name].value = params.get(name) || "";
     }
     try {
@@ -79,7 +79,7 @@ function visit(url, step) {
 }
 
 document.addEventListener("click", async event => {
-    const link = event.target.closest("#catalog-filters a, .game-card, #catalog-more");
+    const link = event.target.closest("#catalog-filters a, .game-card, .uploader, #catalog-more");
     if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     clearTimeout(searchTimer);

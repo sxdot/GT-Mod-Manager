@@ -1177,3 +1177,43 @@ dialog .checkbox-label input {
 .race-card h3 a:hover { text-decoration: underline; }
 
 .mod-downloads { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* By User: the uploaders, and the short rows of one uploader's mods and of search results. */
+.uploader-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+    gap: 10px;
+    margin: 12px 0;
+    padding: 0;
+    list-style: none;
+}
+.uploader {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border: 1px solid #424958;
+    border-radius: 8px;
+    background: #151922;
+    color: #a7c4ff;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+.uploader:hover { background: var(--surface-hover); }
+.uploader .count { flex: none; color: var(--muted); }
+.mod-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 8px 0;
+    padding: 8px;
+    border: 1px solid #424958;
+    border-radius: 8px;
+    background: #151922;
+    overflow-wrap: anywhere;
+}
+.mod-row-picture { flex: none; width: 120px; height: 68px; border-radius: 5px; background: #0d1017; overflow: hidden; }
+.mod-row-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mod-row h3 { margin: 0; font-size: 1rem; }
+.mod-row h3 a { color: #a7c4ff; }
+.mod-row p { margin: 4px 0 0; color: var(--muted); font-size: 0.88rem; }

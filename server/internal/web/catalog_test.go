@@ -14,7 +14,7 @@ import (
 	"gtmodmanager/server/internal/database"
 )
 
-func catalogTestSite(t *testing.T, user **database.User) func(path string, want int) string {
+func catalogTestSite(t *testing.T, user **database.User, more ...string) func(path string, want int) string {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -23,10 +23,10 @@ func catalogTestSite(t *testing.T, user **database.User) func(path string, want 
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(`
-		CREATE TABLE mods(id INTEGER PRIMARY KEY,slug TEXT,name TEXT,game TEXT,category TEXT,description TEXT DEFAULT '',status TEXT DEFAULT 'approved');
+		CREATE TABLE mods(id INTEGER PRIMARY KEY,user_id INTEGER DEFAULT 1,slug TEXT,name TEXT,game TEXT,category TEXT,description TEXT DEFAULT '',status TEXT DEFAULT 'approved');
 		CREATE TABLE mod_versions(id INTEGER PRIMARY KEY,mod_id INTEGER,version TEXT DEFAULT '1.0',size_bytes INTEGER DEFAULT 1,sha256 TEXT DEFAULT '',status TEXT DEFAULT 'approved');
 		CREATE TABLE version_pcsx2(version_id INTEGER PRIMARY KEY,includes_dumps INTEGER);
-		CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT); INSERT INTO users VALUES(1,'boss');` + database.CMSSchema + database.RacesSchema + `
+		CREATE TABLE users(id INTEGER PRIMARY KEY,username TEXT); INSERT INTO users VALUES(1,'boss'),(2,'Ann'),(3,'idle'),(4,'waiting'),(5,'private');` + database.VersionPresentationSchema + database.CMSSchema + database.RacesSchema + `
 		INSERT INTO race_events(id,user_id,title,game,description,starts_at) VALUES(7,1,'Sunday <Cup>','gt4r-specii','Laps',1000000000);`); err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +41,11 @@ func catalogTestSite(t *testing.T, user **database.User) func(path string, want 
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO mod_versions(id,mod_id) VALUES(?,?)`, i, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, statement := range more {
+		if _, err := db.Exec(statement); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -66,7 +71,7 @@ func catalogTestSite(t *testing.T, user **database.User) func(path string, want 
 func TestCatalogViewComesFromAddress(t *testing.T) {
 	var user *database.User
 	get := catalogTestSite(t, &user)
-	cards := func(body string) int { return strings.Count(body, `<article class="submission-card">`) }
+	cards := func(body string) int { return strings.Count(body, `<article `) }
 	contains := func(body string, wanted ...string) {
 		t.Helper()
 		for _, text := range wanted {
@@ -115,6 +120,49 @@ func TestCatalogViewComesFromAddress(t *testing.T) {
 	}
 	if to := get("/mod-manager/?q=skyline", 308); to != "/mod-manager?q=skyline" {
 		t.Fatalf("trailing slash leads to %q", to)
+	}
+}
+
+func TestByUser(t *testing.T) {
+	var user *database.User
+	get := catalogTestSite(t, &user, `UPDATE mods SET user_id=2 WHERE id IN (3,121);
+		UPDATE mods SET user_id=4,status='pending' WHERE id=5; UPDATE mods SET user_id=5 WHERE id=6;
+		INSERT INTO mod_editor_state(mod_id,hidden) VALUES(6,1);
+		INSERT INTO version_presentation VALUES(3,'','mods/upload-3.jpg',4);`)
+	check := func(body string, wanted, unwanted []string) {
+		t.Helper()
+		for _, text := range wanted {
+			if !strings.Contains(body, text) {
+				t.Fatalf("page has no %q", text)
+			}
+		}
+		for _, text := range unwanted {
+			if strings.Contains(body, text) {
+				t.Fatalf("page has %q", text)
+			}
+		}
+	}
+	for _, path := range []string{"/mod-manager", "/mod-manager/results"} {
+		check(get(path, 200), []string{`href="/mod-manager?by=user">By User</a>`, "Download ZIP"}, []string{`class="mod-row"`})
+		list := get(path+"?by=user", 200)
+		check(list, []string{`href="/mod-manager?user=Ann">Ann <span class="count">2 Mods</span>`,
+			`href="/mod-manager?user=boss">boss <span class="count">117 Mods</span>`, `aria-current="true">By User</a>`},
+			[]string{"user=idle", "user=waiting", "user=private", "<article "})
+		if strings.Index(list, "user=Ann") > strings.Index(list, "user=boss") {
+			t.Fatal("the uploaders are not in alphabetical order")
+		}
+		check(get(path+"?by=user&game=gt3r", 200), []string{"1 Mod<", "game=gt3r&amp;user=Ann"}, []string{"user=boss"})
+		mods := get(path+"?user=ann", 200)
+		check(mods, []string{"Nissan Skyline 3</a>", "Castrol colours</a>", "/api/v1/versions/3/thumbnail", "<p>Cars</p>"},
+			[]string{"Download ZIP", "Downloads since", "Skyline 4<", "/versions/121/thumbnail"})
+		if n := strings.Count(mods, `<article class="mod-row">`); n != 2 {
+			t.Fatalf("%d mods by Ann", n)
+		}
+		check(get(path+"?user=boss", 200), []string{"/mod-manager?show=100&amp;user=boss"}, nil)
+		check(get(path+"?q=skyline&user=Ann", 200), []string{"/mods/gt4r/mod-3"}, []string{"/mods/gt4r/mod-4\""})
+		check(get(path+"?q=skyline", 200), []string{`class="mod-row"`}, []string{"Download ZIP"})
+		check(get(path+"?user=idle", 200), []string{"No approved mods match"}, []string{"<article "})
+		get(path+"?user="+strings.Repeat("u", 33), 400)
 	}
 }
 

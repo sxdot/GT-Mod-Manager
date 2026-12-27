@@ -22,6 +22,8 @@ type DownloadAPI struct {
 	DB      *sql.DB
 	DataDir string
 	limit   downloadLimiter
+
+	thumbnails thumbnailCache
 }
 
 func (a *DownloadAPI) RegisterRoutes(mux *http.ServeMux) {
@@ -36,6 +38,7 @@ func (a *DownloadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/versions/{id}/screenshot", func(w http.ResponseWriter, r *http.Request) {
 		a.screenshot(w, r, false)
 	})
+	mux.HandleFunc("GET /api/v1/versions/{id}/thumbnail", a.thumbnail)
 }
 
 func (a *DownloadAPI) Download(w http.ResponseWriter, r *http.Request) {
