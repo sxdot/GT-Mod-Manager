@@ -22,6 +22,7 @@ type AnalyticsAPI struct {
 func (a *AnalyticsAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/analytics", a.page)
 	mux.HandleFunc("GET /api/v1/admin/analytics", a.summary)
+	mux.HandleFunc("GET /api/v1/admin/downloads", a.downloads)
 }
 
 // pageAdmin returns the signed-in administrator without writing a response.
@@ -51,28 +52,52 @@ func (a *AnalyticsAPI) page(w http.ResponseWriter, r *http.Request) {
 	w.Write(analyticsPage)
 }
 
-func (a *AnalyticsAPI) summary(w http.ResponseWriter, r *http.Request) {
+// days reads an administrator's request for a number of days, answering anyone else and bad requests itself.
+func (a *AnalyticsAPI) days(w http.ResponseWriter, r *http.Request) (int, bool) {
 	user := a.Auth.requireSession(w, r)
 	if user == nil {
-		return
+		return 0, false
 	}
 	if user.Role != "admin" {
 		fail(w, 403, "Administrator access required")
-		return
+		return 0, false
 	}
-	days := 30
-	if raw := r.URL.Query().Get("days"); raw != "" {
-		value, err := strconv.Atoi(raw)
-		if err != nil || value < 1 || value > 365 {
-			fail(w, 400, "days must be between 1 and 365")
-			return
-		}
-		days = value
+	raw := r.URL.Query().Get("days")
+	if raw == "" {
+		return 30, true
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 1 || value > 365 {
+		fail(w, 400, "days must be between 1 and 365")
+		return 0, false
+	}
+	return value, true
+}
+
+func (a *AnalyticsAPI) summary(w http.ResponseWriter, r *http.Request) {
+	days, ok := a.days(w, r)
+	if !ok {
+		return
 	}
 	s, err := analytics.BuildSummary(r.Context(), a.Auth.DB, days)
 	if err != nil {
 		log.Printf("Build analytics summary: %v", err)
 		fail(w, 500, "Unable to load analytics")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	respond(w, 200, s)
+}
+
+func (a *AnalyticsAPI) downloads(w http.ResponseWriter, r *http.Request) {
+	days, ok := a.days(w, r)
+	if !ok {
+		return
+	}
+	s, err := analytics.BuildDownloadSummary(r.Context(), a.Auth.DB, days)
+	if err != nil {
+		log.Printf("Build download summary: %v", err)
+		fail(w, 500, "Unable to load the download log")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

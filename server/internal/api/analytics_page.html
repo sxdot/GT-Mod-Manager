@@ -95,6 +95,37 @@
         <div class="panel"><h2>Referrers</h2><ul class="bars" id="referrers"></ul></div>
     </section>
 
+    <h2 class="section-title">Mod downloads</h2>
+    <p class="note" id="mod-downloads-note"></p>
+    <section class="stats">
+        <div class="stat"><div class="label">Downloads</div><div class="value" id="d-downloads">–</div></div>
+        <div class="stat"><div class="label">Finished</div><div class="value" id="d-complete">–</div></div>
+        <div class="stat"><div class="label">Data sent</div><div class="value" id="d-bytes">–</div></div>
+        <div class="stat"><div class="label">Addresses</div><div class="value" id="d-addresses">–</div></div>
+        <div class="stat"><div class="label">Refused (second download)</div><div class="value" id="d-refused">–</div></div>
+    </section>
+    <section class="panel">
+        <h2>Addresses that download the most</h2>
+        <div class="table-wrap"><table>
+            <thead><tr><th>IP address</th><th>Location</th><th>Browser or app</th><th class="num">Downloads</th><th class="num">Different mods</th><th class="num">Refused</th><th class="num">Data</th><th>Last seen</th></tr></thead>
+            <tbody id="download-addresses"></tbody>
+        </table></div>
+    </section>
+    <section class="panel">
+        <h2>Mods that use the most data</h2>
+        <div class="table-wrap"><table>
+            <thead><tr><th>Mod</th><th class="num">Downloads</th><th class="num">Addresses</th><th class="num">Data</th></tr></thead>
+            <tbody id="download-files"></tbody>
+        </table></div>
+    </section>
+    <section class="panel">
+        <h2>Recent mod downloads</h2>
+        <div class="table-wrap"><table>
+            <thead><tr><th>Time</th><th>Mod</th><th>IP address</th><th>Location</th><th>Browser or app</th><th class="num">Data</th><th class="num">Took</th><th>Result</th></tr></thead>
+            <tbody id="download-recent"></tbody>
+        </table></div>
+    </section>
+
     <section class="panel">
         <h2>Top visitors</h2>
         <div class="table-wrap"><table>
@@ -151,7 +182,7 @@ function rows(id, items, cells) {
     const body = $(id);
     body.replaceChildren();
     if (!items.length) {
-        const tr = el("tr"); const td = el("td", "No data yet", "empty"); td.colSpan = 7; tr.append(td); body.append(tr); return;
+        const tr = el("tr"); const td = el("td", "No data yet", "empty"); td.colSpan = 8; tr.append(td); body.append(tr); return;
     }
     for (const item of items) {
         const tr = el("tr");
@@ -215,6 +246,27 @@ function chart(daily, days) {
     $("chart").replaceChildren(svg);
 }
 
+function size(bytes) {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+    return `${bytes.toFixed(i > 1 && bytes < 100 ? 1 : 0)} ${units[i]}`;
+}
+function took(seconds) {
+    return seconds < 60 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
+}
+async function loadDownloads(days, signal) {
+    const response = await fetch(`/api/v1/admin/downloads?days=${days}`, { credentials: "same-origin", signal });
+    if (!response.ok) throw new Error(`Download log failed (${response.status})`);
+    const d = await response.json();
+    $("mod-downloads-note").textContent = `The last ${d.days === 1 ? "24 hours" : d.days + " days"}. The log is kept for 14 days. A download is listed once it is over.`;
+    for (const key of ["downloads", "complete", "addresses", "refused"]) $("d-" + key).textContent = fmt.format(d[key]);
+    $("d-bytes").textContent = size(d.bytes);
+    rows("download-addresses", d.topAddresses, (a) => [[a.ip, "code"], [a.location], [a.client], [fmt.format(a.downloads), "num"], [fmt.format(a.files), "num"], [fmt.format(a.refused), "num"], [size(a.bytes), "num"], [when(a.lastSeen)]]);
+    rows("download-files", d.topFiles, (f) => [[f.label], [fmt.format(f.downloads), "num"], [fmt.format(f.addresses), "num"], [size(f.bytes), "num"]]);
+    rows("download-recent", d.recent, (e) => [[when(e.time)], [e.label], [e.ip, "code"], [e.location], [e.client], [size(e.bytes), "num"], [took(e.seconds), "num"], [{ complete: "Finished", partial: "Stopped early", refused: "Refused" }[e.result] || e.result]]);
+}
+
 let loading = false;
 async function load(days, auto = false) {
     // The minute's refresh leaves a load that is still running alone; a new range replaces it.
@@ -255,6 +307,7 @@ async function load(days, auto = false) {
         for (const key of ["countries", "cities", "browsers", "os", "devices", "pages", "referrers"]) bars(key, s[key]);
         rows("visitors", s.topVisitors, (v) => [[v.ip, "code"], [v.location], [v.browser], [v.os], [fmt.format(v.views), "num"], [when(v.lastSeen)]]);
         rows("recent", s.recent, (v) => [[when(v.time)], [v.path === "/gt3/" ? "GT3 Revisited Web (/gt3/)" : v.path, "code"], [v.ip, "code"], [v.location], [v.browser], [v.os], [v.device]]);
+        await loadDownloads(days, controller.signal);
     } catch (err) {
         if (err.name === "AbortError") return;
         $("error").textContent = err.message;

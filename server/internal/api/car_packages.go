@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"gtmodmanager/server/internal/analytics"
 	"gtmodmanager/server/internal/carpackage"
 	"gtmodmanager/server/internal/database"
 )
@@ -114,6 +115,18 @@ func (a *CarPackageAPI) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "5")
 		fail(w, 503, "Too many downloads at once")
 		return
+	}
+	// Races fetch several cars at once, so these are logged but not limited to one for each address.
+	if r.Method == http.MethodGet {
+		entry := analytics.ModDownload{Kind: "car", VersionID: archive.VersionID, Label: label, Started: time.Now()}
+		counted := &countingWriter{ResponseWriter: w}
+		w = counted
+		defer func() {
+			if counted.status == http.StatusOK {
+				entry.Bytes, entry.Result = counted.sent, counted.result()
+				analytics.LogModDownload(a.DB, r, entry)
+			}
+		}()
 	}
 	err = a.open(archive, func(z *zip.Reader) error {
 		for _, p := range carpackage.Find(z) {

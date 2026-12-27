@@ -6,7 +6,7 @@
 // Needs playwright-core (npm install --no-save playwright-core) and Chrome (or CHROME=/path/to/chromium).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -368,6 +368,41 @@ const accountTests = {
         await page.locator(".range [data-days='7']").click();
         await page.reload();
         await page.locator(".range [data-days='7'][aria-pressed=true]").waitFor();
+    },
+    async "one mod download at a time"(page) {
+        // The test itself holds a download open: it has the same address as the browser.
+        const file = "upload-1.zip";
+        const size = 64 * 1024 * 1024;
+        writeFileSync(join(dir, "mods", file), "");
+        truncateSync(join(dir, "mods", file), size);
+        const db = new DatabaseSync(join(dir, "repository.db"), { timeout: 5000 });
+        const { id } = db.prepare("SELECT id FROM mod_versions WHERE mod_id = 1").get();
+        db.prepare("UPDATE mod_versions SET storage_path = ?, size_bytes = ? WHERE id = ?").run("mods/" + file, size, id);
+        db.close();
+        const stop = new AbortController();
+        const held = await fetch(`${site}/api/v1/versions/${id}/download`, { signal: stop.signal });
+        assert.equal(held.status, 200);
+        for (const path of ["/mods/gt4r/mod-1", "/mod-manager?q=skyline"]) {
+            await page.goto(site + path);
+            const url = page.url();
+            await page.locator(`a[href="/api/v1/versions/${id}/download"]`).first().click();
+            const message = page.locator("#download-busy-dialog");
+            await message.getByText("One download at a time").waitFor();
+            await message.getByRole("button", { name: "OK" }).click();
+            await message.waitFor({ state: "hidden" });
+            assert.equal(page.url(), url);
+        }
+        const refused = await page.goto(`${site}/api/v1/versions/${id}/download`);
+        assert.equal(refused.status(), 429);
+        await page.getByRole("heading", { name: "One download at a time" }).waitFor();
+        stop.abort();
+        await page.goto(site + "/mods/gt4r/mod-1");
+        const download = page.waitForEvent("download");
+        await page.locator(`a[href="/api/v1/versions/${id}/download"]`).click();
+        assert.equal(await (await download).failure(), null);
+        await page.goto(site + "/admin/analytics");
+        await page.locator("#download-recent").getByText("Finished").first().waitFor();
+        await page.locator("#download-recent").getByText("Refused").first().waitFor();
     },
 };
 

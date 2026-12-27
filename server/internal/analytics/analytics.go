@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const Schema = `
+const Schema = downloadLogSchema + `
 	CREATE TABLE IF NOT EXISTS page_views (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -139,6 +139,11 @@ func (rec *Recorder) prune(ctx context.Context) {
 		`DELETE FROM download_clicks WHERE clicked_at < datetime('now', ?)`,
 		"-"+itoa(rec.RetentionDays)+" days"); err != nil {
 		log.Printf("Analytics: prune download clicks: %v", err)
+	}
+	if _, err := rec.DB.ExecContext(ctx,
+		`DELETE FROM download_log WHERE started_at < datetime('now', ?)`,
+		"-"+itoa(DownloadLogDays)+" days"); err != nil {
+		log.Printf("Analytics: prune download log: %v", err)
 	}
 }
 

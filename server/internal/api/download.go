@@ -11,18 +11,26 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"gtmodmanager/server/internal/analytics"
 )
 
 type DownloadAPI struct {
 	Auth    *AuthAPI // lets owners and administrators download private mods
 	DB      *sql.DB
 	DataDir string
+	limit   downloadLimiter
 }
 
 func (a *DownloadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/mods", a.catalog)
 	mux.HandleFunc("GET /api/v1/mods/{game}/{slug}", a.modDetails)
 	mux.HandleFunc("GET /api/v1/versions/{id}/download", a.Download)
+	// The site asks before it starts a download, to say so on the page when one is still running.
+	mux.HandleFunc("GET /api/v1/downloads/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		respond(w, http.StatusOK, map[string]bool{"active": a.limit.busy(addressKey(r))})
+	})
 	mux.HandleFunc("GET /api/v1/versions/{id}/screenshot", func(w http.ResponseWriter, r *http.Request) {
 		a.screenshot(w, r, false)
 	})
@@ -65,6 +73,33 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	if !pending && private && !a.canSeePrivate(r, owner) {
 		http.NotFound(w, r)
 		return
+	}
+
+	// Administrators looking at submissions, and questions about a file's size, are neither limited nor logged.
+	if !pending && r.Method == http.MethodGet {
+		address := addressKey(r)
+		entry := analytics.ModDownload{Kind: "mod", VersionID: id, Started: time.Now()}
+		running := a.limit.start(r, address)
+		if running == nil {
+			if r.Context().Err() == nil {
+				if a.limit.logRefusal(address) {
+					entry.Result = analytics.DownloadRefused
+					analytics.LogModDownload(a.DB, r, entry)
+				}
+				refuseDownload(w, r)
+			}
+			return
+		}
+		entry.Started = time.Now()
+		counted := &countingWriter{ResponseWriter: w, transfer: running}
+		w = counted
+		defer func() {
+			a.limit.end(address, running)
+			if counted.status == http.StatusOK || counted.status == http.StatusPartialContent {
+				entry.Bytes, entry.Result = counted.sent, counted.result()
+				analytics.LogModDownload(a.DB, r, entry)
+			}
+		}()
 	}
 
 	file, err := openStoredArchive(a.DataDir, key, size)
