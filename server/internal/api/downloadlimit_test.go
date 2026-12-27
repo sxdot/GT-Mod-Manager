@@ -116,7 +116,14 @@ func TestOneDownloadPerAddress(t *testing.T) {
 	lost := get(big, "203.0.113.5", "*/*")
 	defer lost.Body.Close()
 	api.limit.mu.Lock()
-	api.limit.active["203.0.113.5"].moved.Store(time.Now().Add(-2 * downloadStalled).UnixNano())
+	running := api.limit.active["203.0.113.5"]
+	api.limit.mu.Unlock()
+	for last := int64(0); last != running.moved.Load(); { // until the buffers are full
+		last = running.moved.Load()
+		time.Sleep(300 * time.Millisecond)
+	}
+	api.limit.mu.Lock()
+	running.moved.Store(time.Now().Add(-2 * downloadStalled).UnixNano())
 	api.limit.mu.Unlock()
 	read(get(small, "203.0.113.5", "*/*"), 200)
 	if n, err := io.Copy(io.Discard, lost.Body); err == nil {

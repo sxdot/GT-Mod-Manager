@@ -385,7 +385,7 @@ const accountTests = {
         for (const path of ["/mods/gt4r/mod-1", "/mod-manager?q=skyline"]) {
             await page.goto(site + path);
             const url = page.url();
-            await page.locator(`a[href="/api/v1/versions/${id}/download"]`).first().click();
+            await page.locator('a[href^="/api/v1/versions/"][href$="/download"]').first().click();
             const message = page.locator("#download-busy-dialog");
             await message.getByText("One download at a time").waitFor();
             await message.getByRole("button", { name: "OK" }).click();
