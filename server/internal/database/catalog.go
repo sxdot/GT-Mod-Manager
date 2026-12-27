@@ -21,6 +21,7 @@ type CatalogVersion struct {
 	Make          string `json:"make,omitempty"`
 	MakeLabel     string `json:"make_label,omitempty"`
 	Collection    string `json:"collection,omitempty"`
+	Downloads     int64  `json:"downloads"`
 }
 
 // CatalogFilter narrows the public catalog; empty fields match everything.
@@ -37,7 +38,8 @@ func Catalog(ctx context.Context, db *sql.DB, f CatalogFilter, before int64) ([]
 func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64, limit int) ([]CatalogVersion, int64, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT v.id, m.slug, m.name, m.game, m.category, COALESCE(c.label,m.category), m.description, v.version, v.size_bytes, v.sha256,
-		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0), gtmods_make(m.name), gtmods_collection(m.name)
+		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0), gtmods_make(m.name), gtmods_collection(m.name),
+		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0)
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
  LEFT JOIN mod_categories c ON c.slug=m.category
 		LEFT JOIN version_pcsx2 x ON x.version_id = v.id
@@ -61,7 +63,7 @@ func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64,
 	mods := make([]CatalogVersion, 0)
 	for rows.Next() {
 		var v CatalogVersion
-		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection); err != nil {
+		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection, &v.Downloads); err != nil {
 			return nil, 0, err
 		}
 		v.MakeLabel = MakeLabel(v.Make)

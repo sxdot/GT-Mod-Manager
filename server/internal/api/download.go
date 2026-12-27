@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"gtmodmanager/server/internal/analytics"
+	"gtmodmanager/server/internal/database"
 )
 
 type DownloadAPI struct {
@@ -48,9 +50,9 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	}
 
 	var key, filename string
-	var size, owner int64
+	var size, owner, modID int64
 	var private bool
-	query := "SELECT v.storage_path, v.filename, v.size_bytes, m.user_id, " +
+	query := "SELECT v.storage_path, v.filename, v.size_bytes, m.user_id, m.id, " +
 		"EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1) " +
 		"FROM mod_versions v JOIN mods m ON m.id = v.mod_id WHERE v.id = ?"
 	if pending {
@@ -58,7 +60,7 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	} else {
 		query += " AND v.status = 'approved' AND m.status = 'approved'"
 	}
-	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &filename, &size, &owner, &private)
+	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &filename, &size, &owner, &modID, &private)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -98,6 +100,11 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 			if counted.status == http.StatusOK || counted.status == http.StatusPartialContent {
 				entry.Bytes, entry.Result = counted.sent, counted.result()
 				analytics.LogModDownload(a.DB, r, entry)
+				if counted.reachedEnd(size) && !analytics.ParseUserAgent(r.UserAgent()).Bot {
+					if err := database.CountModDownload(context.WithoutCancel(r.Context()), a.DB, modID); err != nil {
+						log.Printf("Count download of mod %d: %v", modID, err)
+					}
+				}
 			}
 		}()
 	}

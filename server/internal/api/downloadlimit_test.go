@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gtmodmanager/server/internal/analytics"
+	"gtmodmanager/server/internal/database"
 
 	_ "modernc.org/sqlite"
 )
@@ -30,6 +31,7 @@ func TestOneDownloadPerAddress(t *testing.T) {
 		CREATE TABLE mods (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, status TEXT);
 		CREATE TABLE mod_versions (id INTEGER PRIMARY KEY, mod_id INTEGER, version TEXT, filename TEXT, storage_path TEXT, size_bytes INTEGER, status TEXT);
 		CREATE TABLE mod_editor_state (mod_id INTEGER, hidden INTEGER);
+		CREATE TABLE mod_downloads (mod_id INTEGER PRIMARY KEY, downloads INTEGER);
 		INSERT INTO mods VALUES (1, 1, 'Big pack', 'approved');
 		INSERT INTO mod_versions VALUES (1, 1, '1.0', 'big.zip', 'mods/upload-1.zip', ?, 'approved'), (2, 1, '1.1', 'small.zip', 'mods/upload-2.zip', 4, 'approved');
 	`+analytics.Schema, size); err != nil {
@@ -153,6 +155,47 @@ func TestOneDownloadPerAddress(t *testing.T) {
 	}
 	if _, err := json.Marshal(s); err != nil {
 		t.Fatal(err)
+	}
+
+	// Finished downloads count: three whole ones, then the end of a resumed one, but not its middle, nor a bot's.
+	for _, c := range []struct {
+		byteRange, agent string
+		want             int64
+	}{{"bytes=2-", "Mozilla/5.0", 4}, {"bytes=1-2", "Mozilla/5.0", 4}, {"", "Googlebot/2.1", 4}} {
+		req, _ := http.NewRequest("GET", server.URL+small, nil)
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		req.Header.Set("User-Agent", c.agent)
+		if c.byteRange != "" {
+			req.Header.Set("Range", c.byteRange)
+		}
+		res, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		var n int64
+		for range 25 { // (counted once the download is over)
+			time.Sleep(20 * time.Millisecond)
+			if err := db.QueryRow("SELECT downloads FROM mod_downloads WHERE mod_id = 1").Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n != c.want {
+			t.Fatalf("%+v: %d downloads", c, n)
+		}
+	}
+	// A counter that is lost starts again from the log; one that is there stays.
+	if _, err := db.Exec("DELETE FROM mod_downloads"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := database.MigrateModDownloads(t.Context(), db); err != nil {
+			t.Fatal(err)
+		}
+		var n int64
+		if err := db.QueryRow("SELECT downloads FROM mod_downloads WHERE mod_id = 1").Scan(&n); err != nil || n != 4 {
+			t.Fatal(n, err) // (the log has the bot's too, not the resumed one)
+		}
 	}
 }
 

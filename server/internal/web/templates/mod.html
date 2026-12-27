@@ -16,6 +16,7 @@
         <p class="mod-filters"><a href="/mod-manager?game={{.Mod.Game}}">{{gameName .Mod.Game}}</a> &middot; <a href="/mod-manager?category={{.Mod.Category}}&amp;game={{.Mod.Game}}">{{.Mod.CategoryLabel}}</a> &middot; Uploaded by {{.Mod.Username}}</p>
         <h1>{{.Mod.Name}}</h1>
         {{if .Mod.Description}}<p class="mod-description">{{.Mod.Description}}</p>{{end}}
+        <p class="mod-downloads">Downloads since 12/26/2026: {{.Mod.Downloads}}</p>
     </section>
     <section aria-labelledby="version-title">
         <h2 id="version-title">Versions</h2>

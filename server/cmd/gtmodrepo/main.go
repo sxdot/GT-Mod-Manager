@@ -118,6 +118,9 @@ func main() {
 	if err := analytics.MigrateDownloadClicks(context.Background(), db); err != nil {
 		log.Fatal("Download clicks migration failed: ", err)
 	}
+	if err := database.MigrateModDownloads(context.Background(), db); err != nil {
+		log.Fatal("Mod download counters migration failed: ", err)
+	}
 	if err := database.MigrateUsers(context.Background(), db); err != nil {
 		log.Fatal("Users table migration failed: ", err)
 	}

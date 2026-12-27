@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -201,4 +202,12 @@ func (w *countingWriter) result() string {
 		return analytics.DownloadComplete
 	}
 	return analytics.DownloadPartial
+}
+
+// reachedEnd is whether the answer finished a file: all of it, or the last part of a download that was resumed.
+func (w *countingWriter) reachedEnd(size int64) bool {
+	if w.result() != analytics.DownloadComplete {
+		return false
+	}
+	return w.status == http.StatusOK || strings.HasSuffix(w.Header().Get("Content-Range"), fmt.Sprintf("-%d/%d", size-1, size))
 }

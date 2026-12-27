@@ -400,6 +400,9 @@ const accountTests = {
         const download = page.waitForEvent("download");
         await page.locator(`a[href="/api/v1/versions/${id}/download"]`).click();
         assert.equal(await (await download).failure(), null);
+        await settle(page);
+        await page.reload();
+        await page.getByText("Downloads since 12/26/2026: 1", { exact: true }).waitFor();
         await page.goto(site + "/admin/analytics");
         await page.locator("#download-recent").getByText("Finished").first().waitFor();
         await page.locator("#download-recent").getByText("Refused").first().waitFor();

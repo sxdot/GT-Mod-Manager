@@ -12,6 +12,7 @@ type PublicMod struct {
 	CategoryLabel string          `json:"category_label"`
 	Username      string          `json:"username"`
 	Description   string          `json:"description"`
+	Downloads     int64           `json:"downloads"`
 	Versions      []PublicVersion `json:"versions"`
 }
 
@@ -31,6 +32,7 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	var mod PublicMod
 	rows, err := db.QueryContext(ctx, `
 		SELECT m.name, m.game, m.category, COALESCE(c.label,m.category), u.username, m.description,
+		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0),
 		       v.id, v.version, v.changelog, v.size_bytes, v.sha256,
 		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL,
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
@@ -49,7 +51,7 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	defer rows.Close()
 	for rows.Next() {
 		var v PublicVersion
-		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.CategoryLabel, &mod.Username, &mod.Description,
+		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.CategoryLabel, &mod.Username, &mod.Description, &mod.Downloads,
 			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot, &v.PCSX2, &v.IncludesDumps); err != nil {
 			return mod, err
 		}
