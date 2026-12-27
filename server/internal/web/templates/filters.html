@@ -9,6 +9,8 @@
     <div class="section-label">CATEGORIES</div>
     {{$all := and (eq $view.Category "") (eq $view.Collection "") (eq $view.User "") (not $view.Users)}}
     <a class="category{{if $all}} selected{{end}}" href="{{$view.CategoryURL ""}}"{{if $all}} aria-current="true"{{end}}>All modifications</a>
+    {{$byUser := or $view.Users (ne $view.User "")}}
+    <a class="category{{if $byUser}} selected{{end}}" href="{{$view.UsersURL}}"{{if $byUser}} aria-current="true"{{end}}>By User</a>
     {{$carMakes := .CarMakes}}
     {{range .Categories}}{{if or .Active .ModCount}}{{$open := and (eq $view.Collection "") (eq $view.Category .Slug)}}
     <a class="category{{if $open}} selected{{end}}" href="{{$view.CategoryURL .Slug}}"{{if $open}} aria-current="true"{{end}}>{{.Label}}</a>
@@ -20,6 +22,4 @@
     {{if $open}}{{range .Makes}}
     <a class="category make{{if eq $view.Make .Slug}} selected{{end}}" href="{{$view.MakeURL .Slug}}"{{if eq $view.Make .Slug}} aria-current="true"{{end}}>{{.Label}} <span class="count">{{.ModCount}}</span></a>{{end}}{{end}}
     {{end}}
-    {{$byUser := or $view.Users (ne $view.User "")}}
-    <a class="category{{if $byUser}} selected{{end}}" href="{{$view.UsersURL}}"{{if $byUser}} aria-current="true"{{end}}>By User</a>
 </div>
