@@ -30,7 +30,7 @@ async function api(path, method = 'GET', body) {
     return data;
 }
 // The address names the open tab, search, mod and event, so Back, reload and links return to them.
-const tabs = ['mods', 'categories', 'events'];
+const tabs = ['mods', 'categories', 'events', 'users'];
 let shownAddress = location.href;
 function address(changes) {
     const url = new URL(location.href);
@@ -379,6 +379,80 @@ $('new-category').addEventListener('submit', async event => {
         document.querySelector('main.cms').inert = false;
     }
 });
+// The users tab: the trusted users, or with a search everyone whose name matches.
+let nextUser = '', userRequest = 0;
+async function listUsers(query, append = false) {
+    const request = ++userRequest;
+    $('user-search').value = query;
+    $('users-heading').textContent = query ? `Users matching “${query}”` : 'Trusted users';
+    $('user-clear').hidden = !query;
+    try {
+        const result = await api(
+            '/api/v1/admin/users?' + new URLSearchParams({q: query, after: append ? nextUser : ''}));
+        if (request !== userRequest) return;
+        if (!append) {
+            $('user-list').replaceChildren();
+            $('user-history-panel').hidden = true;
+        }
+        for (const user of result.users) $('user-list').append(userRow(user));
+        nextUser = result.next;
+        $('user-more').hidden = !nextUser;
+        if (!result.users.length && !append)
+            $('user-list').append(node('p', query ? 'No user has that name.' : 'No trusted users yet.'));
+    } catch (e) {
+        if (request === userRequest) status(e.message, true);
+    }
+}
+function userRow(user) {
+    const row = node('div'), about = node('div'), label = node('label', 'Trusted'),
+          box = node('input'), past = node('button', 'History');
+    row.className = 'user-row';
+    const facts = [`${user.mods} mod${user.mods === 1 ? '' : 's'}`];
+    if (user.pending) facts.push(`${user.pending} waiting for approval`);
+    if (user.role === 'admin') facts.push('Administrator');
+    else if (user.moderator) facts.push('Moderator');
+    about.append(node('strong', user.username), node('small', facts.join(' · ')));
+    box.type = 'checkbox';
+    box.checked = user.trusted;
+    box.setAttribute('aria-label', `Trust ${user.username}`);
+    label.className = 'cms-check';
+    label.prepend(box);
+    box.addEventListener('change', async () => {
+        const trusted = box.checked;
+        box.disabled = true;
+        try {
+            await api('/api/v1/admin/users/' + user.id, 'PUT', {trusted});
+            status(
+                trusted ? `${user.username} is trusted: new uploads are published without approval.` :
+                          `${user.username} is no longer trusted: new uploads wait for approval.`);
+        } catch (e) {
+            box.checked = !trusted;
+            status(e.message, true);
+        } finally {
+            box.disabled = false;
+        }
+    });
+    past.type = 'button';
+    past.addEventListener('click', async () => {
+        $('user-history-title').textContent = 'Changes to ' + user.username;
+        await changeHistory('user', user.id, $('user-history'));
+        $('user-history-panel').hidden = false;
+        $('user-history-panel').scrollIntoView({block: 'nearest'});
+    });
+    row.append(about, label, past);
+    return row;
+}
+function searchUsers(query) {
+    go({user_q: query});
+    listUsers(query);
+}
+$('user-search-form').addEventListener('submit', event => {
+    event.preventDefault();
+    searchUsers($('user-search').value.trim());
+});
+$('user-clear').addEventListener('click', () => searchUsers(''));
+$('user-more').addEventListener(
+    'click', () => listUsers(new URLSearchParams(location.search).get('user_q') || '', true));
 function showTab(which) {
     for (const name of tabs) {
         $(name + '-panel').hidden = which !== name;
@@ -408,6 +482,7 @@ async function showAddress() {
             link.setAttribute('aria-current', String(Number(new URL(link.href).searchParams.get('mod')) === current?.id));
         }
     }
+    if (which === 'users') await listUsers(wanted.get('user_q') || '');
     if (which === 'events') {
         await window.CMSEvents.show(
             wanted.get('event_q') || '', wanted.get('scope') || 'upcoming', Number(wanted.get('event')));

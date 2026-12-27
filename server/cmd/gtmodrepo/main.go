@@ -121,7 +121,7 @@ func main() {
 	if err := database.MigrateModDownloads(context.Background(), db); err != nil {
 		log.Fatal("Mod download counters migration failed: ", err)
 	}
-	if err := database.MigrateUsers(context.Background(), db); err != nil {
+	if err := database.MigrateUsers(context.Background(), db, strings.Split(os.Getenv("AUTO_APPROVE_USERS"), ",")); err != nil {
 		log.Fatal("Users table migration failed: ", err)
 	}
 	if err := database.MigrateRaces(context.Background(), db); err != nil {

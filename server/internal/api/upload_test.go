@@ -38,7 +38,8 @@ CREATE TABLE users (
 	email TEXT NOT NULL UNIQUE,
 	password_hash TEXT NOT NULL,
 	role TEXT NOT NULL,
-	moderator INTEGER NOT NULL DEFAULT 0
+	moderator INTEGER NOT NULL DEFAULT 0,
+	trusted INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE sessions (
@@ -640,8 +641,13 @@ func TestUploadIntegration(t *testing.T) {
 		if err := database.CreateSession(ctx, db, trustedID, trustedHash, time.Now().Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
-		api.AutoApprove = ParseUsernameList(" trusted ,")
-		defer func() { api.AutoApprove = nil }()
+		trust := func(on bool) {
+			t.Helper()
+			if _, err := db.Exec("UPDATE users SET trusted = ? WHERE id = ?", on, trustedID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		trust(true)
 
 		statuses := func(versionID int64) (string, string) {
 			t.Helper()
@@ -681,6 +687,13 @@ func TestUploadIntegration(t *testing.T) {
 		}
 		if m, v := statuses(result.VersionID); m != "pending" || v != "pending" {
 			t.Fatalf("ordinary upload stored as mod=%s version=%s", m, v)
+		}
+
+		// It takes effect at once, without a restart.
+		trust(false)
+		status, body = submit("no-longer-trusted", "gt3r", validZIP, trustedToken, origin, uploadContentType)
+		if status != 201 || json.Unmarshal([]byte(body), &result) != nil || result.Status != "pending" {
+			t.Fatalf("upload after losing trust got %d: %s", status, body)
 		}
 	})
 

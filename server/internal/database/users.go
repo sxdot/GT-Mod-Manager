@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -21,14 +22,43 @@ func (u *User) CanModerate() bool {
 	return u != nil && (u.Role == "admin" || u.Moderator)
 }
 
-// MigrateUsers adds the moderator flag to a users table made before it.
-func MigrateUsers(ctx context.Context, db *sql.DB) error {
-	var n int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = 'moderator'`).Scan(&n); err != nil || n > 0 {
+// MigrateUsers adds the moderator and trusted flags to a users table made before them. A trusted user's uploads are
+// published without waiting for moderation. The usernames in trusted (the AUTO_APPROVE_USERS setting, which held the
+// list before) get the flag when it is added, and never again: from then on the CMS decides.
+func MigrateUsers(ctx context.Context, db *sql.DB, trusted []string) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	_, err := db.ExecContext(ctx, `ALTER TABLE users ADD COLUMN moderator INTEGER NOT NULL DEFAULT 0`)
-	return err
+	defer tx.Rollback()
+	for _, column := range []string{"moderator", "trusted"} {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('users') WHERE name = ?`, column).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN `+column+` INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+		if column != "trusted" {
+			continue
+		}
+		for _, name := range trusted {
+			if _, err := tx.ExecContext(ctx, `UPDATE users SET trusted = 1 WHERE username = ? COLLATE NOCASE`, strings.TrimSpace(name)); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// IsTrusted: whether the user's uploads are published without waiting for moderation.
+func IsTrusted(ctx context.Context, db *sql.DB, userID int64) (bool, error) {
+	var trusted bool
+	err := db.QueryRowContext(ctx, `SELECT trusted FROM users WHERE id = ?`, userID).Scan(&trusted)
+	return trusted, err
 }
 
 // SetModerator gives a user moderator access or takes it away; it reports whether such a user exists.

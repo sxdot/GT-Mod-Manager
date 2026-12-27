@@ -28,21 +28,6 @@ import (
 type UploadAPI struct {
 	Auth    *AuthAPI
 	Storage *storage.Manager
-	// AutoApprove holds lowercase usernames whose uploads are published
-	// without waiting for moderation.
-	AutoApprove map[string]bool
-}
-
-// ParseUsernameList turns a comma-separated list of usernames into a
-// case-insensitive set.
-func ParseUsernameList(list string) map[string]bool {
-	names := map[string]bool{}
-	for _, name := range strings.Split(list, ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			names[strings.ToLower(name)] = true
-		}
-	}
-	return names
 }
 
 var uploadSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
@@ -349,8 +334,15 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		a.Storage.DataDir, "mods", storageName,
 	)
 
+	// Asked now rather than when the upload began, which may be long ago.
+	trusted, err := database.IsTrusted(r.Context(), a.Auth.DB, user.ID)
+	if err != nil {
+		log.Printf("Upload trust check failed: %v", err)
+		fail(w, 500, "Could not check the account")
+		return
+	}
 	status := "pending"
-	if a.AutoApprove[strings.ToLower(user.Username)] {
+	if trusted {
 		status = "approved"
 	}
 

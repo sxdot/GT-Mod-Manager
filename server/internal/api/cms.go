@@ -41,6 +41,8 @@ func (a *CMSAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/admin/categories", a.saveCategory)
 	mux.HandleFunc("PUT /api/v1/admin/categories/{slug}", a.saveCategory)
 	mux.HandleFunc("GET /api/v1/admin/catalog-history", a.history)
+	mux.HandleFunc("GET /api/v1/admin/users", a.userList)
+	mux.HandleFunc("PUT /api/v1/admin/users/{id}", a.userSave)
 }
 func (a *CMSAPI) admin(w http.ResponseWriter, r *http.Request) *database.User {
 	u := a.Auth.requireSession(w, r)
@@ -434,8 +436,8 @@ func (a *CMSAPI) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entity, key := r.URL.Query().Get("entity"), r.URL.Query().Get("key")
-	if (entity != "mod" && entity != "category" && entity != "event") || len(key) > 80 {
-		fail(w, 400, "Choose a mod, category or event")
+	if (entity != "mod" && entity != "category" && entity != "event" && entity != "user") || len(key) > 80 {
+		fail(w, 400, "Choose a mod, category, event or user")
 		return
 	}
 	rows, err := a.Auth.DB.QueryContext(r.Context(), `SELECT a.id,u.username,a.changed_at,a.before_json,a.after_json FROM catalog_audit a JOIN users u ON u.id=a.admin_id WHERE entity=? AND entity_key=? ORDER BY a.id DESC LIMIT 50`, entity, key)

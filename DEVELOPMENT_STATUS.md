@@ -1,5 +1,13 @@
 # Development status
 
+## December 27, 2026: trusted users in the CMS
+
+- `/admin/catalog?tab=users` (administrators only): lists the trusted users, finds others by name and switches trust on or
+  off. It applies at once, without a restart; each change is in the history. Waiting uploads stay in Moderation.
+- Schema: `users.trusted`, added at startup. When it is added, and only then, the names in `AUTO_APPROVE_USERS` are taken
+  over; after that the setting is ignored (an older executable still reads it).
+- New: `GET /api/v1/admin/users?q=&after=`, `PUT /api/v1/admin/users/{id}` with `{"trusted":true}`.
+
 ## December 26, 2026: phone filters, race pages, GT4 R-Spec logo
 
 - Every race has a page, `/races/7` (also when it is over), with its title and time in link previews; Discord messages

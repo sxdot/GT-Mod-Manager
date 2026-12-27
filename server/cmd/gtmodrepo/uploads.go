@@ -83,13 +83,14 @@ func registerUploads(
 	}
 
 	uploads := &api.UploadAPI{
-		Auth:        authAPI,
-		Storage:     manager,
-		AutoApprove: api.ParseUsernameList(env("AUTO_APPROVE_USERS", "")),
+		Auth:    authAPI,
+		Storage: manager,
 	}
-	if len(uploads.AutoApprove) > 0 {
-		log.Printf("Uploads skip moderation for %d user(s)", len(uploads.AutoApprove))
+	var trusted int
+	if err := authAPI.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE trusted = 1`).Scan(&trusted); err != nil {
+		return fmt.Errorf("count trusted users: %w", err)
 	}
+	log.Printf("Uploads skip moderation for %d user(s)", trusted)
 
 	uploads.RegisterRoutes(mux)
 
