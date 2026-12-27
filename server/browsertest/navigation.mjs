@@ -70,7 +70,9 @@ const settle = page => page.waitForTimeout(500);
 const near = (got, want, what) => assert(Math.abs(got - want) <= 40, `${what}: at ${got}, wanted ${want}`);
 
 async function newPage(options = {}) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
+    // (a browser that calls itself headless counts as a bot, whose downloads are not counted)
+    const userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, userAgent, ...options });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(`${page.url()}: ${error}`));
