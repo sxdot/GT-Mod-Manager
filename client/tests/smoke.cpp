@@ -140,6 +140,13 @@ int main(int argc, char **argv)
         return 1;
     }
     versions->setCurrentIndex(0);
+    // Every game shows in the sidebar without scrolling.
+    for (auto *sidebar : window->findChildren<QListWidget *>(QStringLiteral("filters")))
+        if (sidebar->accessibleName() == QStringLiteral("Game filter") &&
+            !waitFor([&] { return sidebar->viewport()->rect().contains(sidebar->visualItemRect(sidebar->item(sidebar->count() - 1))); })) {
+            qCritical() << "The last game is cut off in the sidebar.";
+            return 1;
+        }
     for (auto *sidebar : window->findChildren<QListWidget *>(QStringLiteral("filters"))) {
         if (sidebar->accessibleName() != QStringLiteral("Category filter"))
             continue;

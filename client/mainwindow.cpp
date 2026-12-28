@@ -526,7 +526,14 @@ private:
         for (const QString &key : gameKeys())
             addFilter(game_, gameProfile(key).label, key);
         game_->setCurrentRow(0);
-        game_->setFixedHeight(28 + 26 * gameKeys().size());
+        game_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        // As tall as its rows, once the window's style and font have reached them: every game shows without scrolling.
+        QTimer::singleShot(0, game_, [list = game_] {
+            list->ensurePolished();
+            list->doItemsLayout();
+            const int rows = list->visualItemRect(list->item(list->count() - 1)).bottom() - list->visualItemRect(list->item(0)).top() + 1;
+            list->setFixedHeight(rows + list->height() - list->viewport()->height() + 2);
+        });
         filters->addWidget(game_);
 
         filters->addWidget(label(QStringLiteral("CATEGORIES"), "sectionLabel", sidebar));
