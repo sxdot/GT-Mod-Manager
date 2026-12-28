@@ -392,6 +392,10 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     form->addRow(QStringLiteral("Pictures (optional)"), pictureRow);
     auto *pictureHelp = message(QStringLiteral("JPEG or PNG; up to 4 MiB, 4096 pixels per side and 8.8 megapixels each."), fields);
     form->addRow(pictureHelp);
+    auto *pictureProblem = message({}, fields);
+    pictureProblem->setStyleSheet(QStringLiteral("color: #ff9c9c;"));
+    pictureProblem->hide();
+    form->addRow(pictureProblem);
     auto *archive = pick(QStringLiteral("Mod ZIP"), QStringLiteral("uploadArchive"), QStringLiteral("ZIP archives (*.zip)"));
     layout->addWidget(fields);
     auto *status = message(QStringLiteral("Checking your account and upload limits…"), content);
@@ -427,20 +431,22 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     connect(pictures, &QListWidget::currentRowChanged, fields, pictureButtons);
     connect(addPictures, &QPushButton::clicked, &dialog, [=, &dialog] {
         const QStringList paths = QFileDialog::getOpenFileNames(&dialog, QStringLiteral("Add pictures"), {}, QStringLiteral("Images (*.jpg *.jpeg *.png)"));
-        if (!paths.isEmpty()) status->clear();
+        if (paths.isEmpty()) return;
+        pictureProblem->clear();
         for (const QString &path : paths) {
             if (pictures->count() >= state->maxPictures) {
-                status->setText(QStringLiteral("A mod can have at most %1 picture(s).").arg(state->maxPictures));
+                pictureProblem->setText(QStringLiteral("A mod can have at most %1 picture(s).").arg(state->maxPictures));
                 break;
             }
             QByteArray data;
             QImage preview;
             const QString problem = readPicture(path, state->maxScreenshot, data, &preview);
-            if (!problem.isEmpty()) { status->setText(problem); continue; }
+            if (!problem.isEmpty()) { pictureProblem->setText(QFileInfo(path).fileName() + QStringLiteral(" was not added. ") + problem); continue; }
             auto *item = new QListWidgetItem(QIcon(QPixmap::fromImage(preview)), QFileInfo(path).fileName(), pictures);
             item->setData(Qt::UserRole, path);
             pictures->setCurrentItem(item);
         }
+        pictureProblem->setVisible(!pictureProblem->text().isEmpty());
         pictureButtons();
     });
     connect(firstPicture, &QPushButton::clicked, fields, [=] {
@@ -451,6 +457,7 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     });
     connect(removePicture, &QPushButton::clicked, fields, [=] {
         delete pictures->takeItem(pictures->currentRow());
+        pictureProblem->hide();
         pictureButtons();
     });
     auto ready = [state, status, submit] {
