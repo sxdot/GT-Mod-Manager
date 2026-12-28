@@ -50,6 +50,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, sessionUser func(*http.Reque
 		},
 		"gameName":    gameName,
 		"archiveSize": archiveSize,
+		"inc":         func(n int) int { return n + 1 },
 		"modCount": func(n int) string {
 			if n == 1 {
 				return "1 Mod"

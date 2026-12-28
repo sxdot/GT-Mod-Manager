@@ -277,6 +277,7 @@ const uploadSubmit = document.getElementById("upload-submit");
 
 let maxArchiveBytes = 0;
 let maxScreenshotBytes = 0;
+let maxScreenshots = 0;
 let archiveFile = null;
 let activeUpload = null;
 let uploadTarget = null;
@@ -291,9 +292,10 @@ async function refreshUploadAvailability(role) {
     try {
         const response = await fetch(uploadURL);
         if (response.ok) {
-            const { max_archive_bytes, max_screenshot_bytes } = await response.json();
+            const { max_archive_bytes, max_screenshot_bytes, max_screenshots } = await response.json();
             maxArchiveBytes = max_archive_bytes;
             maxScreenshotBytes = max_screenshot_bytes;
+            maxScreenshots = max_screenshots;
             uploadButton.hidden = !(maxArchiveBytes > 0);
         }
     } catch {
@@ -310,6 +312,68 @@ function formatBytes(bytes) {
     }
     return bytes.toFixed(unit === 0 ? 0 : 1) + " " + units[unit];
 }
+
+// The pictures chosen in a form: small copies in order, to add, remove or put first. An item has the address of its
+// picture and either the new file or, in keep, its number among the pictures the mod has already.
+function picturePicker(input, list, error, limits) {
+    let items = [];
+    const release = item => { if (item.file) URL.revokeObjectURL(item.url); };
+    function show() {
+        list.replaceChildren(...items.map((item, index) => {
+            const entry = document.createElement("li");
+            const picture = document.createElement("img");
+            picture.src = item.url;
+            picture.alt = "Picture " + (index + 1);
+            entry.append(picture);
+            const button = (text, label, run) => {
+                const element = appendText(entry, "button", text);
+                element.type = "button";
+                element.className = "text-button";
+                element.setAttribute("aria-label", label);
+                element.addEventListener("click", () => { error.textContent = ""; run(); show(); });
+                return element;
+            };
+            if (index) {
+                button("Put first", "Put picture " + (index + 1) + " first", () => { items.unshift(...items.splice(index, 1)); });
+            } else {
+                appendText(entry, "span", "First");
+            }
+            button("Remove", "Remove picture " + (index + 1), () => { items.splice(index, 1).forEach(release); }).classList.add("danger");
+            return entry;
+        }));
+    }
+    input.addEventListener("change", () => {
+        const { count, bytes } = limits();
+        error.textContent = "";
+        for (const file of input.files) {
+            if (items.length >= count) {
+                error.textContent = "A mod can have at most " + count + " pictures.";
+                break;
+            }
+            if (file.size < 1 || file.size > bytes || !/\.(jpe?g|png)$/i.test(file.name)) {
+                error.textContent = file.name + " was not added. Choose JPEG or PNG pictures up to " + formatBytes(bytes) + ".";
+                continue;
+            }
+            items.push({ file, url: URL.createObjectURL(file) });
+        }
+        input.value = "";
+        show();
+    });
+    return {
+        set(next) {
+            items.forEach(release);
+            items = next;
+            error.textContent = "";
+            show();
+        },
+        items: () => items,
+        files: () => items.filter(item => item.file).map(item => item.file)
+    };
+}
+
+const uploadPictures = picturePicker(screenshotInput, document.getElementById("upload-pictures"),
+    document.getElementById("upload-pictures-error"), () => ({ count: maxScreenshots, bytes: maxScreenshotBytes }));
+uploadForm.addEventListener("reset", () => uploadPictures.set([]));
 
 function showArchive(file) {
     archiveFile = null;
@@ -394,18 +458,13 @@ uploadForm.addEventListener("submit", event => {
         uploadError.textContent = "Shorten the name, description, changelog, or license to fit the byte limit.";
         return;
     }
-    const screenshot = screenshotInput.files[0];
-    if (screenshot && (screenshot.size < 1 || screenshot.size > maxScreenshotBytes ||
-        !/\.(jpe?g|png)$/i.test(screenshot.name))) {
-        uploadError.textContent = "Choose a JPEG or PNG screenshot up to " + formatBytes(maxScreenshotBytes) + ".";
-        return;
-    }
+    const screenshots = uploadPictures.files();
     const prefix = encoder.encode(JSON.stringify(metadata));
-    const body = new Blob(screenshot ? [prefix, screenshot, archiveFile] : [prefix, archiveFile],
+    const body = new Blob([prefix, ...screenshots, archiveFile],
         { type: "application/vnd.gtmods.upload" });
     const request = new XMLHttpRequest();
     activeUpload = request;
-    const fields = uploadForm.querySelectorAll("input, select, textarea");
+    const fields = uploadForm.querySelectorAll("input, select, textarea, .picture-list button");
     fields.forEach(field => { field.disabled = true; });
     uploadSubmit.disabled = true;
     uploadClose.textContent = "Cancel upload";
@@ -459,7 +518,7 @@ uploadForm.addEventListener("submit", event => {
     request.responseType = "json";
     request.setRequestHeader("X-GTMods-Upload", "1");
     request.setRequestHeader("X-GTMods-Metadata-Length", String(prefix.length));
-    if (screenshot) request.setRequestHeader("X-GTMods-Screenshot-Length", String(screenshot.size));
+    if (screenshots.length) request.setRequestHeader("X-GTMods-Screenshot-Length", screenshots.map(file => file.size).join(","));
     request.send(body);
 });
 

@@ -25,8 +25,7 @@ func pruneOldCarVersions(ctx context.Context, tx *sql.Tx, modID int64) ([]string
 	}
 	const old = ` FROM mod_versions WHERE mod_id=? AND id<? AND status<>'pending'`
 	rows, err := tx.QueryContext(ctx, `SELECT storage_path`+old+`
-		UNION ALL SELECT screenshot_path FROM version_presentation WHERE screenshot_path IS NOT NULL
-		AND version_id IN (SELECT id`+old+`)`, modID, newest.Int64, modID, newest.Int64)
+		UNION ALL SELECT path FROM version_pictures WHERE version_id IN (SELECT id`+old+`)`, modID, newest.Int64, modID, newest.Int64)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +47,7 @@ func pruneOldCarVersions(ctx context.Context, tx *sql.Tx, modID int64) ([]string
 		return nil, err
 	}
 	for _, table := range []string{"moderation_feedback", "moderation_decisions", "version_pcsx2",
-		"version_presentation", "car_packages", "car_package_scans", "mod_versions"} {
+		"version_screenshots", "version_presentation", "car_packages", "car_package_scans", "mod_versions"} {
 		column := "version_id"
 		if table == "mod_versions" {
 			column = "id"

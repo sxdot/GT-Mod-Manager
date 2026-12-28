@@ -23,11 +23,12 @@ func TestReconcilePreservesArchives(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.Exec("CREATE TABLE mod_versions (storage_path TEXT, size_bytes INTEGER); INSERT INTO mod_versions VALUES ('mods/upload-1.zip', 4);" + database.VersionPresentationSchema)
+	_, err = db.Exec("CREATE TABLE mod_versions (id INTEGER PRIMARY KEY, storage_path TEXT, size_bytes INTEGER); INSERT INTO mod_versions VALUES (1, 'mods/upload-1.zip', 4);" + database.VersionPresentationSchema +
+		"INSERT INTO version_presentation VALUES(1,'','mods/upload-7.jpg',4); INSERT INTO version_screenshots VALUES(1,2,'mods/upload-8.jpg',4);")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"mods/upload-1.zip", "mods/upload-2.zip", "uploads/upload-1.zip", "uploads/manual.zip"} {
+	for _, name := range []string{"mods/upload-1.zip", "mods/upload-2.zip", "uploads/upload-1.zip", "uploads/manual.zip", "mods/upload-7.jpg", "mods/upload-8.jpg"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +39,7 @@ func TestReconcilePreservesArchives(t *testing.T) {
 		t.Fatalf("reconciled %d files: %v", count, err)
 	}
 	defer manager.lock.Close()
-	for _, name := range []string{"mods/upload-1.zip", "uploads/manual.zip"} {
+	for _, name := range []string{"mods/upload-1.zip", "uploads/manual.zip", "mods/upload-7.jpg", "mods/upload-8.jpg"} {
 		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +51,7 @@ func TestReconcilePreservesArchives(t *testing.T) {
 		}
 	}
 	used, err := manager.UsedBytes()
-	if err != nil || used != 16 {
+	if err != nil || used != 24 {
 		t.Fatalf("expected storage usage to include quarantined files, got %d: %v", used, err)
 	}
 	second, err := New(root, 1024, 4096, 0, 2)

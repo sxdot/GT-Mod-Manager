@@ -58,12 +58,12 @@ func (a *DownloadAPI) findScreenshot(w http.ResponseWriter, r *http.Request, pen
 		return
 	}
 	query := `
-		SELECT p.screenshot_path, p.screenshot_size, m.user_id,
+		SELECT p.path, p.size, m.user_id,
 		       EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)
-		FROM version_presentation p
+		FROM version_pictures p
 		JOIN mod_versions v ON v.id = p.version_id
 		JOIN mods m ON m.id = v.mod_id
-		WHERE v.id = ? AND p.screenshot_path IS NOT NULL
+		WHERE v.id = ? AND p.position = ?
 	`
 	if pending {
 		query += " AND v.status = 'pending'"
@@ -72,7 +72,7 @@ func (a *DownloadAPI) findScreenshot(w http.ResponseWriter, r *http.Request, pen
 	}
 	var owner int64
 	var private bool
-	err = a.DB.QueryRowContext(r.Context(), query, id).Scan(&key, &size, &owner, &private)
+	err = a.DB.QueryRowContext(r.Context(), query, id, pictureNumber(r)).Scan(&key, &size, &owner, &private)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return

@@ -85,14 +85,9 @@ function renderSubmission(submission) {
     if (submission.pcsx2) appendText(card, "p", submission.includes_dumps ?
         "PCSX2 texture pack · Includes dumps" : "PCSX2 texture pack · No dumps included");
     if (submission.license) appendText(card, "p", "License: " + submission.license);
-    if (submission.has_screenshot) {
-        const image = document.createElement("img");
-        image.className = "mod-screenshot";
-        image.src = url + "/screenshot";
-        image.alt = submission.name + " version " + submission.version + " screenshot";
-        image.loading = "lazy";
-        image.decoding = "async";
-        card.append(image);
+    if (submission.pictures) {
+        const urls = Array.from({ length: submission.pictures }, (_, i) => url + "/screenshot" + (i ? "?picture=" + (i + 1) : ""));
+        card.append(createGallery(urls, submission.name + " version " + submission.version + " screenshot"));
     }
     download.href = url + "/download";
     const reject = appendText(actions, "button", "Reject");

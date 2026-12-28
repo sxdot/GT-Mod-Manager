@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gtmodmanager/server/internal/database"
 	"hash"
 	"io"
@@ -71,7 +72,7 @@ func (a *UploadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/me/submissions/{id}/screenshot", a.ownScreenshot)
 	mux.HandleFunc("DELETE /api/v1/me/mods/{id}", a.ownDelete)
 	mux.HandleFunc("GET /api/v1/mods/upload", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, http.StatusOK, map[string]int64{"max_archive_bytes": a.Storage.MaxUpload, "max_screenshot_bytes": maxScreenshotSize})
+		respond(w, http.StatusOK, map[string]int64{"max_archive_bytes": a.Storage.MaxUpload, "max_screenshot_bytes": maxScreenshotSize, "max_screenshots": maxPictures})
 	})
 }
 
@@ -116,14 +117,27 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Invalid upload metadata length")
 		return
 	}
-	var screenshotSize int64
+	var screenshotSize int64 // of all pictures together
+	var pictureSizes []int64
 	if raw := r.Header.Get("X-GTMods-Screenshot-Length"); raw != "" {
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil || n < 1 || n > maxScreenshotSize || n >= r.ContentLength-metadataSize {
+		lengths := strings.Split(raw, ",") // one for each picture, in order
+		if len(lengths) > maxPictures {
+			fail(w, 400, fmt.Sprintf("Upload at most %d pictures", maxPictures))
+			return
+		}
+		for _, length := range lengths {
+			n, err := strconv.ParseInt(strings.TrimSpace(length), 10, 64)
+			if err != nil || n < 1 || n > maxScreenshotSize {
+				fail(w, 400, "Invalid screenshot length")
+				return
+			}
+			pictureSizes = append(pictureSizes, n)
+			screenshotSize += n
+		}
+		if screenshotSize >= r.ContentLength-metadataSize {
 			fail(w, 400, "Invalid screenshot length")
 			return
 		}
-		screenshotSize = n
 	}
 	size := r.ContentLength - metadataSize - screenshotSize
 	if size > a.Storage.MaxUpload {
@@ -131,11 +145,7 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var attachmentReservation int64
-	if screenshotSize != 0 {
-		attachmentReservation = maxScreenshotSize
-	}
-	release, err := a.Storage.ReserveWithAttachment(size, attachmentReservation)
+	release, err := a.Storage.ReserveWithAttachment(size, int64(len(pictureSizes))*maxScreenshotSize)
 	if err != nil {
 		log.Printf("Upload reservation rejected: %v", err)
 		fail(w, 503, "Upload capacity unavailable")
@@ -242,17 +252,15 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	uploadDir := filepath.Join(a.Storage.DataDir, "uploads")
-	var screenshotTemp string
-	var imageSize int64
-	if screenshotSize != 0 {
-		screenshotTemp, imageSize, err = stageScreenshot(r.Body, screenshotSize, uploadDir)
-		if err != nil {
-			log.Printf("Screenshot processing failed: %v", err)
-			fail(w, 422, "Could not process screenshot. Use a JPEG or PNG within the size limits.")
-			return
-		}
-		defer os.Remove(screenshotTemp)
+	pictures, err := stagePictures(r.Body, pictureSizes, a.Storage.DataDir, func() error {
+		return controller.SetReadDeadline(time.Now().Add(time.Minute))
+	})
+	if err != nil {
+		log.Printf("Screenshot processing failed: %v", err)
+		fail(w, 422, "Could not process screenshot. Use a JPEG or PNG within the size limits.")
+		return
 	}
+	defer removeStaged(a.Storage.DataDir, pictures)
 
 	if err := controller.SetReadDeadline(time.Now().Add(2 * time.Hour)); err != nil {
 		fail(w, 500, "Could not configure transfer deadline")
@@ -436,26 +444,22 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if license != "" || screenshotTemp != "" {
-		var imageKey any
-		if screenshotTemp != "" {
-			key := filepath.Join("mods", strings.TrimSuffix(storageName, ".zip")+".jpg")
-			imagePath := filepath.Join(a.Storage.DataDir, key)
-			if err := os.Link(screenshotTemp, imagePath); err != nil {
-				fail(w, 500, "Could not store screenshot")
-				return
+	if license != "" || len(pictures) > 0 {
+		undo, err := publishPictures(a.Storage.DataDir, pictures)
+		defer func() {
+			if !committed {
+				undo()
 			}
-			defer func() {
-				if !committed {
-					os.Remove(imagePath)
-				}
-			}()
-			imageKey = key
+		}()
+		if err != nil {
+			fail(w, 500, "Could not store screenshot")
+			return
 		}
-		if _, err := tx.ExecContext(r.Context(), `
-			INSERT INTO version_presentation (version_id, license, screenshot_path, screenshot_size)
-			VALUES (?, ?, ?, ?)
-		`, versionID, license, imageKey, imageSize); err != nil {
+		_, err = tx.ExecContext(r.Context(), `INSERT INTO version_presentation (version_id, license) VALUES (?, ?)`, versionID, license)
+		if err == nil {
+			err = saveVersionPictures(r.Context(), tx, versionID, pictures)
+		}
+		if err != nil {
 			log.Printf("Could not save version presentation: %v", err)
 			fail(w, 500, "Could not save license or screenshot")
 			return

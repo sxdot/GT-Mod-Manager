@@ -4,11 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,10 +33,17 @@ type ownEdit struct {
 	Status        string `json:"status"`
 	ModStatus     string `json:"mod_status"`
 	HasScreenshot bool   `json:"has_screenshot"`
+	Pictures      int    `json:"pictures"`
 	Revision      int64  `json:"revision"`
 	Versions      int    `json:"versions"`
 	MaxScreenshot int64  `json:"max_screenshot_bytes"`
-	screenshot    sql.NullString
+	MaxPictures   int    `json:"max_pictures"`
+}
+
+// pictureChoice is one picture of an edited mod: one it has already, by number, or the next one sent, of this size.
+type pictureChoice struct {
+	Keep int   `json:"keep"`
+	Size int64 `json:"size"`
 }
 
 type rowQuerier interface {
@@ -44,18 +52,18 @@ type rowQuerier interface {
 
 // loadOwnEdit reads one version of a mod userID uploaded, or sql.ErrNoRows.
 func loadOwnEdit(q rowQuerier, versionID, userID int64) (ownEdit, error) {
-	e := ownEdit{MaxScreenshot: maxScreenshotSize}
+	e := ownEdit{MaxScreenshot: maxScreenshotSize, MaxPictures: maxPictures}
 	err := q.QueryRow(`
 		SELECT v.id, m.id, m.name, m.slug, m.game, m.category, m.description,
-		       v.version, v.changelog, COALESCE(p.license, ''), v.status, m.status, p.screenshot_path,
+		       v.version, v.changelog, COALESCE(p.license, ''), v.status, m.status, (SELECT COUNT(*) FROM version_pictures i WHERE i.version_id = v.id),
 		       COALESCE((SELECT revision FROM mod_editor_state e WHERE e.mod_id = m.id), 0),
 		       (SELECT COUNT(*) FROM mod_versions x WHERE x.mod_id = m.id)
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
 		LEFT JOIN version_presentation p ON p.version_id = v.id
 		WHERE v.id = ? AND m.user_id = ?
 	`, versionID, userID).Scan(&e.ID, &e.ModID, &e.Name, &e.Slug, &e.Game, &e.Category, &e.Description,
-		&e.Version, &e.Changelog, &e.License, &e.Status, &e.ModStatus, &e.screenshot, &e.Revision, &e.Versions)
-	e.HasScreenshot = e.screenshot.Valid
+		&e.Version, &e.Changelog, &e.License, &e.Status, &e.ModStatus, &e.Pictures, &e.Revision, &e.Versions)
+	e.HasScreenshot = e.Pictures > 0
 	return e, err
 }
 
@@ -88,10 +96,10 @@ func (a *UploadAPI) ownScreenshot(w http.ResponseWriter, r *http.Request) {
 	var key string
 	var size int64
 	err := a.Auth.DB.QueryRowContext(r.Context(), `
-		SELECT p.screenshot_path, p.screenshot_size FROM version_presentation p
+		SELECT p.path, p.size FROM version_pictures p
 		JOIN mod_versions v ON v.id = p.version_id JOIN mods m ON m.id = v.mod_id
-		WHERE v.id = ? AND m.user_id = ? AND p.screenshot_path IS NOT NULL
-	`, id, user.ID).Scan(&key, &size)
+		WHERE v.id = ? AND m.user_id = ? AND p.position = ?
+	`, id, user.ID, pictureNumber(r)).Scan(&key, &size)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -122,7 +130,7 @@ func (a *UploadAPI) ownRequest(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// ownSave takes the fields as JSON, followed by a new picture if there is one.
+// ownSave takes the fields as JSON, followed by the new pictures.
 func (a *UploadAPI) ownSave(w http.ResponseWriter, r *http.Request) {
 	if !a.ownRequest(w, r) {
 		return
@@ -141,8 +149,8 @@ func (a *UploadAPI) ownSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	imageSize := r.ContentLength - metadataSize
-	if imageSize > maxScreenshotSize {
-		fail(w, 413, "The picture is too large")
+	if imageSize > maxPictures*maxScreenshotSize {
+		fail(w, 413, "The pictures are too large")
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -160,14 +168,17 @@ func (a *UploadAPI) ownSave(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(io.LimitReader(body, metadataSize))
 	decoder.DisallowUnknownFields()
 	var req struct {
-		Name             string `json:"name"`
-		Description      string `json:"description"`
-		Category         string `json:"category"`
-		Version          string `json:"version"`
-		Changelog        string `json:"changelog"`
-		License          string `json:"license"`
-		Revision         int64  `json:"revision"`
-		RemoveScreenshot bool   `json:"remove_screenshot"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Category    string `json:"category"`
+		Version     string `json:"version"`
+		Changelog   string `json:"changelog"`
+		License     string `json:"license"`
+		Revision    int64  `json:"revision"`
+		// The pictures the version is to have, in order. Left out by older pages, which send at most one new picture
+		// to replace the first, or ask to remove it.
+		Pictures         *[]pictureChoice `json:"pictures"`
+		RemoveScreenshot bool             `json:"remove_screenshot"`
 	}
 	if decoder.Decode(&req) != nil || decoder.Decode(new(any)) != io.EOF {
 		fail(w, 400, "Invalid edit")
@@ -182,40 +193,71 @@ func (a *UploadAPI) ownSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var newKey string
-	var newSize int64
+	var newSizes []int64
+	if req.Pictures == nil {
+		if imageSize > 0 {
+			newSizes = append(newSizes, imageSize)
+		}
+	} else {
+		if len(*req.Pictures) > maxPictures {
+			fail(w, 400, fmt.Sprintf("A mod can have at most %d pictures", maxPictures))
+			return
+		}
+		kept := map[int]bool{}
+		for _, choice := range *req.Pictures {
+			if (choice.Keep > 0) == (choice.Size > 0) || choice.Keep < 0 || choice.Size < 0 || kept[choice.Keep] {
+				fail(w, 400, "Invalid picture list")
+				return
+			}
+			if choice.Keep > 0 {
+				kept[choice.Keep] = true
+			} else {
+				newSizes = append(newSizes, choice.Size)
+			}
+		}
+	}
+	var total int64
+	for _, size := range newSizes {
+		if size > maxScreenshotSize {
+			fail(w, 413, "The picture is too large")
+			return
+		}
+		total += size
+	}
+	if total != imageSize {
+		fail(w, 400, "Invalid picture list")
+		return
+	}
+
+	var added []storedPicture
 	committed := false
 	if imageSize > 0 {
-		release, err := a.Storage.ReserveWithAttachment(imageSize, maxScreenshotSize)
+		release, err := a.Storage.ReserveWithAttachment(imageSize, int64(len(newSizes))*maxScreenshotSize)
 		if err != nil {
 			log.Printf("Picture reservation rejected: %v", err)
 			fail(w, 503, "The server is busy with other uploads. Try again in a moment")
 			return
 		}
 		defer release()
-		temp, size, err := stageScreenshot(body, imageSize, filepath.Join(a.Storage.DataDir, "uploads"))
+		added, err = stagePictures(body, newSizes, a.Storage.DataDir, func() error {
+			http.NewResponseController(w).SetReadDeadline(time.Now().Add(2 * time.Minute))
+			return nil
+		})
 		if err != nil {
 			log.Printf("Screenshot processing failed: %v", err)
 			fail(w, 422, "Could not process the picture. Use a JPEG or PNG within the size limits.")
 			return
 		}
-		defer os.Remove(temp)
-		newKey, newSize = filepath.Join("mods", filepath.Base(temp)), size
-		stored := filepath.Join(a.Storage.DataDir, newKey)
-		if err := os.Link(temp, stored); err != nil {
-			fail(w, 500, "Could not store the picture")
-			return
-		}
+		defer removeStaged(a.Storage.DataDir, added)
+		undo, err := publishPictures(a.Storage.DataDir, added)
 		defer func() {
 			if !committed {
-				os.Remove(stored)
+				undo()
 			}
 		}()
-		// The file must be on disk before the database refers to it.
-		directory, err := os.Open(filepath.Dir(stored))
 		if err == nil {
-			err = directory.Sync()
-			directory.Close()
+			// The files must be on disk before the database refers to them.
+			err = syncFolder(filepath.Join(a.Storage.DataDir, "mods"))
 		}
 		if err != nil {
 			fail(w, 500, "Could not store the picture")
@@ -259,28 +301,53 @@ func (a *UploadAPI) ownSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var picture any
-	pictureChanged := newKey != "" || (req.RemoveScreenshot && before.HasScreenshot)
-	if newKey != "" {
-		picture = newKey
+	current, err := versionPictures(r.Context(), tx, id)
+	if err != nil {
+		fail(w, 500, "Could not load the pictures")
+		return
 	}
+	var pictures []storedPicture
+	if req.Pictures != nil {
+		next := added
+		for _, choice := range *req.Pictures {
+			switch {
+			case choice.Size > 0:
+				pictures, next = append(pictures, next[0]), next[1:]
+			case choice.Keep <= len(current):
+				pictures = append(pictures, current[choice.Keep-1])
+			default:
+				fail(w, 400, "Invalid picture list")
+				return
+			}
+		}
+	} else {
+		pictures = append(pictures, added...)
+		rest := current
+		if len(rest) > 0 && (len(added) > 0 || req.RemoveScreenshot) {
+			rest = rest[1:]
+		}
+		pictures = append(pictures, rest...)
+	}
+	pictureChanged := !slices.Equal(pictures, current)
 	for _, step := range []struct {
-		run  bool
 		sql  string
 		args []any
 	}{
-		{true, `INSERT INTO mod_editor_state(mod_id,revision) VALUES(?,1) ON CONFLICT(mod_id) DO UPDATE SET revision=revision+1`, []any{before.ModID}},
-		{true, `UPDATE mods SET name=?,description=?,category=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`, []any{req.Name, req.Description, req.Category, before.ModID}},
-		{true, `UPDATE mod_versions SET version=?,changelog=? WHERE id=?`, []any{req.Version, req.Changelog, id}},
-		{true, `INSERT INTO version_presentation(version_id,license) VALUES(?,?) ON CONFLICT(version_id) DO UPDATE SET license=excluded.license`, []any{id, req.License}},
-		{pictureChanged, `UPDATE version_presentation SET screenshot_path=?,screenshot_size=? WHERE version_id=?`, []any{picture, newSize, id}},
+		{`INSERT INTO mod_editor_state(mod_id,revision) VALUES(?,1) ON CONFLICT(mod_id) DO UPDATE SET revision=revision+1`, []any{before.ModID}},
+		{`UPDATE mods SET name=?,description=?,category=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`, []any{req.Name, req.Description, req.Category, before.ModID}},
+		{`UPDATE mod_versions SET version=?,changelog=? WHERE id=?`, []any{req.Version, req.Changelog, id}},
+		{`INSERT INTO version_presentation(version_id,license) VALUES(?,?) ON CONFLICT(version_id) DO UPDATE SET license=excluded.license`, []any{id, req.License}},
 	} {
-		if !step.run {
-			continue
-		}
 		if _, err = tx.Exec(step.sql, step.args...); err != nil {
 			log.Printf("Edit of version %d by user %d: %v", id, user.ID, err)
 			fail(w, 500, "Could not save edit")
+			return
+		}
+	}
+	if pictureChanged {
+		if err = saveVersionPictures(r.Context(), tx, id, pictures); err != nil {
+			log.Printf("Edit pictures of version %d by user %d: %v", id, user.ID, err)
+			fail(w, 500, "Could not save the pictures")
 			return
 		}
 	}
@@ -300,8 +367,11 @@ func (a *UploadAPI) ownSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	committed = true
-	if pictureChanged && before.HasScreenshot {
-		if err := removeStoredFile(a.Storage.DataDir, before.screenshot.String); err != nil {
+	for _, old := range current {
+		if slices.Contains(pictures, old) {
+			continue
+		}
+		if err := removeStoredFile(a.Storage.DataDir, old.key); err != nil {
 			log.Printf("Remove replaced picture of version %d: %v", id, err)
 		}
 	}

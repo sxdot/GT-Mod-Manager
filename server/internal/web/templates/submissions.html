@@ -43,11 +43,11 @@
         <label for="edit-license">License (optional)</label>
         <input id="edit-license" name="license" maxlength="160">
 
-        <label for="edit-screenshot">Picture</label>
-        <img id="edit-preview" class="mod-screenshot" alt="Picture of this mod" hidden>
-        <input id="edit-screenshot" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="edit-screenshot-help">
-        <small id="edit-screenshot-help" class="field-help">Choose a file to add or replace the picture. JPEG or PNG, up to 4 MiB and 8.8 megapixels.</small>
-        <button type="button" id="edit-remove-picture" class="text-button danger" hidden>Remove picture</button>
+        <label for="edit-screenshot">Pictures (up to 5)</label>
+        <ul id="edit-pictures" class="picture-list"></ul>
+        <input id="edit-screenshot" type="file" multiple accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="edit-screenshot-help">
+        <small id="edit-screenshot-help" class="field-help">Choose files to add pictures. JPEG or PNG, up to 4 MiB and 8.8 megapixels each. The first one is also shown in the lists.</small>
+        <p id="edit-pictures-error" class="form-error" role="alert"></p>
 
         <p id="edit-error" class="form-error" role="alert"></p>
         <div class="dialog-actions">

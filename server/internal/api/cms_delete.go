@@ -75,6 +75,7 @@ func deleteMod(w http.ResponseWriter, r *http.Request, db *sql.DB, dataDir strin
 		`DELETE FROM moderation_feedback` + ofMod,
 		`DELETE FROM moderation_decisions` + ofMod,
 		`DELETE FROM version_pcsx2` + ofMod,
+		`DELETE FROM version_screenshots` + ofMod,
 		`DELETE FROM version_presentation` + ofMod,
 		`DELETE FROM mod_versions WHERE mod_id=?`,
 		`DELETE FROM mod_editor_state WHERE mod_id=?`,
@@ -105,8 +106,8 @@ func deleteMod(w http.ResponseWriter, r *http.Request, db *sql.DB, dataDir strin
 
 func modFiles(tx *sql.Tx, id int64) ([]string, error) {
 	rows, err := tx.Query(`SELECT storage_path FROM mod_versions WHERE mod_id=?
-		UNION ALL SELECT p.screenshot_path FROM version_presentation p
-		JOIN mod_versions v ON v.id=p.version_id WHERE v.mod_id=? AND p.screenshot_path IS NOT NULL`, id, id)
+		UNION ALL SELECT p.path FROM version_pictures p
+		JOIN mod_versions v ON v.id=p.version_id WHERE v.mod_id=?`, id, id)
 	if err != nil {
 		return nil, err
 	}

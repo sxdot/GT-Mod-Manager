@@ -54,6 +54,7 @@ func TestCMSPrivateAndDelete(t *testing.T) {
 			(2,1,'1.1','mine.zip','mods/upload-2.zip',4,'b','rejected'),
 			(3,2,'1.0','keep.zip','mods/upload-3.zip',4,'c','approved');
 		INSERT INTO version_presentation VALUES(1,'MIT','mods/upload-1.jpg',4),(3,'MIT',NULL,0);
+		INSERT INTO version_screenshots VALUES(1,2,'mods/upload-9.jpg',4);
 		INSERT INTO version_pcsx2 VALUES(1,0);
 		INSERT INTO moderation_decisions VALUES(2,3,'rejected');
 		INSERT INTO moderation_feedback VALUES(2,'no');
@@ -63,7 +64,7 @@ func TestCMSPrivateAndDelete(t *testing.T) {
 	if err = os.Mkdir(filepath.Join(dir, "mods"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"upload-1.zip", "upload-2.zip", "upload-3.zip", "upload-1.jpg"} {
+	for _, name := range []string{"upload-1.zip", "upload-2.zip", "upload-3.zip", "upload-1.jpg", "upload-9.jpg"} {
 		if err = os.WriteFile(filepath.Join(dir, "mods", name), []byte("data"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +130,7 @@ func TestCMSPrivateAndDelete(t *testing.T) {
 	if err != nil || len(left) != 1 || left[0].Name() != "upload-3.zip" {
 		t.Fatal("wrong files left", left, err)
 	}
-	for table, want := range map[string]int{"mods": 1, "mod_versions": 1, "version_presentation": 1,
+	for table, want := range map[string]int{"mods": 1, "mod_versions": 1, "version_presentation": 1, "version_screenshots": 0,
 		"version_pcsx2": 0, "moderation_decisions": 0, "moderation_feedback": 0, "mod_editor_state": 0} {
 		var n int
 		if err = db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil || n != want {

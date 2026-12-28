@@ -39,6 +39,7 @@ func TestPruneOldCarVersions(t *testing.T) {
 			(7,2,'1.1','s','mods/upload-7.zip',4,'g','approved'),
 			(8,3,'1.0','n','mods/upload-8.zip',4,'h','pending');
 		INSERT INTO version_presentation VALUES(1,'MIT','mods/upload-1.jpg',4),(4,'MIT','mods/upload-4.jpg',4);
+		INSERT INTO version_screenshots VALUES(1,2,'mods/upload-11.jpg',4),(4,2,'mods/upload-41.jpg',4);
 		INSERT INTO version_pcsx2 VALUES(1,0);
 		INSERT INTO moderation_decisions VALUES(2,1,'rejected');
 		INSERT INTO moderation_feedback VALUES(2,'no');
@@ -50,7 +51,7 @@ func TestPruneOldCarVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"upload-1.zip", "upload-2.zip", "upload-3.zip", "upload-4.zip", "upload-5.zip",
-		"upload-6.zip", "upload-7.zip", "upload-8.zip", "upload-1.jpg", "upload-4.jpg"} {
+		"upload-6.zip", "upload-7.zip", "upload-8.zip", "upload-1.jpg", "upload-4.jpg", "upload-11.jpg", "upload-41.jpg"} {
 		if err = os.WriteFile(filepath.Join(dir, "mods", name), []byte("data"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +92,7 @@ func TestPruneOldCarVersions(t *testing.T) {
 		t.Fatal("versions left", got)
 	}
 	for table, want := range map[string][]int64{
-		"version_presentation": {4}, "version_pcsx2": nil, "moderation_decisions": nil,
+		"version_presentation": {4}, "version_screenshots": {4}, "version_pcsx2": nil, "moderation_decisions": nil,
 		"moderation_feedback": nil, "car_packages": {4}, "car_package_scans": {4},
 	} {
 		if got := ids("SELECT version_id FROM " + table + " ORDER BY version_id"); !slices.Equal(got, want) {
@@ -106,7 +107,7 @@ func TestPruneOldCarVersions(t *testing.T) {
 	for _, e := range left {
 		names = append(names, e.Name())
 	}
-	if want := []string{"upload-3.zip", "upload-4.jpg", "upload-4.zip", "upload-5.zip", "upload-6.zip",
+	if want := []string{"upload-3.zip", "upload-4.jpg", "upload-4.zip", "upload-41.jpg", "upload-5.zip", "upload-6.zip",
 		"upload-7.zip", "upload-8.zip"}; !slices.Equal(names, want) {
 		t.Fatal("files left", names)
 	}

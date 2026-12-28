@@ -130,9 +130,11 @@
         </small>
         <label for="mod-license">License (optional)</label>
         <input id="mod-license" name="license" maxlength="160" placeholder="For example, MIT or All rights reserved">
-        <label for="mod-screenshot">Screenshot (optional)</label>
-        <input id="mod-screenshot" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="screenshot-help">
-        <small id="screenshot-help" class="field-help">JPEG or PNG, up to 4 MiB and 8.8 megapixels.</small>
+        <label for="mod-screenshot">Pictures (optional, up to 5)</label>
+        <ul id="upload-pictures" class="picture-list"></ul>
+        <input id="mod-screenshot" type="file" multiple accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="screenshot-help">
+        <small id="screenshot-help" class="field-help">JPEG or PNG, up to 4 MiB and 8.8 megapixels each. The first one is also shown in the lists.</small>
+        <p id="upload-pictures-error" class="form-error" role="alert"></p>
 
         <label id="upload-drop" for="mod-archive">Drop a ZIP here or choose a file</label>
         <input id="mod-archive" type="file" accept=".zip,application/zip">

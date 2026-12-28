@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="{{asset "css/style.css"}}">
     <script src="{{asset "js/app.js"}}" defer></script>
     <script src="{{asset "js/downloads.js"}}" defer></script>
+    <script src="{{asset "js/gallery.js"}}" defer></script>
+    <noscript><style>.gallery { aspect-ratio: auto; } .gallery img { position: static; display: block !important; margin-bottom: 8px; } .gallery-button { display: none; }</style></noscript>
 </head>
 <body>
 {{template "topbar.html" .}}
@@ -23,7 +25,17 @@
         {{range .Mod.Versions}}
         <article class="submission-card">
             <h3>{{.Version}}</h3>
-            {{if .HasScreenshot}}<img class="mod-screenshot" src="/api/v1/versions/{{.ID}}/screenshot" alt="{{$.Mod.Name}} version {{.Version}} screenshot" loading="lazy" decoding="async">{{end}}
+            {{$version := .Version}}{{$pictures := .PictureURLs}}
+            {{if eq (len $pictures) 1}}<img class="mod-screenshot" src="{{index $pictures 0}}" alt="{{$.Mod.Name}} version {{.Version}} screenshot" loading="lazy" decoding="async">
+            {{else if $pictures}}
+            <div class="gallery" role="group" aria-label="Pictures of version {{.Version}}">
+                {{range $i, $url := $pictures}}<img class="mod-screenshot" src="{{$url}}" alt="{{$.Mod.Name}} version {{$version}} screenshot {{$i | inc}}" loading="lazy" decoding="async"{{if $i}} hidden{{end}}>
+                {{end}}
+                <button type="button" class="gallery-button gallery-previous" aria-label="Previous picture">&#8249;</button>
+                <button type="button" class="gallery-button gallery-next" aria-label="Next picture">&#8250;</button>
+                <span class="gallery-count" role="status"></span>
+            </div>
+            {{end}}
             {{if .PCSX2}}<p>PCSX2 texture pack · Convert in GT Mod Manager or with the game's PCSX2 pack tool using your matching disc image. {{if .IncludesDumps}}Includes a dumps folder.{{else}}The archive has no dumps folder. Some replacements may need matching PCSX2 dumps.{{end}}</p>{{end}}
             {{if .License}}<p>License: {{.License}}</p>{{end}}
             {{if .Changelog}}<p>{{.Changelog}}</p>{{end}}

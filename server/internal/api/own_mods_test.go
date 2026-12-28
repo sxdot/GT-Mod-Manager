@@ -167,13 +167,57 @@ func TestOwnersEditAndDeleteTheirMods(t *testing.T) {
 		t.Fatal(got)
 	}
 
+	// Up to five pictures, in the order asked for. Pictures are told apart by their width.
+	sized := func(width int) []byte {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, width, 8))); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	const second = "/api/v1/me/submissions/2"
+	arrange := func(revision int, choices string, want int, new ...[]byte) {
+		t.Helper()
+		send("PUT", second, owner, origin, strings.Replace(edit(revision, "1.1", false), "{", `{"pictures":[`+choices+`],`, 1), bytes.Join(new, nil), want)
+	}
+	size := func(b []byte) string { return `{"size":` + strconv.Itoa(len(b)) + `}` }
+	widths := func(want ...int) {
+		t.Helper()
+		for i, width := range want {
+			got, _, err := image.DecodeConfig(strings.NewReader(send("GET", second+"/screenshot?picture="+strconv.Itoa(i+1), owner, origin, "", nil, 200)))
+			if err != nil || got.Width != width {
+				t.Fatalf("picture %d is %d wide, want %d: %v", i+1, got.Width, width, err)
+			}
+		}
+		send("GET", second+"/screenshot?picture="+strconv.Itoa(len(want)+1), owner, origin, "", nil, 404)
+		if got := strings.Count(files(), ".jpg"); got != len(want) {
+			t.Fatalf("%d picture files, want %d", got, len(want))
+		}
+	}
+	a, b := sized(20), sized(30)
+	arrange(4, `{"keep":1},`+size(a)+`,`+size(b), 200, a, b)
+	widths(8, 20, 30)
+	arrange(5, `{"keep":3},`+size(a)+`,{"keep":1}`, 200, a)
+	widths(30, 20, 8)
+	for _, bad := range []string{`{"keep":4}`, `{"keep":1},{"keep":1}`, `{}`, `{"keep":1,"size":5}`, size(a)} {
+		arrange(6, bad, 400)
+	}
+	arrange(6, strings.TrimSuffix(strings.Repeat(size(a)+",", 6), ","), 400, a, a, a, a, a, a)
+	arrange(6, size(a)+`,{"size":3}`, 422, a, []byte("bad"))
+	widths(30, 20, 8)
+	arrange(6, `{"keep":2},{"keep":3}`, 200)
+	widths(20, 8)
+	// An older page sends one picture for the first.
+	send("PUT", second, owner, origin, edit(7, "1.1", false), b, 200)
+	widths(30, 8)
+
 	// Deleting removes every version and file of that mod only.
-	const mod, good = "/api/v1/me/mods/1", `{"name":"New name","revision":4,"versions":2}`
+	const mod, good = "/api/v1/me/mods/1", `{"name":"New name","revision":8,"versions":2}`
 	send("DELETE", mod, "", origin, good, nil, 401)
 	send("DELETE", mod, other, origin, good, nil, 404)
 	send("DELETE", mod, owner, "https://evil.example", good, nil, 403)
 	send("DELETE", mod, owner, origin, `{"name":"New name","revision":3,"versions":2}`, nil, 409)
-	send("DELETE", mod, owner, origin, `{"name":"New name","revision":4,"versions":1}`, nil, 409)
+	send("DELETE", mod, owner, origin, `{"name":"New name","revision":8,"versions":1}`, nil, 409)
 	send("DELETE", "/api/v1/me/mods/2", owner, origin, `{"name":"Theirs","revision":0,"versions":1}`, nil, 404)
 	send("DELETE", mod, owner, origin, good, nil, 200)
 	send("GET", path, owner, origin, "", nil, 404)
@@ -181,7 +225,7 @@ func TestOwnersEditAndDeleteTheirMods(t *testing.T) {
 		t.Fatal(got)
 	}
 	var audits int
-	if err = db.QueryRow(`SELECT COUNT(*) FROM catalog_audit WHERE entity='mod' AND entity_key='1' AND admin_id=1`).Scan(&audits); err != nil || audits != 5 {
+	if err = db.QueryRow(`SELECT COUNT(*) FROM catalog_audit WHERE entity='mod' AND entity_key='1' AND admin_id=1`).Scan(&audits); err != nil || audits != 9 {
 		t.Fatal(audits, err)
 	}
 }

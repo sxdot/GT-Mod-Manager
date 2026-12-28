@@ -559,6 +559,36 @@ button:disabled {
     border-radius: 6px;
 }
 
+/* Several pictures: a frame of one size, so the buttons stay put. */
+.gallery { position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; background: #0d1017; border-radius: 6px; overflow: hidden; }
+.gallery .mod-screenshot { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; }
+.gallery-button {
+    position: absolute;
+    top: 50%;
+    width: 44px;
+    height: 56px;
+    padding: 0 0 6px;
+    transform: translateY(-50%);
+    border: 1px solid rgba(255, 255, 255, .25);
+    border-radius: 8px;
+    background: rgba(10, 13, 20, .72);
+    color: #fff;
+    font-size: 34px;
+    line-height: 1;
+}
+.gallery-button:hover { background: rgba(41, 87, 160, .9); }
+.gallery-previous { left: 10px; }
+.gallery-next { right: 10px; }
+.gallery-count { position: absolute; right: 10px; bottom: 10px; padding: 3px 10px; border-radius: 12px; background: rgba(10, 13, 20, .72); color: #fff; font-size: 13px; }
+.gallery-count:empty { display: none; }
+
+.picture-list { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0; padding: 0; list-style: none; }
+.picture-list:empty { display: none; }
+.picture-list li { display: flex; flex-direction: column; align-items: center; width: 120px; font-size: 13px; }
+.picture-list img { width: 120px; height: 68px; border-radius: 5px; background: #0d1017; object-fit: cover; }
+.picture-list span { padding: 4px; color: var(--muted); }
+.picture-list .text-button { font-size: 13px; }
+
 #reject-dialog {
     width: min(520px, calc(100% - 2rem));
 }

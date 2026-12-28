@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"fmt"
 )
 
 type PublicMod struct {
@@ -26,6 +27,19 @@ type PublicVersion struct {
 	PCSX2         bool   `json:"pcsx2"`
 	IncludesDumps bool   `json:"includes_dumps"`
 	HasScreenshot bool   `json:"has_screenshot"`
+	Pictures      int    `json:"pictures"`
+}
+
+// PictureURLs are the addresses of the version's pictures, in order.
+func (v PublicVersion) PictureURLs() []string {
+	urls := make([]string, v.Pictures)
+	for i := range urls {
+		urls[i] = fmt.Sprintf("/api/v1/versions/%d/screenshot", v.ID)
+		if i > 0 {
+			urls[i] += fmt.Sprintf("?picture=%d", i+1)
+		}
+	}
+	return urls
 }
 
 func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMod, error) {
@@ -34,7 +48,7 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 		SELECT m.name, m.game, m.category, COALESCE(c.label,m.category), u.username, m.description,
 		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0),
 		       v.id, v.version, v.changelog, v.size_bytes, v.sha256,
-		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL,
+		       COALESCE(p.license, ''), (SELECT COUNT(*) FROM version_pictures i WHERE i.version_id = v.id),
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
 		FROM mods m
  LEFT JOIN mod_categories c ON c.slug=m.category
@@ -52,9 +66,10 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	for rows.Next() {
 		var v PublicVersion
 		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.CategoryLabel, &mod.Username, &mod.Description, &mod.Downloads,
-			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot, &v.PCSX2, &v.IncludesDumps); err != nil {
+			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.Pictures, &v.PCSX2, &v.IncludesDumps); err != nil {
 			return mod, err
 		}
+		v.HasScreenshot = v.Pictures > 0
 		mod.Versions = append(mod.Versions, v)
 	}
 	if err := rows.Err(); err != nil {

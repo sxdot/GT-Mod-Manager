@@ -33,6 +33,7 @@ type pendingVersion struct {
 	PCSX2         bool   `json:"pcsx2"`
 	IncludesDumps bool   `json:"includes_dumps"`
 	HasScreenshot bool   `json:"has_screenshot"`
+	Pictures      int    `json:"pictures"`
 	SHA256        string `json:"sha256"`
 }
 
@@ -77,7 +78,7 @@ func (a *ModerationAPI) list(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.Auth.DB.QueryContext(r.Context(), `
 		SELECT v.id, m.name, u.username, v.version, m.game, m.category,
 		       m.description, v.changelog, v.size_bytes, v.sha256,
-		       COALESCE(p.license, ''), p.screenshot_path IS NOT NULL,
+		       COALESCE(p.license, ''), (SELECT COUNT(*) FROM version_pictures i WHERE i.version_id = v.id),
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
 		FROM mod_versions v
 		JOIN mods m ON m.id = v.mod_id
@@ -97,11 +98,12 @@ func (a *ModerationAPI) list(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var v pendingVersion
 		err := rows.Scan(&v.ID, &v.Name, &v.Username, &v.Version, &v.Game, &v.Category,
-			&v.Description, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.HasScreenshot, &v.PCSX2, &v.IncludesDumps)
+			&v.Description, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.Pictures, &v.PCSX2, &v.IncludesDumps)
 		if err != nil {
 			fail(w, 500, "Could not load submissions")
 			return
 		}
+		v.HasScreenshot = v.Pictures > 0
 		entries = append(entries, v)
 	}
 	if rows.Err() != nil {
@@ -196,21 +198,19 @@ func (a *ModerationAPI) decide(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		file.Close()
-		err = tx.QueryRowContext(ctx, `
-			SELECT screenshot_path, screenshot_size FROM version_presentation
-			WHERE version_id = ? AND screenshot_path IS NOT NULL
-		`, id).Scan(&key, &size)
-		if err == nil {
-			file, err = openStoredArchive(a.Downloads.DataDir, key, size)
+		pictures, err := versionPictures(ctx, tx, id)
+		if err != nil {
+			fail(w, 500, "Could not check screenshot")
+			return
+		}
+		for _, picture := range pictures {
+			file, err = openStoredArchive(a.Downloads.DataDir, picture.key, picture.size)
 			if err != nil {
 				log.Printf("Moderation screenshot unavailable for version %d: %v", id, err)
 				fail(w, 409, "Screenshot unavailable for approval")
 				return
 			}
 			file.Close()
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			fail(w, 500, "Could not check screenshot")
-			return
 		}
 	}
 

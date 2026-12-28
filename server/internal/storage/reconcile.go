@@ -39,7 +39,7 @@ func (m *Manager) Reconcile(ctx context.Context, db *sql.DB) (int, error) {
 
 func (m *Manager) reconcile(ctx context.Context, db *sql.DB) (int, error) {
 	rows, err := db.QueryContext(ctx, "SELECT storage_path, size_bytes FROM mod_versions "+
-		"UNION ALL SELECT screenshot_path, screenshot_size FROM version_presentation WHERE screenshot_path IS NOT NULL")
+		"UNION ALL SELECT path, size FROM version_pictures")
 	if err != nil {
 		return 0, err
 	}

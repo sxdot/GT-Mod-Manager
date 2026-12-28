@@ -322,6 +322,47 @@ const accountTests = {
         await page.locator("#submissions-link").waitFor();
         assert.equal(page.url(), site + "/mod-manager");
     },
+    async "several pictures"(page) {
+        await page.goto(site + "/mod-manager/submissions");
+        const card = page.locator("#submissions-list article", { hasText: "Ferrari F40 160" });
+        const picture = { name: "a.png", mimeType: "image/png", buffer: await page.screenshot() };
+        const edit = async () => {
+            await card.getByRole("button", { name: "Edit" }).click();
+            await page.locator("#edit-dialog[open]").waitFor();
+        };
+        const save = async () => {
+            await page.locator("#edit-save").click();
+            await page.locator("#edit-dialog").waitFor({ state: "hidden" });
+            await card.waitFor();
+        };
+        const tiles = page.locator("#edit-pictures li");
+        await edit();
+        await page.locator("#edit-screenshot").setInputFiles([picture, picture]);
+        await page.locator("#edit-screenshot").setInputFiles([picture, picture, picture, picture]);
+        assert.equal(await tiles.count(), 5);
+        await page.getByText("at most 5 pictures").waitFor();
+        await save();
+        await edit();
+        assert.equal(await tiles.count(), 5);
+        await tiles.nth(4).getByRole("button", { name: "Put" }).click();
+        await tiles.nth(4).getByRole("button", { name: "Remove" }).click();
+        await tiles.nth(3).getByRole("button", { name: "Remove" }).click();
+        await save();
+        await page.goto(site + "/mods/gt4r/mod-160");
+        const gallery = page.locator(".gallery");
+        const shown = async number => {
+            await gallery.getByText(number + " / 3").waitFor();
+            assert.equal(await gallery.locator("img:visible").count(), 1);
+            await page.waitForFunction(() => document.querySelector(".gallery img:not([hidden])").naturalWidth > 0);
+        };
+        await shown(1);
+        await gallery.getByRole("button", { name: "Next picture" }).click();
+        await shown(2);
+        await gallery.getByRole("button", { name: "Previous picture" }).click();
+        await gallery.getByRole("button", { name: "Previous picture" }).click();
+        await shown(3);
+        await page.goto(site + "/mod-manager");
+    },
     async "My submissions"(page) {
         await page.locator("#submissions-link").click();
         await page.waitForURL("**/mod-manager/submissions");

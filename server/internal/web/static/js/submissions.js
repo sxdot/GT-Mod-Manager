@@ -100,17 +100,14 @@ const editForm = document.getElementById("edit-form");
 const editError = document.getElementById("edit-error");
 const editSave = document.getElementById("edit-save");
 const editCancel = document.getElementById("edit-cancel");
-const editPreview = document.getElementById("edit-preview");
-const editScreenshot = document.getElementById("edit-screenshot");
-const editRemovePicture = document.getElementById("edit-remove-picture");
+const editPictures = picturePicker(document.getElementById("edit-screenshot"), document.getElementById("edit-pictures"),
+    document.getElementById("edit-pictures-error"), () => ({ count: ownMod.max_pictures, bytes: ownMod.max_screenshot_bytes }));
 const deleteDialog = document.getElementById("delete-dialog");
 const deleteError = document.getElementById("delete-error");
 const deleteConfirm = document.getElementById("delete-confirm");
 const deleteCancel = document.getElementById("delete-cancel");
 let ownMod = null;
 let ownBusy = false;
-let removePicture = false;
-let previewURL = "";
 
 // The list may be old, so both dialogs start from the mod as it is now.
 async function openOwnMod(submission, button, show) {
@@ -140,37 +137,11 @@ function setOwnBusy(busy) {
 editCancel.addEventListener("click", () => editDialog.close());
 deleteCancel.addEventListener("click", () => deleteDialog.close());
 
-function showPicture() {
-    URL.revokeObjectURL(previewURL);
-    previewURL = "";
-    const file = editScreenshot.files[0];
-    const saved = ownMod.has_screenshot && !removePicture;
-    if (file) {
-        previewURL = URL.createObjectURL(file);
-        editPreview.src = previewURL;
-    } else if (saved) {
-        editPreview.src = "/api/v1/me/submissions/" + ownMod.id + "/screenshot?r=" + ownMod.revision;
-    } else {
-        editPreview.removeAttribute("src");
-    }
-    editPreview.hidden = !file && !saved;
-    editRemovePicture.hidden = editPreview.hidden;
-}
-editScreenshot.addEventListener("change", showPicture);
-editRemovePicture.addEventListener("click", () => {
-    editScreenshot.value = "";
-    removePicture = true;
-    showPicture();
-});
-editDialog.addEventListener("close", () => {
-    URL.revokeObjectURL(previewURL);
-    previewURL = "";
-});
+editDialog.addEventListener("close", () => editPictures.set([]));
 
 function showEdit() {
     editForm.reset();
     editError.textContent = "";
-    removePicture = false;
     const category = editForm.elements.category;
     category.querySelectorAll("[data-retired]").forEach(option => option.remove());
     if (![...category.options].some(option => option.value === ownMod.category)) {
@@ -185,7 +156,9 @@ function showEdit() {
     document.getElementById("edit-info").textContent = gameName(ownMod.game) + " · version " + ownMod.version + ". " +
         (ownMod.versions > 1 ? "Name, category and description apply to all " + ownMod.versions + " versions of this mod. " : "") +
         (ownMod.status === "approved" ? "Changes show on the website as soon as you save." : "");
-    showPicture();
+    editPictures.set(Array.from({ length: ownMod.pictures }, (_, i) => ({
+        keep: i + 1, url: "/api/v1/me/submissions/" + ownMod.id + "/screenshot?picture=" + (i + 1) + "&r=" + ownMod.revision
+    })));
     editDialog.showModal();
     editDialog.scrollTop = 0;
 }
@@ -195,7 +168,7 @@ editForm.addEventListener("submit", async event => {
     if (ownBusy) return;
     editError.textContent = "";
     const value = field => editForm.elements[field].value.trim();
-    const metadata = { revision: ownMod.revision, remove_screenshot: removePicture };
+    const metadata = { revision: ownMod.revision, pictures: editPictures.items().map(item => item.file ? { size: item.file.size } : { keep: item.keep }) };
     const encoder = new TextEncoder();
     for (const [field, limit] of [["name", 120], ["description", 8000], ["changelog", 4000], ["license", 160], ["version", 40], ["category", 80]]) {
         metadata[field] = value(field);
@@ -203,11 +176,6 @@ editForm.addEventListener("submit", async event => {
             editError.textContent = "Shorten the " + field + " to " + limit + " bytes.";
             return;
         }
-    }
-    const picture = editScreenshot.files[0];
-    if (picture && (picture.size < 1 || picture.size > ownMod.max_screenshot_bytes || !/\.(jpe?g|png)$/i.test(picture.name))) {
-        editError.textContent = "Choose a JPEG or PNG picture up to " + formatBytes(ownMod.max_screenshot_bytes) + ".";
-        return;
     }
     const prefix = encoder.encode(JSON.stringify(metadata));
     setOwnBusy(true);
@@ -219,7 +187,7 @@ editForm.addEventListener("submit", async event => {
                 "X-GTMods-Edit": "1",
                 "X-GTMods-Metadata-Length": String(prefix.length)
             },
-            body: new Blob(picture ? [prefix, picture] : [prefix])
+            body: new Blob([prefix, ...editPictures.files()])
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Could not save the changes.");

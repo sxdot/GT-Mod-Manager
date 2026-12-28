@@ -192,6 +192,7 @@ func TestUploadIntegration(t *testing.T) {
 		return data
 	}
 
+	pictureLengths := "" // for more than one picture
 	sendWithImage := func(path string, prefix, screenshot, body []byte, session, origin, contentType string) (int, string) {
 		t.Helper()
 		req, err := http.NewRequest(http.MethodPost, server.URL+path, bytes.NewReader(bytes.Join([][]byte{prefix, screenshot, body}, nil)))
@@ -203,6 +204,9 @@ func TestUploadIntegration(t *testing.T) {
 		req.Header.Set("X-GTMods-Metadata-Length", strconv.Itoa(len(prefix)))
 		if len(screenshot) > 0 {
 			req.Header.Set("X-GTMods-Screenshot-Length", strconv.Itoa(len(screenshot)))
+			if pictureLengths != "" {
+				req.Header.Set("X-GTMods-Screenshot-Length", pictureLengths)
+			}
 		}
 		req.Header.Set("X-GTMods-Upload", "1")
 		req.Header.Set("Origin", origin)
@@ -537,14 +541,24 @@ func TestUploadIntegration(t *testing.T) {
 	t.Run("VersionPresentation", func(t *testing.T) {
 		const path = "/api/v1/mods/1/versions"
 		const prefix = `{"version":"1.2","license":"MIT <example>"}`
-		var screenshot bytes.Buffer
+		var screenshot, wide bytes.Buffer
+		if err := png.Encode(&wide, image.NewRGBA(image.Rect(0, 0, 16, 6))); err != nil {
+			t.Fatal(err)
+		}
 		if err := png.Encode(&screenshot, image.NewRGBA(image.Rect(0, 0, 8, 6))); err != nil {
 			t.Fatal(err)
 		}
 		if status, body := sendWithImage(path, []byte(prefix), []byte("<svg/>"), validZIP, token, origin, uploadContentType); status != 422 {
 			t.Fatalf("expected invalid image rejection, got %d: %s", status, body)
 		}
-		status, body := sendWithImage(path, []byte(prefix), screenshot.Bytes(), validZIP, token, origin, uploadContentType)
+		pictureLengths = "1,1,1,1,1,1"
+		if status, body := sendWithImage(path, []byte(prefix), []byte("sixpic"), validZIP, token, origin, uploadContentType); status != 400 {
+			t.Fatalf("expected six pictures to be refused, got %d: %s", status, body)
+		}
+		pictureLengths = fmt.Sprintf("%d,%d", screenshot.Len(), wide.Len())
+		both := append(bytes.Clone(screenshot.Bytes()), wide.Bytes()...)
+		status, body := sendWithImage(path, []byte(prefix), both, validZIP, token, origin, uploadContentType)
+		pictureLengths = ""
 		if status != 201 {
 			t.Fatalf("expected version with screenshot, got %d: %s", status, body)
 		}
@@ -568,6 +582,7 @@ func TestUploadIntegration(t *testing.T) {
 		}
 		public := fmt.Sprintf("/api/v1/versions/%d/screenshot", result.ID)
 		admin := fmt.Sprintf("/api/v1/admin/submissions/%d/screenshot", result.ID)
+		wantWidth := 8
 		check := func(path string, session string, want int) {
 			t.Helper()
 			req, err := http.NewRequest("GET", server.URL+path, nil)
@@ -587,7 +602,7 @@ func TestUploadIntegration(t *testing.T) {
 			}
 			if want == 200 {
 				cfg, err := jpeg.DecodeConfig(res.Body)
-				if err != nil || cfg.Width != 8 || cfg.Height != 6 || res.Header.Get("Content-Type") != "image/jpeg" {
+				if err != nil || cfg.Width != wantWidth || cfg.Height != 6 || res.Header.Get("Content-Type") != "image/jpeg" {
 					t.Fatalf("expected normalized JPEG, got %+v: %v", cfg, err)
 				}
 			}
@@ -600,13 +615,17 @@ func TestUploadIntegration(t *testing.T) {
 		}
 		check(public, "", 200)
 		check(admin, adminToken, 404)
+		wantWidth = 16
+		check(public+"?picture=2", "", 200)
+		check(public+"?picture=3", "", 404)
+		check(public+"?picture=x", "", 404)
 		res, err := client.Get(server.URL + "/mods/gt4r/test-textures")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer res.Body.Close()
 		page, err := io.ReadAll(res.Body)
-		if err != nil || !strings.Contains(string(page), "MIT &lt;example&gt;") || !strings.Contains(string(page), public) {
+		if err != nil || !strings.Contains(string(page), "MIT &lt;example&gt;") || !strings.Contains(string(page), public+"?picture=2") || !strings.Contains(string(page), "gallery-next") {
 			t.Fatalf("public mod page missing escaped license or screenshot: %v", err)
 		}
 	})
