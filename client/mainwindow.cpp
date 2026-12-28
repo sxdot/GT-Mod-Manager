@@ -88,7 +88,7 @@ struct CatalogEntry {
     // The game whose mods folder it is (or goes) in, when that is settled: specii for a GT4 Revisited mod (game gt4r, as
     // the site and the installer's key have it) in GT4 SpecII Revisited's own folder.
     QString target;
-    bool screenshot = false;
+    int pictures = 0;
     bool pcsx2 = false;
     bool includesDumps = false;
 
@@ -113,7 +113,9 @@ void setRelease(CatalogEntry &entry, const QJsonObject &object)
     entry.version = object.value(QStringLiteral("version")).toString();
     entry.changelog = object.value(QStringLiteral("changelog")).toString();
     entry.license = object.value(QStringLiteral("license")).toString();
-    entry.screenshot = object.value(QStringLiteral("has_screenshot")).toBool();
+    // A site from before there could be several only says whether there is one.
+    entry.pictures = object.value(QStringLiteral("has_screenshot")).toBool()
+        ? qBound(1, object.value(QStringLiteral("pictures")).toInt(1), 20) : 0;
     entry.pcsx2 = object.value(QStringLiteral("pcsx2")).toBool();
     entry.includesDumps = object.value(QStringLiteral("includes_dumps")).toBool();
 }
@@ -809,10 +811,33 @@ private:
         meta_->setWordWrap(true);
         layout->addWidget(title_);
         layout->addWidget(meta_);
-        screenshot_ = label({}, "screenshot", panel);
+        pictures_ = new QWidget(panel);
+        auto *pictureRow = new QHBoxLayout(pictures_);
+        pictureRow->setContentsMargins(0, 0, 0, 0);
+        screenshot_ = label({}, "screenshot", pictures_);
         screenshot_->setAlignment(Qt::AlignCenter);
+        screenshot_->setMinimumWidth(1); // the panel can still be made narrower than the picture
+        auto pictureButton = [this](const QString &text, const char *name, const QString &description, int step) {
+            auto *button = new QPushButton(text, pictures_);
+            button->setObjectName(QLatin1String(name));
+            button->setAccessibleName(description);
+            button->setToolTip(description);
+            button->setFixedWidth(pictureButtonWidth);
+            connect(button, &QPushButton::clicked, this, [this, step] { showPicture(picture_ + step); });
+            return button;
+        };
+        previousPicture_ = pictureButton(QStringLiteral("‹"), "previousPicture", QStringLiteral("Previous picture"), -1);
+        nextPicture_ = pictureButton(QStringLiteral("›"), "nextPicture", QStringLiteral("Next picture"), 1);
+        pictureRow->addWidget(previousPicture_);
+        pictureRow->addWidget(screenshot_, 1);
+        pictureRow->addWidget(nextPicture_);
+        pictureCount_ = label({}, "pictureCount", panel);
+        pictureCount_->setAlignment(Qt::AlignCenter);
         screenshot_->hide();
-        layout->addWidget(screenshot_);
+        pictures_->hide();
+        pictureCount_->hide();
+        layout->addWidget(pictures_);
+        layout->addWidget(pictureCount_);
         details_ = new QPlainTextEdit(panel);
         details_->setObjectName(QStringLiteral("modDetails"));
         details_->setReadOnly(true);
@@ -1322,35 +1347,82 @@ private:
 
     void showScreenshot(const CatalogEntry *release)
     {
+        stopPicture();
+        loadedPictures_.clear();
+        screenshot_->clear();
+        screenshot_->hide();
+        pictures_->hide();
+        pictureCount_->hide();
+        pictureRelease_ = release ? release->id : 0;
+        pictureTotal_ = release ? release->pictures : 0;
+        if (pictureTotal_ > 0)
+            showPicture(0);
+    }
+
+    void stopPicture()
+    {
         auto *previous = screenshotReply_;
         screenshotReply_ = nullptr;
         if (previous)
             previous->abort();
-        screenshot_->clear();
-        screenshot_->hide();
-        if (!release || !release->screenshot)
+    }
+
+    // The previous picture stays until the next one is here.
+    void showPicture(int index)
+    {
+        if (pictureTotal_ < 1)
             return;
-        screenshotReply_ = get(endpoint(QStringLiteral("/api/v1/versions/%1/screenshot").arg(release->id)));
+        stopPicture();
+        picture_ = (index + pictureTotal_) % pictureTotal_;
+        const bool several = pictureTotal_ > 1;
+        previousPicture_->setVisible(several);
+        nextPicture_->setVisible(several);
+        pictureCount_->setVisible(several);
+        pictureCount_->setText(QStringLiteral("%1 / %2").arg(picture_ + 1).arg(pictureTotal_));
+        if (several)
+            pictures_->show();
+        if (loadedPictures_.contains(picture_)) {
+            setPicture(loadedPictures_.value(picture_));
+            return;
+        }
+        QUrl url = endpoint(QStringLiteral("/api/v1/versions/%1/screenshot").arg(pictureRelease_));
+        if (picture_ > 0)
+            url.setQuery(QStringLiteral("picture=%1").arg(picture_ + 1));
+        screenshotReply_ = get(url);
         readResponse(screenshotReply_, 4 * 1024 * 1024, [this](QNetworkReply *reply, const QByteArray &data) {
             if (screenshotReply_ != reply)
                 return;
             screenshotReply_ = nullptr;
-            if (reply->error() != QNetworkReply::NoError)
-                return;
-            QBuffer buffer;
-            buffer.setData(data);
-            buffer.open(QIODevice::ReadOnly);
-            QImageReader image(&buffer, "jpeg");
-            const QSize size = image.size();
-            if (!size.isValid() || size.width() > 4096 || size.height() > 4096)
-                return;
-            image.setScaledSize(size.scaled(qMax(150, screenshot_->width()), 160, Qt::KeepAspectRatio));
-            const auto pixmap = QPixmap::fromImage(image.read());
-            if (!pixmap.isNull()) {
-                screenshot_->setPixmap(pixmap);
-                screenshot_->show();
+            QPixmap pixmap;
+            if (reply->error() == QNetworkReply::NoError) {
+                QBuffer buffer;
+                buffer.setData(data);
+                buffer.open(QIODevice::ReadOnly);
+                QImageReader image(&buffer, "jpeg");
+                const QSize size = image.size();
+                if (size.isValid() && size.width() <= 4096 && size.height() <= 4096) {
+                    const int buttons = pictureTotal_ > 1 ? 2 * (pictureButtonWidth + pictures_->layout()->spacing()) : 0;
+                    image.setScaledSize(size.scaled(qMax(150, details_->width() - buttons), 160, Qt::KeepAspectRatio));
+                    pixmap = QPixmap::fromImage(image.read());
+                }
             }
+            if (!pixmap.isNull())
+                loadedPictures_.insert(picture_, pixmap);
+            setPicture(pixmap);
         });
+    }
+
+    void setPicture(const QPixmap &pixmap)
+    {
+        if (pixmap.isNull()) {
+            // The counter must not name a picture that is not the one shown.
+            screenshot_->setText(pictureTotal_ > 1 ? QStringLiteral("This picture could not be loaded.") : QString());
+            screenshot_->setVisible(pictureTotal_ > 1);
+            return;
+        }
+        screenshot_->setPixmap(pixmap);
+        screenshot_->show();
+        pictures_->show();
     }
 
     // A set the app converted from a disc (gt4-disc-cars-<serial>, gt4-disc-courses-<serial>), or one the player renamed
@@ -3009,7 +3081,16 @@ private:
     AccountPanel::Stats stats_;
     QLabel *title_;
     QLabel *meta_;
+    QWidget *pictures_;
     QLabel *screenshot_;
+    QLabel *pictureCount_;
+    QPushButton *previousPicture_;
+    QPushButton *nextPicture_;
+    static constexpr int pictureButtonWidth = 40;
+    qint64 pictureRelease_ = 0; // whose pictures are shown, how many there are and which one it is
+    int pictureTotal_ = 0;
+    int picture_ = 0;
+    QHash<int, QPixmap> loadedPictures_;
     QPlainTextEdit *details_;
     QComboBox *versions_;
     QPushButton *more_;

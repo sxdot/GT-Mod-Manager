@@ -7,7 +7,9 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QImage>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTcpServer>
@@ -34,6 +36,19 @@ int main(int argc, char **argv) {
     QFile file(zipPath);
     if (!file.open(QIODevice::WriteOnly) || file.write(zip) != zip.size()) return 1;
     file.close();
+    QByteArray pictureBytes, pictureLengths;
+    QStringList picturePaths;
+    for (int width : {20, 30}) {
+        const QString path = temp.filePath(QStringLiteral("picture%1.png").arg(width));
+        QImage image(width, 10, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        QFile saved(path);
+        if (!image.save(path) || !saved.open(QIODevice::ReadOnly)) return 1;
+        const QByteArray data = saved.readAll();
+        pictureLengths += (pictureLengths.isEmpty() ? "" : ",") + QByteArray::number(data.size());
+        pictureBytes += data;
+        picturePaths += path;
+    }
     // Exercise prefix/archive boundaries, rewinds and EOF without a network.
     UploadBody body(QByteArrayLiteral("metadata"), zipPath);
     if (!body.start() || body.read(3) != "met" || body.readAll() != QByteArray("adata") + zip ||
@@ -70,7 +85,7 @@ int main(int argc, char **argv) {
                 if (!loggedIn || !headers.contains("fixture_session=local")) failed = true;
                 response = R"({"username":"fixture","role":"contributor"})";
             } else if (first.startsWith("GET /api/v1/mods/upload ")) {
-                response = R"({"max_archive_bytes":8388608,"max_screenshot_bytes":4194304})";
+                response = R"({"max_archive_bytes":8388608,"max_screenshot_bytes":4194304,"max_screenshots":5})";
             } else if (first.startsWith("GET /api/v1/categories ")) {
                 response = R"([{"slug":"cars","label":"Cars","active":true},{"slug":"old","label":"Old","active":false}])";
             } else if (first.startsWith("POST /api/v1/mods/upload ")) {
@@ -81,8 +96,9 @@ int main(int argc, char **argv) {
                 if (!headers.contains("fixture_session=local") || !headers.toLower().contains("x-gtmods-upload: 1") ||
                     !headers.contains("application/vnd.gtmods.upload") || meta.value("name").toString() != "Fixture car" ||
                     meta.value("slug").toString() != "fixture-car" || meta.value("category").toString() != "cars" ||
-                    meta.value("version").toString() != "1.0" || payload.mid(metaLength) != zip) failed = true;
-                if (failed) qCritical() << "Upload framing failed:" << headers << meta << payload.mid(metaLength);
+                    meta.value("version").toString() != "1.0" || payload.mid(metaLength) != pictureBytes + zip ||
+                    !headers.toLower().contains("x-gtmods-screenshot-length: " + pictureLengths + "\r")) failed = true;
+                if (failed) qCritical() << "Upload framing failed:" << headers << meta << payload.size() - metaLength;
                 uploadReceived = true; code = 201; response = R"({"status":"pending"})";
             } else if (first.startsWith("POST /api/v1/auth/logout ")) {
                 loggedIn = false; logoutReceived = true; response = "{}";
@@ -115,6 +131,10 @@ int main(int argc, char **argv) {
                 upload->findChild<QLineEdit *>(QStringLiteral("uploadSlug"))->setText("fixture-car");
                 upload->findChild<QLineEdit *>(QStringLiteral("uploadVersion"))->setText("1.0");
                 upload->findChild<QLineEdit *>(QStringLiteral("uploadArchive"))->setText(zipPath);
+                auto *pictures = upload->findChild<QListWidget *>(QStringLiteral("uploadPictures"));
+                pictures->clear();
+                for (const auto &path : picturePaths)
+                    (new QListWidgetItem(path, pictures))->setData(Qt::UserRole, path);
                 if (!shotDir.isEmpty()) upload->grab().save(shotDir + QStringLiteral("/upload.png"));
                 submit->click();
             }

@@ -91,7 +91,7 @@ and password. Passwords are never stored, and the session ends when the app clos
 
 Upload opens Settings if login is needed, then offers the website's complete new-mod
 form: name, URL slug, game, active category, description, version, changelog, package
-format, optional license and screenshot, and ZIP. Categories and upload limits come
+format, optional license and up to five pictures, and ZIP. Categories and upload limits come
 from the site. The app streams the archive, shows progress, supports cancellation,
 and reports pending administrator approval. Website upload permissions still apply.
 Listings, screenshots and mod downloads use https://gtmods.site by default; the

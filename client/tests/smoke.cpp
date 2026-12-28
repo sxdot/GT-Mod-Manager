@@ -71,6 +71,14 @@ int main(int argc, char **argv)
         qCritical() << "Could not generate a JPEG for the screenshot test.";
         return 1;
     }
+    QImage secondPicture(20, 40, QImage::Format_RGB32);
+    secondPicture.fill(QColor(QStringLiteral("#ff4242")));
+    QByteArray secondScreenshot;
+    QBuffer secondBuffer(&secondScreenshot);
+    if (!secondBuffer.open(QIODevice::WriteOnly) || !secondPicture.save(&secondBuffer, "JPEG")) {
+        qCritical() << "Could not generate the second picture.";
+        return 1;
+    }
     const QByteArray catalog = "[{\"id\":1,\"size_bytes\":" + QByteArray::number(payload.size()) +
         ",\"sha256\":\"" + digest +
         "\",\"name\":\"Desktop test\",\"slug\":\"desktop-test\",\"game\":\"gt4r\",\"category\":\"cars\",\"version\":\"1.0\"}]";
@@ -95,9 +103,11 @@ int main(int argc, char **argv)
             } else if (request.startsWith("GET /api/v1/mods/gt4r/desktop-test")) {
                 content = "{\"description\":\"Native mod details\",\"username\":\"author\",\"versions\":["
                     "{\"id\":1,\"version\":\"1.0\",\"size_bytes\":" + QByteArray::number(payload.size()) +
-                    ",\"sha256\":\"" + digest + "\",\"changelog\":\"Initial release\",\"license\":\"MIT\",\"has_screenshot\":true},"
+                    ",\"sha256\":\"" + digest + "\",\"changelog\":\"Initial release\",\"license\":\"MIT\",\"has_screenshot\":true,\"pictures\":2},"
                     "{\"id\":2,\"version\":\"0.9\",\"changelog\":\"Beta release\"}]}";
-            } else if (request.startsWith("GET /api/v1/versions/1/screenshot")) {
+            } else if (request.startsWith("GET /api/v1/versions/1/screenshot?picture=2 ")) {
+                content = secondScreenshot;
+            } else if (request.startsWith("GET /api/v1/versions/1/screenshot ")) {
                 content = screenshot;
             } else if (request.startsWith("GET /api/v1/versions/1/download")) {
                 content = payload;
@@ -134,8 +144,37 @@ int main(int argc, char **argv)
         qCritical() << "The release screenshot did not load.";
         return 1;
     }
+    // The first picture is wide and the second tall.
+    auto *pictureCount = window->findChild<QLabel *>(QStringLiteral("pictureCount"));
+    auto *nextPicture = window->findChild<QPushButton *>(QStringLiteral("nextPicture"));
+    auto *previousPicture = window->findChild<QPushButton *>(QStringLiteral("previousPicture"));
+    const auto shows = [&](const QString &count, bool tall) {
+        return waitFor([&] {
+            const QSize size = image->pixmap().size();
+            return pictureCount->text() == count && !size.isEmpty() && (size.height() > size.width()) == tall;
+        });
+    };
+    if (!pictureCount || !nextPicture || !previousPicture || !shows(QStringLiteral("1 / 2"), false)) {
+        qCritical() << "The first of two pictures is not shown.";
+        return 1;
+    }
+    nextPicture->click();
+    if (!shows(QStringLiteral("2 / 2"), true)) {
+        qCritical() << "The next picture did not load.";
+        return 1;
+    }
+    nextPicture->click();
+    if (!shows(QStringLiteral("1 / 2"), false)) {
+        qCritical() << "The pictures do not go around.";
+        return 1;
+    }
+    previousPicture->click();
+    if (!shows(QStringLiteral("2 / 2"), true)) {
+        qCritical() << "The previous picture is not shown.";
+        return 1;
+    }
     versions->setCurrentIndex(1);
-    if (!details->toPlainText().contains(QStringLiteral("Beta release")) || !image->isHidden()) {
+    if (!details->toPlainText().contains(QStringLiteral("Beta release")) || !image->isHidden() || !pictureCount->isHidden() || nextPicture->isVisible()) {
         qCritical() << "Changing versions did not update the changelog.";
         return 1;
     }

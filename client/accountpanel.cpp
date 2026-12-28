@@ -3,19 +3,23 @@
 #include "theme.h"
 
 #include <QBuffer>
+#include <QByteArrayList>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QPlainTextEdit>
@@ -34,6 +38,26 @@ namespace {
 constexpr qint64 archiveLimit = 8LL << 30;
 constexpr qint64 screenshotLimit = 4LL << 20;
 constexpr qint64 responseLimit = 256LL << 10;
+
+// Reads a picture to upload. Returns what is wrong with it, or nothing.
+QString readPicture(const QString &path, qint64 limit, QByteArray &data, QImage *preview = nullptr) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() < 1 || file.size() > limit)
+        return QStringLiteral("Choose readable JPEG or PNG pictures within the server's size limit.");
+    data = file.read(limit + 1);
+    if (data.size() != file.size()) return QStringLiteral("Could not read the complete picture.");
+    QBuffer buffer(&data); buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    const QSize size = reader.size();
+    if ((reader.format() != "jpeg" && reader.format() != "png") || size.width() < 1 || size.height() < 1 || size.width() > 4096 || size.height() > 4096 || qint64(size.width()) * size.height() > 4096LL * 2160)
+        return QStringLiteral("Choose JPEG or PNG pictures up to 4096 pixels per side and 8.8 megapixels.");
+    if (preview) {
+        reader.setScaledSize(size.scaled(QSize(120, 68), Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
+        *preview = reader.read();
+        if (preview->isNull()) return QStringLiteral("Could not read the picture.");
+    }
+    return {};
+}
 
 QLabel *message(const QString &text, QWidget *parent) {
     auto *label = new QLabel(text, parent);
@@ -332,7 +356,7 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     });
     auto *license = line(QStringLiteral("License (optional)"), QStringLiteral("uploadLicense"), 160);
     license->setPlaceholderText(QStringLiteral("For example, MIT or All rights reserved"));
-    auto pick = [&](const QString &title, const QString &objectName, const QString &filter, bool optional) {
+    auto pick = [&](const QString &title, const QString &objectName, const QString &filter) {
         auto *row = new QWidget(fields);
         auto *box = new QVBoxLayout(row);
         box->setContentsMargins(0, 0, 0, 0);
@@ -345,17 +369,30 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
             const QString selected = QFileDialog::getOpenFileName(&dialog, title, {}, filter);
             if (!selected.isEmpty()) path->setText(selected);
         });
-        if (optional) {
-            auto *clear = new QPushButton(QStringLiteral("Remove screenshot"), row);
-            box->addWidget(clear);
-            connect(clear, &QPushButton::clicked, path, &QLineEdit::clear);
-        }
         form->addRow(title, row);
         return path;
     };
-    auto *screenshot = pick(QStringLiteral("Screenshot (optional)"), QStringLiteral("uploadScreenshot"), QStringLiteral("Images (*.jpg *.jpeg *.png)"), true);
-    form->addRow(message(QStringLiteral("JPEG or PNG; up to 4 MiB, 4096 pixels per side and 8.8 megapixels."), fields));
-    auto *archive = pick(QStringLiteral("Mod ZIP"), QStringLiteral("uploadArchive"), QStringLiteral("ZIP archives (*.zip)"), false);
+    // The pictures in order, each with its file's path.
+    auto *pictureRow = new QWidget(fields);
+    auto *pictureBox = new QVBoxLayout(pictureRow);
+    pictureBox->setContentsMargins(0, 0, 0, 0);
+    auto *pictures = new QListWidget(pictureRow);
+    pictures->setObjectName(QStringLiteral("uploadPictures"));
+    pictures->setAccessibleName(QStringLiteral("Pictures to upload"));
+    pictures->setIconSize(QSize(120, 68));
+    pictures->setFixedHeight(168);
+    pictures->hide();
+    auto *addPictures = new QPushButton(QStringLiteral("Add pictures…"), pictureRow);
+    auto *firstPicture = new QPushButton(QStringLiteral("Put first"), pictureRow);
+    auto *removePicture = new QPushButton(QStringLiteral("Remove picture"), pictureRow);
+    auto *pictureActions = new QHBoxLayout;
+    pictureActions->addWidget(firstPicture); pictureActions->addWidget(removePicture);
+    pictureBox->addWidget(pictures); pictureBox->addWidget(addPictures); pictureBox->addLayout(pictureActions);
+    firstPicture->hide(); removePicture->hide();
+    form->addRow(QStringLiteral("Pictures (optional)"), pictureRow);
+    auto *pictureHelp = message(QStringLiteral("JPEG or PNG; up to 4 MiB, 4096 pixels per side and 8.8 megapixels each."), fields);
+    form->addRow(pictureHelp);
+    auto *archive = pick(QStringLiteral("Mod ZIP"), QStringLiteral("uploadArchive"), QStringLiteral("ZIP archives (*.zip)"));
     layout->addWidget(fields);
     auto *status = message(QStringLiteral("Checking your account and upload limits…"), content);
     status->setObjectName(QStringLiteral("uploadStatus"));
@@ -372,12 +409,50 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     outer->addWidget(buttons);
     struct State {
         qint64 maxArchive = 0, maxScreenshot = 0;
+        int maxPictures = 1;
         int pending = 3;
         QString error;
         bool canceled = false;
         QPointer<QNetworkReply> active;
     };
     auto state = std::make_shared<State>();
+    auto pictureButtons = [=] {
+        const int row = pictures->currentRow();
+        pictures->setVisible(pictures->count() > 0);
+        firstPicture->setVisible(pictures->count() > 1);
+        removePicture->setVisible(pictures->count() > 0);
+        firstPicture->setEnabled(row > 0);
+        removePicture->setEnabled(row >= 0);
+    };
+    connect(pictures, &QListWidget::currentRowChanged, fields, pictureButtons);
+    connect(addPictures, &QPushButton::clicked, &dialog, [=, &dialog] {
+        const QStringList paths = QFileDialog::getOpenFileNames(&dialog, QStringLiteral("Add pictures"), {}, QStringLiteral("Images (*.jpg *.jpeg *.png)"));
+        if (!paths.isEmpty()) status->clear();
+        for (const QString &path : paths) {
+            if (pictures->count() >= state->maxPictures) {
+                status->setText(QStringLiteral("A mod can have at most %1 picture(s).").arg(state->maxPictures));
+                break;
+            }
+            QByteArray data;
+            QImage preview;
+            const QString problem = readPicture(path, state->maxScreenshot, data, &preview);
+            if (!problem.isEmpty()) { status->setText(problem); continue; }
+            auto *item = new QListWidgetItem(QIcon(QPixmap::fromImage(preview)), QFileInfo(path).fileName(), pictures);
+            item->setData(Qt::UserRole, path);
+            pictures->setCurrentItem(item);
+        }
+        pictureButtons();
+    });
+    connect(firstPicture, &QPushButton::clicked, fields, [=] {
+        if (pictures->currentRow() < 1) return;
+        pictures->insertItem(0, pictures->takeItem(pictures->currentRow()));
+        pictures->setCurrentRow(0);
+        pictureButtons();
+    });
+    connect(removePicture, &QPushButton::clicked, fields, [=] {
+        delete pictures->takeItem(pictures->currentRow());
+        pictureButtons();
+    });
     auto ready = [state, status, submit] {
         if (--state->pending) return;
         if (state->error.isEmpty() && state->maxArchive > 0) {
@@ -395,10 +470,13 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
         }
         ready();
     });
-    json(QStringLiteral("/api/v1/mods/upload"), &dialog, [state, ready](int, const QJsonObject &limits, const QString &error) {
+    json(QStringLiteral("/api/v1/mods/upload"), &dialog, [state, ready, pictureHelp](int, const QJsonObject &limits, const QString &error) {
         if (!error.isEmpty()) state->error = error;
         state->maxArchive = std::min(archiveLimit, limits.value(QStringLiteral("max_archive_bytes")).toInteger());
         state->maxScreenshot = std::min(screenshotLimit, limits.value(QStringLiteral("max_screenshot_bytes")).toInteger());
+        state->maxPictures = qBound(1, limits.value(QStringLiteral("max_screenshots")).toInt(1), 20);
+        if (state->maxPictures > 1)
+            pictureHelp->setText(QStringLiteral("Up to %1 pictures. JPEG or PNG; up to 4 MiB, 4096 pixels per side and 8.8 megapixels each. The first one is also shown in the website's lists.").arg(state->maxPictures));
         ready();
     });
     json(QStringLiteral("/api/v1/categories"), &dialog, [state, ready, category](int, const QJsonObject &result, const QString &error) {
@@ -428,32 +506,29 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
         if (format->currentData() == QStringLiteral("pcsx2") && category->currentData() != QStringLiteral("textures")) {
             status->setText(QStringLiteral("PCSX2 texture packs must use the Textures category.")); return;
         }
-        QByteArray picture;
-        if (!screenshot->text().isEmpty()) {
-            QFile image(screenshot->text());
-            if (!image.open(QIODevice::ReadOnly) || image.size() < 1 || image.size() > state->maxScreenshot) {
-                status->setText(QStringLiteral("Choose a readable JPEG or PNG screenshot within the server's size limit.")); return;
-            }
-            picture = image.read(state->maxScreenshot + 1);
-            if (picture.size() != image.size()) { status->setText(QStringLiteral("Could not read the complete screenshot.")); return; }
-            QBuffer buffer(&picture); buffer.open(QIODevice::ReadOnly);
-            QImageReader reader(&buffer);
-            const QSize size = reader.size();
-            if ((reader.format() != "jpeg" && reader.format() != "png") || size.width() < 1 || size.height() < 1 || size.width() > 4096 || size.height() > 4096 || qint64(size.width()) * size.height() > 4096LL * 2160) {
-                status->setText(QStringLiteral("Choose a JPEG or PNG up to 4096 pixels per side and 8.8 megapixels.")); return;
-            }
+        if (pictures->count() > state->maxPictures) {
+            status->setText(QStringLiteral("A mod can have at most %1 picture(s).").arg(state->maxPictures)); return;
+        }
+        QByteArray pictureData;
+        QByteArrayList pictureSizes;
+        for (int row = 0; row < pictures->count(); ++row) {
+            QByteArray data;
+            const QString problem = readPicture(pictures->item(row)->data(Qt::UserRole).toString(), state->maxScreenshot, data);
+            if (!problem.isEmpty()) { status->setText(problem); return; }
+            pictureData += data;
+            pictureSizes += QByteArray::number(data.size());
         }
         const QJsonObject metadata{{QStringLiteral("name"), title}, {QStringLiteral("slug"), urlSlug},
             {QStringLiteral("game"), game->currentData().toString()}, {QStringLiteral("category"), category->currentData().toString()},
             {QStringLiteral("description"), desc}, {QStringLiteral("version"), ver}, {QStringLiteral("changelog"), changes},
             {QStringLiteral("license"), terms}, {QStringLiteral("packageFormat"), format->currentData().toString()}};
         const QByteArray prefix = QJsonDocument(metadata).toJson(QJsonDocument::Compact);
-        auto *body = new UploadBody(prefix + picture, archive->text(), &dialog);
+        auto *body = new UploadBody(prefix + pictureData, archive->text(), &dialog);
         if (!body->start() || body->archiveSize() > state->maxArchive) {
             status->setText(QStringLiteral("Choose a readable, nonempty ZIP within the server's upload limit.")); delete body; return;
         }
         // Check the file signature without relying on a content URI's filename.
-        if (!body->seek(prefix.size() + picture.size()) || !body->read(4).startsWith("PK") || !body->seek(0)) {
+        if (!body->seek(prefix.size() + pictureData.size()) || !body->read(4).startsWith("PK") || !body->seek(0)) {
             status->setText(QStringLiteral("The chosen archive is not a readable ZIP file.")); delete body; return;
         }
         auto req = request(QStringLiteral("/api/v1/mods/upload"));
@@ -461,7 +536,7 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
         req.setHeader(QNetworkRequest::ContentLengthHeader, body->size());
         req.setRawHeader("X-GTMods-Upload", "1");
         req.setRawHeader("X-GTMods-Metadata-Length", QByteArray::number(prefix.size()));
-        if (!picture.isEmpty()) req.setRawHeader("X-GTMods-Screenshot-Length", QByteArray::number(picture.size()));
+        if (!pictureSizes.isEmpty()) req.setRawHeader("X-GTMods-Screenshot-Length", pictureSizes.join(','));
         req.setAttribute(QNetworkRequest::DoNotBufferUploadDataAttribute, true);
         fields->setEnabled(false); submit->setEnabled(false);
         progress->setValue(0); progress->show();
