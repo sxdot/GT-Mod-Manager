@@ -75,11 +75,12 @@ int main(int argc, char **argv)
     // [model] exhaust (GT4 Revisited, GT4 R-Spec), driver, [parts] and [sounds] (GT4 R-Spec only)
     const auto has = [](const QString &game, const QString &key) {
         const auto &fields = carFields(game);
-        return std::any_of(fields.cbegin(), fields.cend(), [&](const CarField &f) { return f.section == u"model"_s && f.key == key; });
+        return std::any_of(fields.cbegin(), fields.cend(), [&](const CarField &f) { return f.section == section && f.key == key; });
     };
     CHECK(!has(u"gt3r"_s, u"exhaust"_s) && has(u"gt4r"_s, u"exhaust"_s) && has(u"specii"_s, u"exhaust"_s));
     CHECK(!has(u"gt3r"_s, u"driver"_s) && !has(u"gt4r"_s, u"driver"_s) && has(u"specii"_s, u"driver"_s));
-    CHECK(!has(u"gt4r"_s, u"not_sold"_s) && has(u"specii"_s, u"not_sold"_s) && !has(u"gt4r"_s, u"blow_off"_s) && has(u"specii"_s, u"blow_off"_s));
+    CHECK(!has(u"gt4r"_s, u"not_sold"_s, u"parts"_s) && has(u"specii"_s, u"not_sold"_s, u"parts"_s));
+    CHECK(!has(u"gt4r"_s, u"blow_off"_s, u"sounds"_s) && has(u"specii"_s, u"blow_off"_s, u"sounds"_s));
     for (const QString &good : {u"0.4 0.3 -2.1, -0.4 0.3 -2.1"_s, u"0.45 0.28 -2.15 0.05 0.0 -1.0"_s}) {
         CarFile f = file;
         f.set(u"model"_s, u"exhaust"_s, good);
