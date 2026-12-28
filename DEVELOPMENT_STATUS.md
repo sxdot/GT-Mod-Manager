@@ -1,5 +1,21 @@
 # Development status
 
+## December 28, 2026: GT4 R-Spec
+
+GT4 SpecII Revisited is called GT4 R-Spec on the site, in the app and in Discord posts, with its own icon. Kept as they are, since
+links, saved settings and older games use them: the /gt4-re-specii addresses, gt4specii:// links, the ids `gt4r-specii` and
+`specii`, the Android package names and the GitHub repository's address.
+
+App: GT4 R-Spec is a game of its own rather than a part of GT4 Revisited.
+- Chosen in the sidebar, the mods carry its name and Install goes straight to its folder; with GT4 Revisited chosen, to that one's.
+  With All games, Install asks when each has a folder of its own.
+- On a computer the two games still share one mods folder unless the player chose another (the game itself keeps its data in
+  GT4Revisited). The install question says so, and the Installed list names both games.
+- Its own installed count in Settings, its own disc for PCSX2 texture packs, and a running game told from GT4 Revisited by its path
+  on Linux (Windows and macOS see only the program's name, gt4r for both).
+- INI Editor and Validate know `[parts]` and `[sounds]` and use R-Spec's own rules.
+- Android: GT3 disc cars for GT4 R-Spec; a GT4 Revisited install no longer ends up in R-Spec's folder. Not run on a device yet.
+
 ## December 26, 2026: phone filters, race pages, GT4 R-Spec logo
 
 - Every race has a page, `/races/7` (also when it is over), with its title and time in link previews; Discord messages

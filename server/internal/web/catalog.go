@@ -148,7 +148,7 @@ func (v catalogView) Title() string {
 	case "gt3r":
 		return "GT3-Revisited modifications"
 	case "gt4r":
-		return "GT4-Revisited/GT4 SpecII Revisited modifications"
+		return "GT4-Revisited/GT4 R-Spec modifications"
 	}
 	return "Latest modifications"
 }
@@ -255,7 +255,7 @@ func (p homePage) title() string {
 
 func raceGameName(game string) string {
 	if game == "gt4r-specii" {
-		return "GT4 SpecII Revisited"
+		return "GT4 R-Spec"
 	}
 	return gameName(game)
 }

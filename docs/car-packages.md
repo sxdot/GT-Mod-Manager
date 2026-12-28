@@ -1,6 +1,6 @@
 # Car packages for online races
 
-GT4 SpecII Revisited downloads the mod cars of a player's opponents from the website:
+GT4 R-Spec downloads the mod cars of a player's opponents from the website:
 `GET /api/v1/car-packages/{sha256}`. A car package is one mod car's file and the pictures and bodies it names, in the game's own
 layout (`server/internal/carpackage`). Its SHA-256 is the name under which players' games know the car.
 

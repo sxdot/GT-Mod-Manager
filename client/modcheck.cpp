@@ -51,8 +51,6 @@ QList<ModFinding> checkModFolder(const QString &folder, const QString &game, con
 {
     QList<ModFinding> out;
     const QDir mod(folder);
-    // GT4 SpecII Revisited reads GT4 Revisited's car files.
-    const QString rules = game == u"gt3r"_s ? game : u"gt4r"_s;
     if (!QFileInfo(mod.filePath(u"mod.ini"_s)).isFile())
         out.append({QString(), {u"The folder has no mod.ini, so the game does not load it."_s}, {}});
     for (const QString &name : QDir(mod.filePath(u"cars"_s)).entryList({u"*.ini"_s}, QDir::Files, QDir::Name)) {
@@ -64,18 +62,18 @@ QList<ModFinding> checkModFolder(const QString &folder, const QString &game, con
             continue;
         }
         const CarFile file(QString::fromUtf8(text.readAll()));
-        finding.errors = carProblems(file, rules, &finding.warnings);
+        finding.errors = carProblems(file, game, &finding.warnings);
         const QString label = file.value(u"car"_s, u"label"_s);
         if (!label.isEmpty() && label + u".ini"_s != name)
             finding.warnings.append(u"Label \"%1\" is not the file's name."_s.arg(label));
         const QString donor = file.value(u"car"_s, u"donor"_s);
-        if (discCars && !discCars->isEmpty() && !donor.isEmpty() && !discCars->contains(donor) && !usesRecords(file, rules)) {
+        if (discCars && !discCars->isEmpty() && !donor.isEmpty() && !discCars->contains(donor) && !usesRecords(file, game)) {
             if (file.has(u"car"_s, u"records"_s))
                 finding.warnings.append(u"Donor \"%1\" is not a car of this disc: the car's records are used instead."_s.arg(donor));
             else
                 finding.errors.append(u"Donor \"%1\" is not a car of this disc, so the game leaves the car out."_s.arg(donor));
         }
-        // The files the car names: its model files, dealer pictures, records and (SpecII) dealer photos.
+        // The files the car names: its model files, dealer pictures, records and (GT4 R-Spec) dealer photos.
         QStringList named;
         for (const auto &[key, value] : file.entries(u"model"_s))
             if (key != u"wheel"_s && key != u"lower_mm"_s)
@@ -100,6 +98,11 @@ QList<ModFinding> checkModFolder(const QString &folder, const QString &game, con
                 break;
             }
         }
+        // GT4 R-Spec's own sounds: a car without the file still loads, with its usual sound.
+        if (game == u"specii"_s)
+            for (const auto &[key, value] : file.entries(u"sounds"_s))
+                if (!value.isEmpty() && !value.startsWith(u'/') && !value.contains(".."_L1) && findFile(mod, value) != Found::Yes)
+                    finding.warnings.append(u"%1 is missing from the mod: the car plays its usual sound."_s.arg(value));
         if (!finding.errors.isEmpty() || !finding.warnings.isEmpty())
             out.append(finding);
     }

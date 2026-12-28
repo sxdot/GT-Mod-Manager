@@ -128,7 +128,7 @@ QComboBox *gameBox(QWidget *parent)
 {
     auto *box = new QComboBox(parent);
     box->setAccessibleName(u"Game"_s);
-    for (const QString &key : gameKeys()) // GT4 SpecII Revisited makes cars as GT4 Revisited does, from its own disc
+    for (const QString &key : gameKeys()) // GT4 R-Spec makes cars as GT4 Revisited does, from its own disc
         box->addItem(gameProfile(key).label, key);
     return box;
 }

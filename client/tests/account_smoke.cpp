@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
     });
     QWidget parent;
     AccountPanel account(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
-    auto stats = [](QLabel *gt3, QLabel *gt4) { gt3->setText("2"); gt4->setText("3"); };
+    auto stats = [](const QHash<QString, QLabel *> &counts) { for (auto *count : counts) count->setText("2"); };
     const QString shotDir = qEnvironmentVariable("GTMM_SCREENSHOT_DIR");
     QTimer driver;
     int steps = 0;

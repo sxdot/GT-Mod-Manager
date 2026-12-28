@@ -79,7 +79,7 @@ function zoneLabel(zone) {
 }
 
 function gameName(game) {
-    return { "gt3r": "GT3-Revisited", "gt4r-specii": "GT4 SpecII Revisited" }[game] || "GT4-Revisited";
+    return { "gt3r": "GT3-Revisited", "gt4r-specii": "GT4 R-Spec" }[game] || "GT4-Revisited";
 }
 
 function el(tag, props = {}, ...children) {

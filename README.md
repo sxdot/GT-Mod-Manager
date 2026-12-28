@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/FAaYMn8AFM"><img src="https://img.shields.io/badge/Discord-GT4%20SpecII%20Revisited%20%26%20GT%20Mod%20Manager-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" height="32"></a>
+  <a href="https://discord.gg/FAaYMn8AFM"><img src="https://img.shields.io/badge/Discord-GT4%20R--Spec%20%26%20GT%20Mod%20Manager-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" height="32"></a>
 </p>
 
 <p align="center">

@@ -85,8 +85,8 @@ struct CatalogEntry {
     QString changelog;
     QString license;
     QString folder; // an installed mod's (first) folder in the mods folder
-    // The game whose mods folder it is (or goes) in, when that is settled: specii for a GT4 Revisited mod (game gt4r, as
-    // the site and the installer's key have it) in GT4 SpecII Revisited's own folder.
+    // The game whose mods folder it is (or goes) in, when that is settled: specii for a mod in GT4 R-Spec, which the site
+    // and the installer's key list under gt4r.
     QString target;
     bool screenshot = false;
     bool pcsx2 = false;
@@ -239,7 +239,7 @@ public:
         header->addWidget(refresh);
         layout->addWidget(topbar);
         account_ = new AccountPanel(origin_, this);
-        stats_ = [this](QLabel *gt3, QLabel *gt4) { loadSettingsStats(gt3, gt4); };
+        stats_ = [this](const QHash<QString, QLabel *> &labels) { loadSettingsStats(labels); };
 
         // Sections on every platform: Mods and Installed share the mod list and details; Discs holds the disc
         // converters; More holds the game folders, Upload, Settings and support. Phones show them as a bar along the
@@ -353,18 +353,45 @@ protected:
     }
 
 private:
-    // A site mod's game as the site names it: GT4 Revisited's mods also work with GT4 SpecII Revisited.
-    static QString catalogGameLabel(const QString &game)
+    // The game a site mod is listed for: the one chosen in the sidebar, else both when it plays in GT4 Revisited and GT4
+    // R-Spec (the site lists those mods as gt4r).
+    QString catalogGameLabel(const QString &game) const
     {
-        return game == QStringLiteral("gt4r") ? QStringLiteral("GT4-Revisited/GT4 SpecII Revisited") : gameProfile(game).label;
+        if (game != QStringLiteral("gt4r"))
+            return gameProfile(game).label;
+        const QString chosen = filterValue(game_);
+        return chosen.isEmpty() ? gt4Labels(QStringLiteral("/")) : gameProfile(chosen).label;
     }
 
-    void loadSettingsStats(QLabel *gt3, QLabel *gt4)
+    static QString gt4Labels(const QString &between)
     {
-        for (const auto &row : {qMakePair(QStringLiteral("gt3r"), QPointer<QLabel>(gt3)),
-                                qMakePair(QStringLiteral("gt4r"), QPointer<QLabel>(gt4))}) {
-            const auto label = row.second;
-            const auto game = row.first;
+        return gameProfile(QStringLiteral("gt4r")).label + between + gameProfile(QStringLiteral("specii")).label;
+    }
+
+    // An installed mod's game: both when it is in a mods folder GT4 Revisited and GT4 R-Spec share and neither is chosen.
+    QString installedGameLabel(const CatalogEntry &entry)
+    {
+        return entry.target == QStringLiteral("gt4r") && filterValue(game_).isEmpty() && sharedGt4Folder() ?
+            gt4Labels(QStringLiteral("/")) : gameProfile(targetGame(entry)).label;
+    }
+
+    // Whether GT4 Revisited and GT4 R-Spec use one mods folder: on a computer both keep it in GT4Revisited's data folder
+    // unless the player chose another for either. On Android each app has its own.
+    bool sharedGt4Folder()
+    {
+#ifdef Q_OS_ANDROID
+        return false;
+#else
+        const QString gt4 = gameFolder(QStringLiteral("gt4r"), false), rspec = gameFolder(QStringLiteral("specii"), false);
+        return !gt4.isEmpty() && !rspec.isEmpty() && QFileInfo(gt4).canonicalFilePath() == QFileInfo(rspec).canonicalFilePath();
+#endif
+    }
+
+    void loadSettingsStats(const QHash<QString, QLabel *> &labels)
+    {
+        for (const QString &game : gameKeys()) {
+            const QPointer<QLabel> label = labels.value(game);
+            if (!label) continue;
             const QString folder = gameFolder(game, false);
             if (folder.isEmpty()) { label->setText(QStringLiteral("0 (game folder not set)")); continue; }
             if (!installer_.available() || installerBusy_) { label->setText(QStringLiteral("Unavailable while installer is busy")); continue; }
@@ -373,7 +400,7 @@ private:
                 if (code != 0) { label->setText(QStringLiteral("Could not read installed mods")); return; }
                 int count = 0;
                 for (const auto &value : result.value(QStringLiteral("installed")).toArray())
-                    if (value.toObject().value(QStringLiteral("key")).toString().startsWith(game + u'-')) ++count;
+                    if (!gameInFolder(value.toObject().value(QStringLiteral("key")).toString().section(u'-', 0, 0), {game}).isEmpty()) ++count;
                 label->setText(QString::number(count));
             });
         }
@@ -496,11 +523,8 @@ private:
         game_->setObjectName(QStringLiteral("filters"));
         game_->setAccessibleName(QStringLiteral("Game filter"));
         addFilter(game_, QStringLiteral("All games"));
-        for (const QString &key : gameKeys()) {
+        for (const QString &key : gameKeys())
             addFilter(game_, gameProfile(key).label, key);
-            if (key == QStringLiteral("gt4r")) // as on the site: GT4 Revisited's mods play in SpecII too
-                game_->item(game_->count() - 1)->setToolTip(QStringLiteral("Also works with GT4 SpecII Revisited"));
-        }
         game_->setCurrentRow(0);
         game_->setFixedHeight(28 + 26 * gameKeys().size());
         filters->addWidget(game_);
@@ -594,11 +618,9 @@ private:
         add(cars, QStringLiteral("GT3 cars for GT4 Revisited"),
             QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 Revisited"),
             [this] { chooseDiscCars(QStringLiteral("gt4r")); });
-#ifndef Q_OS_ANDROID
-        add(cars, QStringLiteral("GT3 cars for GT4 SpecII Revisited"),
-            QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 SpecII Revisited"),
+        add(cars, QStringLiteral("GT3 cars for GT4 R-Spec"),
+            QStringLiteral("Choose cars from your Gran Turismo 3 disc and install them in GT4 R-Spec"),
             [this] { chooseDiscCars(QStringLiteral("specii")); });
-#endif
         add(cars, QStringLiteral("GT4 cars for GT3 Revisited"),
             QStringLiteral("Choose cars from your Gran Turismo 4 disc and install them in GT3 Revisited"),
             [this] { chooseDiscCars(QStringLiteral("gt3r")); });
@@ -727,7 +749,7 @@ private:
         for (const QString &key : discSettings(game))
             if (const QString disc = settings.value(key).toString(); !disc.isEmpty() && QFileInfo(disc).isFile())
                 return disc;
-        const QString mods = game == QStringLiteral("specii") ? QString() : gameFolder(game, false);
+        const QString mods = game == QStringLiteral("specii") && sharedGt4Folder() ? QString() : gameFolder(game, false);
         if (mods.isEmpty())
             return {};
         const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
@@ -1103,7 +1125,7 @@ private:
         for (const QString &key : gameKeys()) {
             if (!gameFilter.isEmpty() && gameFilter != key)
                 continue;
-            const auto folder = ownGameFolder(key, false);
+            const auto folder = gameFolder(key, false);
             if (!folder.isEmpty())
                 folders[folder].append(key);
         }
@@ -1143,7 +1165,7 @@ private:
                 entries_ = local->mods;
                 for (const auto &entry : entries_) {
                     list_->addItem(entry.name + QStringLiteral("\n") + entry.version + QStringLiteral(" · ") +
-                                   gameProfile(targetGame(entry)).label);
+                                   installedGameLabel(entry));
                 }
                 if (!local->errors.isEmpty()) {
                     statusBar()->showMessage(local->errors.join(QStringLiteral("; ")));
@@ -1169,7 +1191,7 @@ private:
             previous->abort();
         QUrl url = endpoint(QStringLiteral("/api/v1/mods"));
         QUrlQuery query;
-        // GT4 SpecII Revisited plays GT4 Revisited's mods (the two share a mods folder); the site lists them as gt4r.
+        // GT4 R-Spec's mods: the site lists them as gt4r, for both games.
         const QString catalogGame = filterValue(game_);
         query.addQueryItem(QStringLiteral("game"), catalogGame == QStringLiteral("specii") ? QStringLiteral("gt4r") : catalogGame);
         query.addQueryItem(QStringLiteral("category"), catalogCategory_);
@@ -1244,7 +1266,7 @@ private:
         const auto *entry = selection();
         title_->setText(entry ? entry->name : QStringLiteral("Select a mod"));
         const QString gameLabel = !entry ? QString() :
-            entry->target.isEmpty() ? catalogGameLabel(entry->game) : gameProfile(entry->target).label;
+            entry->target.isEmpty() ? catalogGameLabel(entry->game) : installedGameLabel(*entry);
         meta_->setText(entry && !entry->category.isEmpty() ?
             gameLabel + QStringLiteral(" · ") + entry->category : gameLabel);
         description_ = entry ? entry->description : QString();
@@ -1499,7 +1521,7 @@ private:
         installedGames_ = entry->target.isEmpty() ? installGames(entry->game) : QStringList{entry->target};
         QMap<QString, QString> folders; // by game
         for (const QString &game : installedGames_)
-            if (const QString folder = ownGameFolder(game, false); !folder.isEmpty())
+            if (const QString folder = gameFolder(game, false); !folder.isEmpty())
                 folders.insert(game, folder);
         if (folders.isEmpty()) {
             installedStatus_->setText(QStringLiteral("Choose a game mods folder when installing."));
@@ -1560,23 +1582,21 @@ private:
         return parts.join(QStringLiteral(" · "));
     }
 
-    // The games a site mod can be installed for. GT4 Revisited's mods play in GT4 SpecII Revisited too: both, when each has
-    // a mods folder of its own (always on Android, where only the installed games count; on a computer they share one
-    // unless the player chose another folder for either).
+    // The games a site mod can be installed for. A gt4r mod plays in GT4 Revisited and GT4 R-Spec: the one chosen in the
+    // sidebar; else both when each has a mods folder of its own (on Android, those of the two that are installed).
     QStringList installGames(const QString &game)
     {
         const QString specii = QStringLiteral("specii");
         if (game != QStringLiteral("gt4r"))
             return {game};
+        if (const QString chosen = filterValue(game_); chosen == game || chosen == specii)
+            return {chosen};
 #ifdef Q_OS_ANDROID
         if (!androidInstalled(specii))
             return {game};
         return androidInstalled(game) ? QStringList{game, specii} : QStringList{specii};
 #else
-        const QString own = ownGameFolder(game, false), other = ownGameFolder(specii, false);
-        if (other.isEmpty() || (!own.isEmpty() && QFileInfo(own).canonicalFilePath() == QFileInfo(other).canonicalFilePath()))
-            return {game};
-        return {game, specii};
+        return gameFolder(specii, false).isEmpty() || sharedGt4Folder() ? QStringList{game} : QStringList{game, specii};
 #endif
     }
 
@@ -1589,7 +1609,7 @@ private:
 
     QString entryFolder(const CatalogEntry &entry, bool choose)
     {
-        return entry.target.isEmpty() ? gameFolder(entry.game, choose) : ownGameFolder(entry.target, choose);
+        return gameFolder(targetGame(entry), choose);
     }
 
     // The player picks one of `games`; those in `off` are shown but cannot be picked. Empty: canceled.
@@ -1614,7 +1634,7 @@ private:
             button->setEnabled(!taken);
             button->setAutoDefault(false);
             if (!phone)
-                button->setToolTip(QDir::toNativeSeparators(ownGameFolder(game, false)));
+                button->setToolTip(QDir::toNativeSeparators(gameFolder(game, false)));
             connect(button, &QPushButton::clicked, &dialog, [&dialog, &chosen, game] { chosen = game; dialog.accept(); });
             layout->addWidget(button);
             if (!taken && game == filter) // the game the catalog is showing
@@ -1731,8 +1751,8 @@ private:
 #else
         if (!ask && !saved.isEmpty() && QFileInfo(saved).isFile())
             return saved;
-        // (GT4 SpecII Revisited's config.ini is GT4 Revisited's too: its disc could be either game's.)
-        const QString mods = ask || game == QStringLiteral("specii") ? QString() : gameFolder(game, false);
+        // (In a folder GT4 R-Spec shares with GT4 Revisited, config.ini is both games': its disc could be either's.)
+        const QString mods = ask || (game == QStringLiteral("specii") && sharedGt4Folder()) ? QString() : gameFolder(game, false);
         if (!mods.isEmpty()) {
             const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
             const QString used = config.value(QStringLiteral("game/disc")).toString();
@@ -1798,7 +1818,7 @@ private:
 
     bool selectConversionInputs(InstallRequest &request)
     {
-        const QString game = request.entry.game;
+        const QString game = targetGame(request.entry); // GT4 R-Spec's textures are matched with its own disc
         const QString tool = game == QStringLiteral("gt3r") ? QStringLiteral("gt3tool") : QStringLiteral("gt4tool");
         QSettings settings;
         const QString prefix = QStringLiteral("pcsx2/") + game + u'/';
@@ -1819,7 +1839,7 @@ private:
             settings.remove(prefix + QStringLiteral("tool"));
             return false;
         }
-        request.disc = discImage(game, prefix + QStringLiteral("disc"), QStringLiteral("Choose the matching game disc image"));
+        request.disc = discImage(game, discSettings(game).first(), QStringLiteral("Choose your %1 disc image").arg(discTitle(game)));
         if (request.disc.isEmpty())
             return false;
         // (Dumps are a local folder the installer copies; a phone's folders are documents it cannot read so.)
@@ -1836,7 +1856,7 @@ private:
         }
         if (!bundled)
             settings.setValue(prefix + QStringLiteral("tool"), request.converter);
-        settings.setValue(prefix + QStringLiteral("disc"), request.disc);
+        settings.setValue(discSettings(game).first(), request.disc);
         return true;
     }
 
@@ -1858,10 +1878,13 @@ private:
         const QString folder = entryFolder(release, true);
         if (folder.isEmpty())
             return;
+        const bool both = release.game == QStringLiteral("gt4r") && sharedGt4Folder();
         if (!confirmModChange(QStringLiteral("Install version"),
-            QStringLiteral("Install %1 %2?\n\nMods folder: %3\n\nClose the game before changing mods.")
-                .arg(release.name, release.version, phone ? gameProfile(release.target).label + QStringLiteral(" › mods") :
-                    QDir::toNativeSeparators(folder))))
+            QStringLiteral("Install %1 %2 for %3?\n\nMods folder: %4%5\n\nClose the game before changing mods.")
+                .arg(release.name, release.version,
+                    both && filterValue(game_).isEmpty() ? gt4Labels(QStringLiteral(" and ")) : gameProfile(release.target).label,
+                    phone ? gameProfile(release.target).label + QStringLiteral(" › mods") : QDir::toNativeSeparators(folder),
+                    both ? QStringLiteral("\n%1 share this folder, so the mod shows in both.").arg(gt4Labels(QStringLiteral(" and "))) : QString())))
             return;
         auto archive = std::make_shared<QTemporaryDir>();
         if (!archive->isValid()) {
@@ -1928,7 +1951,7 @@ private:
         }
         const bool specii = game == QStringLiteral("specii");
         if (specii && courses)
-            return; // GT4 SpecII Revisited takes only GT3's cars
+            return; // GT4 R-Spec takes only GT3's cars
         const bool toGt4 = game == QStringLiteral("gt4r") || specii;
         const QString other = toGt4 ? QStringLiteral("gt3r") : QStringLiteral("gt4r");
         const QString folder = gameFolder(game, true);
@@ -1999,7 +2022,7 @@ private:
             if ((c >= u'a' && c <= u'z') || (c >= u'0' && c <= u'9'))
                 suffix += c;
         suffix.truncate(20);
-        // GT4 SpecII Revisited's sets: specii_gt3_disc_cars_<serial>, apart from GT4 Revisited's in the folder they share.
+        // GT4 R-Spec's sets: specii_gt3_disc_cars_<serial>, apart from GT4 Revisited's in the folder they share.
         const QString prefix = game == QStringLiteral("specii") ? QStringLiteral("specii_") : QString();
         const QString base = prefix + (courses ? QStringLiteral("gt4_disc_courses") : toGt4 ? QStringLiteral("gt3_disc_cars") : QStringLiteral("gt4_disc_cars"));
         const QString own = suffix.isEmpty() ? base : base + u'_' + suffix;
@@ -2353,7 +2376,7 @@ private:
             return;
         QMap<QString, QStringList> folders;
         for (const QString &key : gameKeys())
-            if (const QString folder = ownGameFolder(key, false); !folder.isEmpty())
+            if (const QString folder = gameFolder(key, false); !folder.isEmpty())
                 folders[folder].append(key);
         if (folders.isEmpty()) {
             statusBar()->showMessage(QStringLiteral("No game mods folders were found."));
@@ -2800,6 +2823,13 @@ private:
     // folder picker: its tree URI in the game's documents provider.
     static QJniObject androidContext() { return QJniObject(QNativeInterface::QAndroidApplication::context()); }
 
+    // The game's folder as Android's folder picker names it: the app's name (GT4 R-Spec's was another before 1.2.0).
+    static QString androidFolderName(const GameProfile &game)
+    {
+        return game.key == QStringLiteral("specii") ? QStringLiteral("\"GT4 R-Spec\" (\"GT4 SpecII Revisited\" before version 1.2.0)") :
+            u'"' + QString(game.label).replace(u'-', u' ') + u'"';
+    }
+
     bool androidInstalled(const QString &key)
     {
         for (const QString &candidate : gameProfile(key).androidPackages)
@@ -2810,23 +2840,7 @@ private:
         return false;
     }
 
-    // GT4 Revisited's mods play in GT4 SpecII Revisited too. On Android the two are apps of their own with a folder each:
-    // a GT4 Revisited mod goes to GT4 Revisited's folder, else, for players with only SpecII, to SpecII's.
     QString gameFolder(const QString &key, bool choose)
-    {
-        if (key != QStringLiteral("gt4r"))
-            return ownGameFolder(key, choose);
-        const QString specii = QStringLiteral("specii");
-        if (QString folder = ownGameFolder(key, false); !folder.isEmpty())
-            return folder;
-        if (QString folder = ownGameFolder(specii, false); !folder.isEmpty())
-            return folder;
-        if (!choose)
-            return {};
-        return ownGameFolder(!androidInstalled(key) && androidInstalled(specii) ? specii : key, true);
-    }
-
-    QString ownGameFolder(const QString &key, bool choose)
     {
         const auto &game = gameProfile(key);
         QSettings settings;
@@ -2848,14 +2862,12 @@ private:
             }
         }
         if (package.isEmpty()) {
-            QMessageBox::information(this, game.label, key == QStringLiteral("gt4r") ?
-                QStringLiteral("Neither GT4-Revisited nor GT4 SpecII Revisited is installed on this device.") :
-                QStringLiteral("%1 is not installed on this device.").arg(game.label));
+            QMessageBox::information(this, game.label, QStringLiteral("%1 is not installed on this device.").arg(game.label));
             return {};
         }
         QMessageBox::information(this, QStringLiteral("Allow access to %1").arg(game.label),
             QStringLiteral("Android asks you to choose the folder GT Mod Manager may change.\n\nOn the next screen, "
-                           "open \"%1\" and tap \"Use this folder\", then \"Allow\".").arg(QString(game.label).replace(u'-', u' ')));
+                           "open %1 and tap \"Use this folder\", then \"Allow\".").arg(androidFolderName(game)));
         const QJniObject intent = QJniObject::callStaticMethod<jobject>("org/gtmods/manager/GameFolders", "pickIntent",
             "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
             androidContext().object(), QJniObject::fromString(package).object<jstring>(), QJniObject::fromString(game.androidRoot).object<jstring>());
@@ -2869,8 +2881,8 @@ private:
                     QJniObject::fromString(game.androidRoot).object<jstring>()).toString();
                 if (picked.isEmpty())
                     QMetaObject::invokeMethod(this, [this, game] {
-                        QMessageBox::warning(this, game.label, QStringLiteral("That is not the %1 folder. Choose \"%1\" "
-                            "itself, not a folder inside it.").arg(QString(game.label).replace(u'-', u' ')));
+                        QMessageBox::warning(this, game.label, QStringLiteral("That is not the %1 folder. Choose %2 "
+                            "itself, not a folder inside it.").arg(game.label, androidFolderName(game)));
                     }, Qt::QueuedConnection);
             }
             QMetaObject::invokeMethod(&wait, &QEventLoop::quit, Qt::QueuedConnection);
@@ -2887,7 +2899,7 @@ private:
         const QString setting = QStringLiteral("gameFolders/") + key;
         const QString old = settings.value(setting).toString();
         settings.remove(setting);
-        const QString picked = ownGameFolder(key, true);
+        const QString picked = gameFolder(key, true);
         if (picked.isEmpty() && !old.isEmpty())
             settings.setValue(setting, old);
         if (!picked.isEmpty())
@@ -2900,7 +2912,7 @@ private:
 
     void openGameFolder(const QString &key)
     {
-        const QString tree = ownGameFolder(key, true);
+        const QString tree = gameFolder(key, true);
         if (!tree.isEmpty() && !QJniObject::callStaticMethod<jboolean>("org/gtmods/manager/GameFolders", "view",
                 "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)Z",
                 QNativeInterface::QAndroidApplication::context().object(), QJniObject::fromString(tree).object<jstring>(),
@@ -2912,9 +2924,7 @@ private:
             refreshInstalled();
     }
 #else
-    QString gameFolder(const QString &key, bool choose) { return ownGameFolder(key, choose); }
-
-    QString ownGameFolder(const QString &key, bool choose)
+    QString gameFolder(const QString &key, bool choose)
     {
         const auto &game = gameProfile(key);
         QSettings settings;

@@ -72,13 +72,14 @@ int main(int argc, char **argv)
     }
     CHECK(labelFrom(u"Citroën C4 (WRC) '05"_s) == u"citroen_c4_wrc_05"_s);
 
-    // [model] exhaust (GT4 Revisited, SpecII) and driver (SpecII only)
+    // [model] exhaust (GT4 Revisited, GT4 R-Spec), driver, [parts] and [sounds] (GT4 R-Spec only)
     const auto has = [](const QString &game, const QString &key) {
         const auto &fields = carFields(game);
         return std::any_of(fields.cbegin(), fields.cend(), [&](const CarField &f) { return f.section == u"model"_s && f.key == key; });
     };
     CHECK(!has(u"gt3r"_s, u"exhaust"_s) && has(u"gt4r"_s, u"exhaust"_s) && has(u"specii"_s, u"exhaust"_s));
     CHECK(!has(u"gt3r"_s, u"driver"_s) && !has(u"gt4r"_s, u"driver"_s) && has(u"specii"_s, u"driver"_s));
+    CHECK(!has(u"gt4r"_s, u"not_sold"_s) && has(u"specii"_s, u"not_sold"_s) && !has(u"gt4r"_s, u"blow_off"_s) && has(u"specii"_s, u"blow_off"_s));
     for (const QString &good : {u"0.4 0.3 -2.1, -0.4 0.3 -2.1"_s, u"0.45 0.28 -2.15 0.05 0.0 -1.0"_s}) {
         CarFile f = file;
         f.set(u"model"_s, u"exhaust"_s, good);
@@ -262,6 +263,12 @@ int main(int argc, char **argv)
             CHECK(found[0].errors.join(u' ').contains(u"images/missing.png"_s) && found[0].errors.join(u' ').contains(u"elsewhere"_s));
             CHECK(found[0].warnings.join(u' ').contains(u"capital letters"_s));
         }
+        // GT4 R-Spec's own rules: a sound that is not there, which GT4 Revisited does not read.
+        QFile::remove(mod + u"/cars/bad.ini"_s);
+        write(mod + u"/cars/fine.ini"_s, "[car]\nlabel = fine\nname = Fine\ndonor = on_disc\n[model]\ndriver = no\n[sounds]\nturbo = sounds/none.wav\n");
+        CHECK(checkModFolder(mod, u"gt4r"_s, &disc).isEmpty());
+        const QList<ModFinding> own = checkModFolder(mod, u"specii"_s, &disc);
+        CHECK(own.size() == 1 && own[0].errors.isEmpty() && own[0].warnings.join(u' ').contains(u"sounds/none.wav"_s));
         QFile::remove(mod + u"/mod.ini"_s);
         CHECK(!checkModFolder(mod, u"specii"_s).isEmpty() && checkModFolder(mod, u"specii"_s)[0].file.isEmpty());
     }

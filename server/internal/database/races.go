@@ -12,7 +12,7 @@ import (
 var RaceGames = map[string]string{
 	"gt3r":        "GT3-Revisited",
 	"gt4r":        "GT4-Revisited",
-	"gt4r-specii": "GT4 SpecII Revisited",
+	"gt4r-specii": "GT4 R-Spec",
 }
 
 // RaceGameName is a race's game as people read it.

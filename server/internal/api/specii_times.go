@@ -18,7 +18,7 @@ import (
 	"gtmodmanager/server/internal/database"
 )
 
-// SpecIITimesAPI serves the best laps of GT4 SpecII Revisited. The game cannot speak HTTPS: it sends a time to the lobby
+// SpecIITimesAPI serves the best laps of GT4 R-Spec. The game cannot speak HTTPS: it sends a time to the lobby
 // directory (server/gt4r-directory in the game's repository), which checks the sender's address and posts it here with Key.
 //
 // What makes a time hard to make up (docs: the game's server/gt4r-directory/README.md "Best laps"):

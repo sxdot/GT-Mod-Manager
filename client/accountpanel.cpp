@@ -1,4 +1,5 @@
 #include "accountpanel.h"
+#include "gameprofiles.h"
 #include "uploadbody.h"
 #include "theme.h"
 
@@ -203,15 +204,16 @@ bool AccountPanel::showSettings(QWidget *parent, const Stats &stats, bool forUpl
 
     auto *installed = new QGroupBox(QStringLiteral("Installed mods"), content);
     auto *counts = new QFormLayout(installed);
-    auto *gt3 = message(QStringLiteral("Loading…"), installed);
-    auto *gt4 = message(QStringLiteral("Loading…"), installed);
-    gt3->setObjectName(QStringLiteral("gt3InstalledCount"));
-    gt4->setObjectName(QStringLiteral("gt4InstalledCount"));
-    counts->addRow(QStringLiteral("GT3 Revisited"), gt3);
-    counts->addRow(QStringLiteral("GT4 Revisited"), gt4);
+    QHash<QString, QLabel *> countLabels;
+    for (const QString &key : gameKeys()) {
+        auto *count = message(QStringLiteral("Loading…"), installed);
+        count->setObjectName(key + QStringLiteral("InstalledCount"));
+        counts->addRow(gameProfile(key).label, count);
+        countLabels.insert(key, count);
+    }
     counts->addRow(message(QStringLiteral("Counts show mods managed by this app."), installed));
     layout->addWidget(installed);
-    stats(gt3, gt4);
+    stats(countLabels);
 
     auto *about = new QGroupBox(QStringLiteral("About && support"), content);
     auto *support = new QVBoxLayout(about);
@@ -304,7 +306,7 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     auto *game = new QComboBox(fields);
     game->setObjectName(QStringLiteral("uploadGame"));
     game->addItem(QStringLiteral("GT3 Revisited"), QStringLiteral("gt3r"));
-    game->addItem(QStringLiteral("GT4 Revisited"), QStringLiteral("gt4r"));
+    game->addItem(QStringLiteral("GT4 Revisited / GT4 R-Spec"), QStringLiteral("gt4r"));
     form->addRow(QStringLiteral("Game"), game);
     auto *category = new QComboBox(fields);
     category->setObjectName(QStringLiteral("uploadCategory"));
