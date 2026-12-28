@@ -73,7 +73,7 @@ int main(int argc, char **argv)
     CHECK(labelFrom(u"Citroën C4 (WRC) '05"_s) == u"citroen_c4_wrc_05"_s);
 
     // [model] exhaust (GT4 Revisited, GT4 R-Spec), driver, [parts] and [sounds] (GT4 R-Spec only)
-    const auto has = [](const QString &game, const QString &key) {
+    const auto has = [](const QString &game, const QString &key, const QString &section = u"model"_s) {
         const auto &fields = carFields(game);
         return std::any_of(fields.cbegin(), fields.cend(), [&](const CarField &f) { return f.section == section && f.key == key; });
     };
