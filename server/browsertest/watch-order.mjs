@@ -27,6 +27,11 @@ near(raced(oval, 5, note(0), 2000, -5), 5);
 // The word of a crossing comes before the picture's, and after it.
 near(raced(oval, 990, note(2), 50000, 1985), 1990);
 near(raced(oval, 10, note(1), 50000, 1995), 2010);
+// The same for one who has only just begun to watch, and when the place before was wrong.
+for (const before of [undefined, 1010]) near(raced(oval, 10, note(1, 30000, { last: 30000 }), 60500, before), 2010);
+near(raced(oval, 990, note(2, 60000, { last: 30000 }), 60200), 1990);
+near(raced(oval, 10, note(2, 60000, { last: 30000 }), 60500), 2010);
+near(raced(oval, 990, note(1, 30000, { last: 30000 }), 59800), 1990);
 near(raced(oval, 500, note(3), 50000, 1400), 3500);
 
 assert.equal(lapsAt(note(2, 60000, { last: 30000 }), 59000).laps, 1);

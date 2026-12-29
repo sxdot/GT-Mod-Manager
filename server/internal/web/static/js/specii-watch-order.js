@@ -58,8 +58,14 @@
     function raced(line, s, note, clock, before) {
         const total = note.laps * line.length + s;
         const nearLine = s < line.length * 0.15 || s > line.length * 0.85;
+        if (nearLine && note.last > 0) {
+            // The word of a crossing and the place on the map do not change at the same moment: a car at a lap's start that
+            // has been on it for long is on the next, one at its end that has only begun it on the one before.
+            const long = clock - note.base > note.last / 2, start = s < line.length / 2;
+            return start && long ? total + line.length : !start && !long ? total - line.length : total;
+        }
         if (before !== undefined && nearLine) {
-            // (the word of a crossing and the place on the map do not change at the same moment)
+            // (no lap time yet to tell by: where it was a moment ago)
             return [total - line.length, total, total + line.length]
                 .reduce((a, b) => Math.abs(b - before) < Math.abs(a - before) ? b : a);
         }

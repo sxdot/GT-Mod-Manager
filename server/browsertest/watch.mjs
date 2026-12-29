@@ -158,6 +158,11 @@ try {
         const phone = await open({ width: 375, height: 800 });
         await phone.locator("#watch-list li").nth(5).waitFor();
         await phone.waitForTimeout(1200);
+        // (the slowest is not yet a lap down, also when it crosses the line just then)
+        for (let i = 0; i < 20; i++, await phone.waitForTimeout(100)) {
+            const gaps = await phone.locator("#watch-list .watch-gap").allTextContents();
+            assert(!gaps.some(text => text.includes("lap")), `gaps ${gaps}`);
+        }
         assert.equal(await phone.locator("#watch-map-note").textContent(), "");
         assert(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "too wide for a phone");
         await shot(phone, "phone");
