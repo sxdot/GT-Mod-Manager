@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"gtmodmanager/server/internal/clientaddr"
 	"io"
 	"log"
 	"net"
@@ -197,20 +198,8 @@ func (w *statusWriter) WriteHeader(status int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// ClientIP trusts X-Forwarded-For only from the local Caddy proxy.
-func ClientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-		if parsed := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); parsed != nil {
-			return parsed.String()
-		}
-	}
-	return host
-}
+// ClientIP is the visitor's address (clientaddr.IP).
+func ClientIP(r *http.Request) string { return clientaddr.IP(r) }
 
 func referrerHost(ref, ownHost string) string {
 	if ref == "" {

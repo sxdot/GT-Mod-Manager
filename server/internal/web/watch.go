@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"gtmodmanager/server/internal/analytics"
+	"gtmodmanager/server/internal/clientaddr"
 	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/watch"
 )
@@ -25,7 +25,7 @@ func registerWatchRoutes(mux *http.ServeMux, render func(http.ResponseWriter, st
 	if dir == "" {
 		dir = "/var/lib/gt-mod-repo"
 	}
-	watch.NewHub(relay, filepath.Join(dir, "watch-lines"), version, analytics.ClientIP,
+	watch.NewHub(relay, filepath.Join(dir, "watch-lines"), version, clientaddr.IP,
 		watch.Names{Car: database.SpecIICarName, Course: database.SpecIICourseInfo}).RegisterRoutes(mux)
 
 	mux.HandleFunc("GET /gt4-re-specii/watch/{code}", func(w http.ResponseWriter, r *http.Request) {
