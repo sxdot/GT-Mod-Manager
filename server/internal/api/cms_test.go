@@ -122,7 +122,7 @@ func TestCMSCatalogLifecycle(t *testing.T) {
 	request("POST", "/api/v1/admin/categories", contributor, origin, category, 403)
 	request("POST", "/api/v1/admin/categories", admin, origin, category, 200)
 	request("POST", "/api/v1/admin/categories", admin, origin, category, 409)
-	if ok, err := database.ValidCategory(context.Background(), db, "sound-packs"); err != nil || !ok {
+	if ok, err := database.ValidCategory(context.Background(), db, "gt4r", "sound-packs"); err != nil || !ok {
 		t.Fatal("new upload category not accepted", err)
 	}
 	if home := request("GET", "/mod-manager", "", "", "", 200); !strings.Contains(home, `href="/mod-manager?category=sound-packs"`) || !strings.Contains(home, `value="sound-packs"`) {
@@ -138,7 +138,7 @@ func TestCMSCatalogLifecycle(t *testing.T) {
 	}
 	retire := `{"slug":"sound-packs","label":"Audio collections","sort_order":8,"active":false,"revision":1}`
 	request("PUT", "/api/v1/admin/categories/sound-packs", admin, origin, retire, 200)
-	if ok, err := database.ValidCategory(context.Background(), db, "sound-packs"); err != nil || ok {
+	if ok, err := database.ValidCategory(context.Background(), db, "gt4r", "sound-packs"); err != nil || ok {
 		t.Fatal("retired category accepts new uploads", err)
 	}
 	if home := request("GET", "/mod-manager", "", "", "", 200); !strings.Contains(home, `href="/mod-manager?category=sound-packs"`) || strings.Contains(home, `value="sound-packs"`) {
@@ -147,7 +147,7 @@ func TestCMSCatalogLifecycle(t *testing.T) {
 	if _, err = db.Exec(database.CMSSchema); err != nil {
 		t.Fatal("migration not repeatable", err)
 	}
-	if ok, _ := database.ValidCategory(context.Background(), db, "sound-packs"); ok {
+	if ok, _ := database.ValidCategory(context.Background(), db, "gt4r", "sound-packs"); ok {
 		t.Fatal("restart reactivated retired category")
 	}
 	var got cmsMod

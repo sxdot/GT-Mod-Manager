@@ -397,6 +397,7 @@ function openUpload(target = null) {
     uploadNewModFields.hidden = Boolean(target);
     uploadNewModFields.disabled = Boolean(target);
     uploadTitle.textContent = target ? "Upload a new version of " + target.name : "Upload a mod";
+    showUploadGame();
     showArchive(null);
     uploadProgress.hidden = true;
     uploadStatus.textContent = "";
@@ -404,6 +405,17 @@ function openUpload(target = null) {
 }
 
 uploadButton.addEventListener("click", () => openUpload());
+
+// Tourist Trophy: R-Spec reads PCSX2 packs itself, so there is no other package format to choose.
+function showUploadGame() {
+    const game = uploadForm.elements.game.value;
+    showGameCategories(uploadForm.elements.category, game);
+    const pcsx2 = uploadFormat.querySelector("[value=pcsx2]");
+    pcsx2.hidden = pcsx2.disabled = !uploadTarget && game === "tt-rspec";
+    if (pcsx2.disabled) uploadFormat.value = "native";
+    pcsx2UploadHelp.hidden = uploadFormat.value !== "pcsx2";
+}
+uploadForm.elements.game.addEventListener("change", showUploadGame);
 
 uploadFormat.addEventListener("change", () => {
     pcsx2UploadHelp.hidden = uploadFormat.value !== "pcsx2";
@@ -542,7 +554,17 @@ function appendText(container, tag, text) {
 }
 
 function gameName(game) {
-    return game === "gt3r" ? "GT3-Revisited" : "GT4-Revisited";
+    return { "gt3r": "GT3-Revisited", "tt-rspec": "Tourist Trophy: R-Spec" }[game] || "GT4-Revisited";
+}
+
+// Leaves a category list only the game's own categories.
+function showGameCategories(select, game) {
+    for (const option of select.options) {
+        option.hidden = option.disabled = "games" in option.dataset && !option.dataset.games.split(" ").includes(game);
+    }
+    if (!select.selectedOptions[0] || select.selectedOptions[0].disabled) {
+        select.value = [...select.options].find(option => !option.disabled)?.value ?? "";
+    }
 }
 
 // Keep the server-rendered totals current without a catalog reload.
@@ -556,7 +578,7 @@ async function refreshModCounts() {
         });
         if (!response.ok) return;
         const counts = await response.json();
-        if (!["gt3r", "gt4r"].every(game => Number.isSafeInteger(counts[game]) && counts[game] >= 0)) return;
+        if (!["gt3r", "gt4r", "tt-rspec"].every(game => Number.isSafeInteger(counts[game]) && counts[game] >= 0)) return;
         document.querySelectorAll("[data-mod-count]").forEach(element => {
             const count = counts[element.dataset.modCount];
             element.textContent = `${count} ${count === 1 ? "Mod" : "Mods"}`;

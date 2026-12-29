@@ -162,7 +162,7 @@ async function openMod(id) {
         const select = form.elements.category;
         select.replaceChildren();
         for (const c of categories) {
-            if (c.active || c.slug === m.category) {
+            if ((c.active && c.games.includes(m.game)) || c.slug === m.category) {
                 const option = node('option', c.label + (c.active ? '' : ' (retired)'));
                 option.value = c.slug;
                 select.append(option);

@@ -33,7 +33,7 @@
         <label for="edit-name">Mod name</label>
         <input id="edit-name" name="name" minlength="2" maxlength="120" required>
         <label for="edit-category">Category</label>
-        <select id="edit-category" name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}">{{.Label}}</option>{{end}}{{end}}</select>
+        <select id="edit-category" name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}" data-games="{{range .Games}}{{.}} {{end}}">{{.Label}}</option>{{end}}{{end}}</select>
         <label for="edit-description">Description</label>
         <textarea id="edit-description" name="description" maxlength="8000" rows="5"></textarea>
         <label for="edit-version">Version</label>

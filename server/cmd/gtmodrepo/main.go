@@ -58,21 +58,7 @@ func main() {
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 
-	CREATE TABLE IF NOT EXISTS mods (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		user_id INTEGER NOT NULL REFERENCES users(id),
-		name TEXT NOT NULL,
-		slug TEXT NOT NULL,
-		description TEXT NOT NULL DEFAULT '',
-		game TEXT NOT NULL CHECK(game IN ('gt3r', 'gt4r')),
-		category TEXT NOT NULL,
-		status TEXT NOT NULL DEFAULT 'pending'
-			CHECK(status IN ('pending', 'approved', 'rejected')),
-		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-		UNIQUE(game, slug)
-	);
-
+	` + database.ModsSchema + `
 	CREATE TABLE IF NOT EXISTS mod_versions (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		mod_id INTEGER NOT NULL REFERENCES mods(id),
@@ -120,6 +106,9 @@ func main() {
 	}
 	if err := database.MigrateModDownloads(context.Background(), db); err != nil {
 		log.Fatal("Mod download counters migration failed: ", err)
+	}
+	if err := database.MigrateMods(context.Background(), db); err != nil {
+		log.Fatal("Mods table migration failed: ", err)
 	}
 	if err := database.MigrateUsers(context.Background(), db); err != nil {
 		log.Fatal("Users table migration failed: ", err)

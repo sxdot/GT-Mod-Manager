@@ -105,10 +105,11 @@
                     <select name="game" required>
                         <option value="gt3r">GT3-Revisited</option>
                         <option value="gt4r">GT4-Revisited</option>
+                        <option value="tt-rspec">Tourist Trophy: R-Spec</option>
                     </select>
                 </label>
                 <label>Category
-                    <select name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}">{{.Label}}</option>{{end}}{{end}}</select>
+                    <select name="category" required>{{range .Categories}}{{if .Active}}<option value="{{.Slug}}" data-games="{{range .Games}}{{.}} {{end}}">{{.Label}}</option>{{end}}{{end}}</select>
                 </label>
             </div>
             <label for="mod-description">Description</label>

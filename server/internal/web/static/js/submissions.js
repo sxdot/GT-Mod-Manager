@@ -149,6 +149,7 @@ function showEdit() {
         option.dataset.retired = "";
         category.append(option);
     }
+    showGameCategories(category, ownMod.game);
     for (const field of ["name", "category", "description", "version", "changelog", "license"]) {
         editForm.elements[field].value = ownMod[field];
     }

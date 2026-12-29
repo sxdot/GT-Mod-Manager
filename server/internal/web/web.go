@@ -98,7 +98,8 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, sessionUser func(*http.Reque
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]int{"gt3r": counts["gt3r"], "gt4r": counts["gt4r"]})
+		json.NewEncoder(w).Encode(map[string]int{database.GameGT3: counts[database.GameGT3], database.GameGT4: counts[database.GameGT4],
+			database.GameTT: counts[database.GameTT]})
 	})
 	mux.HandleFunc("GET /api/v1/mod-manager/latest-release", func(w http.ResponseWriter, r *http.Request) {
 		appReleaseWatcher.writeVersion(w)

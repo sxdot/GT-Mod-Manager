@@ -199,17 +199,17 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Invalid mod metadata")
 			return
 		}
-		if game != "gt3r" && game != "gt4r" {
+		if !database.ValidGame(game) {
 			fail(w, 400, "Unsupported game")
 			return
 		}
-		valid, categoryErr := database.ValidCategory(r.Context(), a.Auth.DB, category)
+		valid, categoryErr := database.ValidCategory(r.Context(), a.Auth.DB, game, category)
 		if categoryErr != nil {
 			fail(w, 500, "Could not load categories")
 			return
 		}
 		if !valid {
-			fail(w, 400, "Invalid category")
+			fail(w, 400, "That category is not one of this game's")
 			return
 		}
 
@@ -249,6 +249,11 @@ func (a *UploadAPI) Upload(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "This version already exists")
 			return
 		}
+	}
+
+	if format == pcsx2.Format && game == database.GameTT {
+		fail(w, 400, "Tourist Trophy: R-Spec reads PCSX2 texture packs itself. Upload the pack as a native mod ZIP")
+		return
 	}
 
 	uploadDir := filepath.Join(a.Storage.DataDir, "uploads")

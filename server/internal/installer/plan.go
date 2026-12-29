@@ -83,12 +83,17 @@ func stageArchive(ctx context.Context, opts Options, fsys FileSystem, workRel st
 		return importPCSX2(ctx, reader, opts, work)
 	}
 
-	if _, err := pcsx2.Inspect(reader.File); err == nil && !slices.ContainsFunc(reader.File, func(entry *zip.File) bool {
+	var texturePack *pcsx2.Pack // one the game reads as it is
+	if pack, err := pcsx2.Inspect(reader.File); err == nil && !slices.ContainsFunc(reader.File, func(entry *zip.File) bool {
 		return strings.EqualFold(path.Base(entry.Name), "mod.ini")
 	}) {
-		return nil, fmt.Errorf("this ZIP is a PCSX2 texture pack and needs conversion")
+		if !readsReplacements(opts) {
+			return nil, fmt.Errorf("this ZIP is a PCSX2 texture pack and needs conversion")
+		}
+		texturePack = &pack
 	}
 
+	game, slug := splitKey(opts.Key)
 	files := make([]*zip.File, 0, len(reader.File))
 	var candidates []string
 	tops := make(map[string]bool)
@@ -127,9 +132,12 @@ func stageArchive(ctx context.Context, opts Options, fsys FileSystem, workRel st
 			rootLookup[candidate] = true
 		}
 	}
+	if len(roots) == 0 && texturePack != nil {
+		roots = []string{texturePack.Root}
+	}
 	if len(roots) == 0 {
 		for _, entry := range files {
-			if hasContentFolder(entry.Name) {
+			if hasContentFolder(game, entry.Name) {
 				roots = []string{""}
 				break
 			}
@@ -137,7 +145,7 @@ func stageArchive(ctx context.Context, opts Options, fsys FileSystem, workRel st
 		if len(roots) == 0 && len(tops) == 1 {
 			for top := range tops {
 				for _, entry := range files {
-					if strings.HasPrefix(entry.Name, top) && hasContentFolder(strings.TrimPrefix(entry.Name, top)) {
+					if strings.HasPrefix(entry.Name, top) && hasContentFolder(game, strings.TrimPrefix(entry.Name, top)) {
 						roots = []string{top}
 						break
 					}
@@ -153,7 +161,7 @@ func stageArchive(ctx context.Context, opts Options, fsys FileSystem, workRel st
 	rootIDs := make(map[string]string)
 	result := make([]folder, 0, len(roots))
 	for _, prefix := range roots {
-		id := folderID(opts.Key[5:])
+		id := folderID(slug)
 		if prefix != "" {
 			id = folderID(path.Base(strings.TrimSuffix(prefix, "/")))
 		}
@@ -178,6 +186,9 @@ func stageArchive(ctx context.Context, opts Options, fsys FileSystem, workRel st
 			continue
 		}
 		rel := strings.TrimPrefix(entry.Name, prefix)
+		if texturePack != nil && strings.HasPrefix(rel, "dumps/") {
+			continue // only a converter needs them
+		}
 		if strings.EqualFold(rel, "mod.ini") {
 			if entry.UncompressedSize64 > 64<<10 {
 				return nil, fmt.Errorf("mod.ini exceeds the upstream size limit")
@@ -239,14 +250,37 @@ func ignored(name string) bool {
 	return false
 }
 
-func hasContentFolder(name string) bool {
+// splitKey is an installation's game and the mod's slug.
+func splitKey(key string) (game, slug string) {
+	if m := keyPattern.FindStringSubmatch(key); m != nil {
+		return m[1], m[2]
+	}
+	return "", key
+}
+
+// readsReplacements: whether the game whose mods folder it is loads PCSX2 texture packs (replacements/) as they are.
+// GT4 R-Spec (GT4 SpecII Revisited) and Tourist Trophy: R-Spec do; the others need them converted.
+func readsReplacements(opts Options) bool {
+	game, _ := splitKey(opts.Key)
+	return game == "tt-rspec" || opts.Game == "specii"
+}
+
+// hasContentFolder: whether a ZIP entry is in a folder the game's mods have, so a ZIP without a mod.ini is a mod. A GT4
+// Revisited mod may be one of GT4 R-Spec's own kinds (courses, HUDs). An empty game: any game's.
+func hasContentFolder(game, name string) bool {
 	top, _, ok := strings.Cut(name, "/")
 	if !ok {
 		return false
 	}
 	switch top {
-	case "files", "cars", "makers", "events", "textures", "liveries", "wheels":
+	case "files", "makers", "events", "textures", "liveries", "wheels":
 		return true
+	case "cars":
+		return game != "tt-rspec"
+	case "bikes":
+		return game == "tt-rspec" || game == ""
+	case "courses", "huds", "replacements":
+		return game != "gt3r"
 	default:
 		return false
 	}
@@ -351,7 +385,7 @@ func overlapKey(rel string) string {
 			}
 		}
 	}
-	if !hasContentFolder(rel) || strings.IndexFunc(rel, unicode.IsControl) >= 0 {
+	if !hasContentFolder("", rel) || strings.IndexFunc(rel, unicode.IsControl) >= 0 {
 		return ""
 	}
 	return rel

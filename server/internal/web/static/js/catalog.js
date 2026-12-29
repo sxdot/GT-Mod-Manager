@@ -29,7 +29,8 @@ async function showCatalog() {
         if (request.signal.aborted) return false;
         const filters = [...document.querySelectorAll("#catalog-filters a")];
         const focused = filters.indexOf(document.activeElement);
-        const label = filters[focused]?.firstChild.textContent.trim();
+        const name = link => (link.dataset.under || "") + link.firstChild.textContent.trim();
+        const label = focused < 0 ? "" : name(filters[focused]);
         const narrowed = catalogMain.classList.contains("narrowed");
         const place = catalogForm.getBoundingClientRect().top;
         for (const id of ["catalog-filters", "filters-chosen", "catalog-title", "catalog-results", "catalog-more"]) {
@@ -42,7 +43,7 @@ async function showCatalog() {
         }
         if (label) {
             [...document.querySelectorAll("#catalog-filters a")]
-                .find(link => link.firstChild.textContent.trim() === label)?.focus({ preventScroll: true });
+                .find(link => name(link) === label)?.focus({ preventScroll: true });
         }
         catalogStatus.textContent = page.getElementById("catalog-status").textContent;
         document.title = page.title;

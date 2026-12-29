@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-var keyPattern = regexp.MustCompile(`^(gt[34]r|specii)-[a-z0-9][a-z0-9-]{1,79}$`)
+var keyPattern = regexp.MustCompile(`^(gt[34]r|specii|tt-rspec)-([a-z0-9][a-z0-9-]{1,79})$`)
 var versionPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,39}$`)
 var checksumPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var folderPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$`)
@@ -74,6 +74,8 @@ type Options struct {
 	DiscCars  bool
 	OtherDisc string
 	Cars      []string
+	// Game is the game whose mods folder it is, when that is not the key's: specii for a GT4 Revisited mod.
+	Game string
 	// Name is the new folder name of a disc set (rename).
 	Name string
 	// Folder and File name a mod's car file ("cars/<label>.ini") that edit replaces with the contents of Source.

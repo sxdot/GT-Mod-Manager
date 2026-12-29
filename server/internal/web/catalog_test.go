@@ -225,3 +225,34 @@ func TestBannerShrinksWhileLooking(t *testing.T) {
 		t.Fatal("no small banner, or the Filters button does not name the game")
 	}
 }
+
+func TestTouristTrophySection(t *testing.T) {
+	var user *database.User
+	get := catalogTestSite(t, &user, `INSERT INTO mods(id,slug,name,game,category) VALUES(200,'cbr','Honda CBR','tt-rspec','bikes'),(201,'alps','Alps','tt-rspec','tracks')`,
+		`INSERT INTO mod_versions(id,mod_id) VALUES(200,200),(201,201)`)
+	check := func(page string, want []string, not ...string) {
+		t.Helper()
+		for _, s := range want {
+			if !strings.Contains(page, s) {
+				t.Errorf("missing %q", s)
+			}
+		}
+		for _, s := range not {
+			if strings.Contains(page, s) {
+				t.Errorf("unexpected %q", s)
+			}
+		}
+	}
+	bikes, tracks, other := `href="/mod-manager?category=bikes&amp;game=tt-rspec"`, `href="/mod-manager?category=tracks&amp;game=tt-rspec"`, `href="/mod-manager?category=other&amp;game=tt-rspec"`
+	check(get("/mod-manager", 200), []string{bikes, tracks, other, `href="/mod-manager?game=tt-rspec"`, "Honda CBR"},
+		`href="/mod-manager?category=bikes"`, `href="/mod-manager?category=other"`)
+	check(get("/mod-manager/results?game=tt-rspec", 200), []string{"Tourist Trophy: R-Spec modifications", "Honda CBR", "Alps", bikes},
+		"Skyline", ">Cars</a>", ">Liveries</a>")
+	// The other games have no bikes: their links leave the category behind. Tracks is shared.
+	check(get("/mod-manager/results?game=tt-rspec&category=bikes", 200), []string{"Honda CBR", `href="/mod-manager?game=gt4r"`, `href="/mod-manager"`}, "Alps")
+	check(get("/mod-manager/results?game=tt-rspec&category=tracks", 200), []string{"Alps", `href="/mod-manager?category=tracks&amp;game=gt4r"`}, "Honda CBR")
+	check(get("/mod-manager/results?game=gt4r&category=cars", 200), []string{`href="/mod-manager?game=tt-rspec"`}, "Honda CBR")
+	if gameName("tt-rspec") != "Tourist Trophy: R-Spec" {
+		t.Error("the game has no name on its mods' pages")
+	}
+}

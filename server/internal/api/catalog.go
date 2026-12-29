@@ -49,3 +49,15 @@ func (a *DownloadAPI) modDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, mod)
 }
+
+// latestVersions lists every public mod's newest version. The app compares its installed mods with it itself, so the
+// site is not told which ones a player has.
+func (a *DownloadAPI) latestVersions(w http.ResponseWriter, r *http.Request) {
+	versions, err := database.LatestVersions(r.Context(), a.DB)
+	if err != nil {
+		fail(w, 500, "Could not load mod versions")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	respond(w, 200, versions)
+}

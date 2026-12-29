@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gtmodmanager/server/internal/database"
 )
 
 // Uploaders edit and delete their own mods here. The archive, game and slug stay
@@ -292,7 +294,7 @@ func (a *UploadAPI) ownSave(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Could not check edit")
 		return
 	}
-	if !category {
+	if !category || req.Category != before.Category && !database.CategoryInGame(req.Category, before.Game) {
 		fail(w, 400, "Choose an active category")
 		return
 	}

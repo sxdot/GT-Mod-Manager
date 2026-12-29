@@ -46,7 +46,7 @@ func TestLiveModCounts(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if len(got) != 2 || got["gt3r"] != gt3 || got["gt4r"] != gt4 {
+		if len(got) != 3 || got["gt3r"] != gt3 || got["gt4r"] != gt4 {
 			t.Fatalf("counts %v want %d,%d", got, gt3, gt4)
 		}
 	}

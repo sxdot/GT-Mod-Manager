@@ -54,6 +54,8 @@ async function startSite(binary) {
     }
     db.exec("INSERT INTO mods(id,user_id,name,slug,game,category) SELECT 500, id, 'Waiting mod', 'waiting-mod', 'gt3r', 'cars' FROM users WHERE username = 'driver'");
     version.run(500, "mods/500.zip", "pending");
+    mod.run(501, driver, "Test Bike", "test-bike", "A test bike.", "tt-rspec", "bikes");
+    version.run(501, "mods/501.zip", "approved");
     const race = db.prepare("INSERT INTO race_events(id,user_id,title,game,description,starts_at,timezone,capacity) SELECT ?, id, ?, 'gt4r', 'Laps', ?, 'UTC', 0 FROM users WHERE username = 'boss'");
     for (let i = 1; i <= 12; i++) race.run(i, `Test race ${i}`, Math.floor(Date.now() / 1000) + i * 86400);
     db.exec("COMMIT");
@@ -91,6 +93,25 @@ async function signIn(page, username) {
 }
 
 const tests = {
+    async "Tourist Trophy: R-Spec has categories of its own"(page) {
+        if (process.env.SITE) return;
+        await page.goto(site + "/mod-manager");
+        await page.locator("#catalog-filters a[data-under=tt-rspec]", { hasText: "Bikes" }).click();
+        await page.waitForURL("**/mod-manager?category=bikes&game=tt-rspec");
+        await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "Tourist Trophy: R-Spec modifications");
+        assert.deepEqual(await page.locator("#catalog-results h3").allTextContents().then(all => all.map(text => text.trim())), ["Test Bike"]);
+        await page.locator(".game-card.gt4").click();
+        await page.waitForURL("**/mod-manager?game=gt4r");
+        await page.goto(site + "/mod-manager?dialog=login");
+        await signIn(page, "driver");
+        await page.locator("#upload-button").click();
+        const form = page.locator("#upload-form");
+        const choices = () => form.locator("select[name=category] option:not([disabled])").allTextContents();
+        assert((await choices()).includes("Cars") && !(await choices()).includes("Bikes"));
+        await form.locator("select[name=game]").selectOption("tt-rspec");
+        assert.deepEqual((await choices()).sort(), ["Bikes", "Other", "Tracks"]);
+        assert(["bikes", "tracks", "other"].includes(await form.locator("select[name=category]").inputValue()));
+    },
     async "search, result, Back, Forward, reload"(page) {
         await page.goto(site + "/mod-manager");
         await search(page, "skyline");

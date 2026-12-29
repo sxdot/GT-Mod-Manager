@@ -118,10 +118,18 @@ func (a *CMSAPI) catalogFilters(w http.ResponseWriter, r *http.Request) {
 	out := struct {
 		Categories  []catalogFilterCategory `json:"categories"`
 		Collections []database.Collection   `json:"collections"`
-	}{Categories: []catalogFilterCategory{}, Collections: collections}
+		// Games with categories of their own, which the lists above leave out (older apps show those for every game).
+		Games map[string][]database.Category `json:"games"`
+	}{Categories: []catalogFilterCategory{}, Collections: collections, Games: map[string][]database.Category{}}
 	for _, c := range categories {
 		if !c.Active && c.ModCount == 0 {
 			continue // hidden on the website too
+		}
+		if c.In(database.GameTT) {
+			out.Games[database.GameTT] = append(out.Games[database.GameTT], c)
+		}
+		if !c.In(database.GameGT4) {
+			continue
 		}
 		entry := catalogFilterCategory{Category: c}
 		if c.Slug == "cars" {
@@ -311,8 +319,8 @@ func (a *CMSAPI) save(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var valid bool
 	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM mod_categories WHERE slug=? AND (active=1 OR slug=?))`, req.Category, before.Category).Scan(&valid)
-	if err != nil || !valid {
-		fail(w, 400, "Choose an active category")
+	if err != nil || !valid || req.Category != before.Category && !database.CategoryInGame(req.Category, before.Game) {
+		fail(w, 400, "Choose an active category of the mod's game")
 		return
 	}
 	_, err = tx.Exec(`INSERT OR IGNORE INTO mod_editor_state(mod_id) VALUES(?)`, id)

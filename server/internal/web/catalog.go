@@ -88,7 +88,21 @@ func (v catalogView) first() catalogView {
 func (v catalogView) GameURL(game string) string {
 	v = v.first()
 	v.Game = game
+	// The chosen category goes with the game unless the other one does not have it.
+	other := game
+	if game == "" {
+		other = database.GameGT4 // All games lists the categories of the Gran Turismo ones
+	}
+	if v.Category != "" && !database.CategoryInGame(v.Category, other) || v.Collection != "" && game == database.GameTT {
+		v.Category, v.Collection, v.Make = "", "", ""
+	}
 	return v.URL()
+}
+
+// GameCategoryURL is one of the categories listed below their game.
+func (v catalogView) GameCategoryURL(game, slug string) string {
+	v.Game = game
+	return v.CategoryURL(slug)
 }
 
 // One category or collection at a time; each opens its own makes.
@@ -149,6 +163,8 @@ func (v catalogView) Title() string {
 		return "GT3-Revisited modifications"
 	case "gt4r":
 		return "GT4-Revisited/GT4 SpecII Revisited modifications"
+	case database.GameTT:
+		return "Tourist Trophy: R-Spec modifications"
 	}
 	return "Latest modifications"
 }
@@ -235,7 +251,7 @@ func (p homePage) filters() string {
 	if p.View.User != "" {
 		parts = append(parts, "By "+p.View.User)
 	}
-	if p.View.Game == "gt3r" || p.View.Game == "gt4r" {
+	if database.ValidGame(p.View.Game) {
 		parts = append(parts, gameName(p.View.Game))
 	}
 	return strings.Join(parts, " · ")
@@ -261,8 +277,11 @@ func raceGameName(game string) string {
 }
 
 func gameName(game string) string {
-	if game == "gt3r" {
+	switch game {
+	case database.GameGT3:
 		return "GT3-Revisited"
+	case database.GameTT:
+		return "Tourist Trophy: R-Spec"
 	}
 	return "GT4-Revisited"
 }

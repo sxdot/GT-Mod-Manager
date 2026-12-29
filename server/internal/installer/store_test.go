@@ -352,3 +352,53 @@ func TestFolderOwners(t *testing.T) {
 		t.Fatalf("healed ledger: %s", got)
 	}
 }
+
+func TestGamesOwnFolders(t *testing.T) {
+	install := func(key, game string, files map[string]string) (string, error) {
+		t.Helper()
+		mods := t.TempDir()
+		archive, sum := testZIP(t, files)
+		_, err := Run(context.Background(), Options{Command: "install", ModsDir: mods, Key: key, Game: game, Version: "1.0", Archive: archive, SHA256: sum})
+		return mods, err
+	}
+	has := func(mods, name string) bool {
+		_, err := os.Lstat(filepath.Join(mods, filepath.FromSlash(name)))
+		return err == nil
+	}
+	// Tourist Trophy: R-Spec: bikes and courses need no mod.ini; the slug names the folder.
+	for _, content := range []string{"bikes/cbr.ini", "courses/alps.ini"} {
+		mods, err := install("tt-rspec-honda-cbr", "", map[string]string{content: "x"})
+		if err != nil || !has(mods, "honda-cbr/"+content) {
+			t.Errorf("%s: %v", content, err)
+		}
+		result, err := Run(context.Background(), Options{Command: "uninstall", ModsDir: mods, Key: "tt-rspec-honda-cbr"})
+		if err != nil || len(result.Installed) != 0 || has(mods, "honda-cbr") {
+			t.Errorf("uninstall: %+v %v", result, err)
+		}
+	}
+	if _, err := install("tt-rspec-car", "", map[string]string{"cars/m3.ini": "x"}); err == nil {
+		t.Error("a car mod was installed for Tourist Trophy")
+	}
+	if _, err := install("gt4r-bike", "", map[string]string{"bikes/cbr.ini": "x"}); err == nil {
+		t.Error("a bike mod was installed for GT4 Revisited")
+	}
+	// GT4 R-Spec's own kinds of mod.
+	for _, content := range []string{"courses/alps.ini", "huds/big/hud.ini"} {
+		if mods, err := install("gt4r-new-kind", "specii", map[string]string{"Pack/" + content: "x"}); err != nil || !has(mods, "Pack/"+content) {
+			t.Errorf("%s: %v", content, err)
+		}
+		if _, err := install("gt3r-new-kind", "", map[string]string{content: "x"}); err == nil {
+			t.Errorf("%s was installed for GT3 Revisited", content)
+		}
+	}
+	// Texture packs: the R-Spec games load them as they are, without the dumps.
+	pack := map[string]string{"HD/SCUS-97328/replacements/a.png": "x", "HD/SCUS-97328/dumps/a.png": "x"}
+	for key, game := range map[string]string{"gt4r-hd-pack": "specii", "tt-rspec-hd-pack": ""} {
+		if mods, err := install(key, game, pack); err != nil || !has(mods, "SCUS-97328/replacements/a.png") || has(mods, "SCUS-97328/dumps") {
+			t.Errorf("%s texture pack: %v", key, err)
+		}
+	}
+	if _, err := install("gt4r-hd-pack", "", pack); err == nil {
+		t.Error("GT4 Revisited took a texture pack without converting it")
+	}
+}

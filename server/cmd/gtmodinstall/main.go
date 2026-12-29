@@ -18,6 +18,7 @@ func main() {
 	flag.StringVar(&opts.Command, "operation", "list", "list, install, rollback, uninstall, remove-cars, rename, edit, or extract-update")
 	flag.StringVar(&opts.ModsDir, "mods", "", "existing game mods directory")
 	flag.StringVar(&opts.Key, "key", "", "game and catalog slug")
+	flag.StringVar(&opts.Game, "game", "", "the game whose mods folder it is, when that is not the key's (specii for a gt4r mod)")
 	flag.StringVar(&opts.Version, "version", "", "release version")
 	flag.StringVar(&opts.Archive, "archive", "", "downloaded ZIP archive")
 	flag.StringVar(&opts.SHA256, "sha256", "", "expected archive checksum")
