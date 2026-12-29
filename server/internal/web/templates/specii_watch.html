@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101218">
+    <meta name="robots" content="noindex">
+    <meta name="description" content="Watch a GT4 R-Spec online race live on a map.">
+    <title>Watch Live · GT4 R-Spec</title>
+    <link rel="icon" type="image/svg+xml" href="/static/images/specii-revisited-icon.svg">
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
+    <script defer src="{{asset "js/specii-watch-order.js"}}"></script>
+    <script defer src="{{asset "js/specii-watch.js"}}"></script>
+</head>
+<body class="specii-page specii-online-page">
+{{template "specii_topbar.html" .}}
+
+<main class="specii-main specii-watch" id="watch" data-code="{{.Code}}">
+    <section class="watch-heading">
+        <div class="watch-title">
+            <a class="watch-back" href="/gt4-re-specii/online-races">← Online Races</a>
+            <h1 id="watch-track">Live race</h1>
+            <p id="watch-lobby"></p>
+        </div>
+        <div class="watch-facts">
+            <strong id="watch-lap"></strong>
+            <span id="watch-people"></span>
+            <a class="specii-join-button is-watch" href="{{.Link}}" title="Opens the race in 3D as a spectator. Needs GT4 R-Spec 1.2.0 or newer.">Watch in Game</a>
+        </div>
+    </section>
+    <p id="watch-status" class="specii-feed-state" role="status">Connecting to the race…</p>
+    <div id="watch-race" class="watch-race" hidden>
+        <div class="watch-map">
+            <canvas id="watch-canvas" role="img" aria-label="Map of the track with every car on it. The standings list has the same order as text."></canvas>
+            <p id="watch-map-note"></p>
+        </div>
+        <section class="watch-standings" aria-label="Standings">
+            <div class="watch-standings-head"><span>Pos</span><span>Driver</span><span id="watch-gap-title">Gap</span></div>
+            <ol id="watch-list"></ol>
+        </section>
+    </div>
+</main>
+</body>
+</html>

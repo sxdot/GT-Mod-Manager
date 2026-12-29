@@ -1247,3 +1247,39 @@ dialog .checkbox-label input {
 .mod-row h3 { margin: 0; font-size: 1rem; }
 .mod-row h3 a { color: #a7c4ff; }
 .mod-row p { margin: 4px 0 0; color: var(--muted); font-size: 0.88rem; }
+
+/* An online race live on a map (specii_watch.html). */
+.watch-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 16px 24px; margin-bottom: 18px; }
+.watch-title { min-width: 0; }
+.watch-back { color: #8cb7ff; font-size: 14px; text-decoration: none; }
+.watch-back:hover { text-decoration: underline; }
+.watch-heading h1 { margin: 6px 0 2px; font-size: clamp(26px, 4vw, 38px); overflow-wrap: anywhere; }
+.watch-heading p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.watch-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; color: var(--muted); font-size: 13px; }
+.watch-facts strong { color: var(--text); font-size: 18px; font-variant-numeric: tabular-nums; }
+.specii-watch [hidden] { display: none; }
+#watch-status { margin: 0 0 14px; padding: 16px; }
+.watch-race { display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; gap: 14px; }
+.watch-map { position: relative; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: #121722; }
+.watch-map canvas { display: block; width: 100%; height: clamp(320px, 66vh, 640px); }
+#watch-map-note { position: absolute; right: 14px; bottom: 10px; left: 14px; margin: 0; color: var(--muted); font-size: 12px; pointer-events: none; }
+.watch-standings { min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.watch-standings-head { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; padding: 10px 14px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; font-weight: 700; }
+#watch-list { max-height: clamp(280px, calc(66vh - 38px), 602px); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+#watch-list li + li { border-top: 1px solid rgba(255,255,255,.06); }
+#watch-list button { display: grid; grid-template-columns: 24px 10px minmax(0, 1fr) auto; grid-template-areas: "place dot driver gap" "place dot model extra"; align-items: center; column-gap: 9px; width: 100%; min-height: 48px; padding: 6px 14px; border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+#watch-list button:hover { background: var(--surface-hover); }
+#watch-list button[aria-pressed="true"] { background: #233f68; }
+#watch-list button:focus-visible { outline: 2px solid #91bbff; outline-offset: -2px; }
+.watch-place { grid-area: place; font-weight: 800; font-variant-numeric: tabular-nums; }
+.watch-dot { grid-area: dot; width: 10px; height: 10px; border-radius: 50%; }
+.watch-driver { grid-area: driver; overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.watch-driver small { margin-left: 6px; color: var(--muted); font-size: 11px; }
+.watch-model { grid-area: model; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.watch-gap { grid-area: gap; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+.watch-extra { grid-area: extra; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+@media (max-width: 900px) {
+    .watch-race { grid-template-columns: minmax(0, 1fr); }
+    .watch-map canvas { height: min(58vh, 90vw); }
+    #watch-list { max-height: none; }
+}

@@ -93,7 +93,15 @@
         const actions = element("div", "specii-lobby-actions");
         // A race its host lets others watch (the feed's watchable; only games with spectating host such a lobby).
         if (lobby.watchable === true && typeof lobby.watch_link === "string" && lobby.watch_link.startsWith(game.scheme)) {
-            const watch = linkButton("Watch Race", lobby.watch_link, game, `Watch race in ${game.name}: ${name}`);
+            // The website's own view, a live map: of races on the relay the website asks.
+            if (lobby.game_id === "gt4r-specii" && lobby.relay === "relay.gtmods.site") {
+                const live = element("a", "specii-join-button is-watch", "Watch Live");
+                live.href = `/gt4-re-specii/watch/${encodeURIComponent(lobby.code)}`;
+                live.title = "Shows the race on a live map, here in the browser.";
+                live.setAttribute("aria-label", `Watch the race on a live map: ${name}`);
+                actions.append(live);
+            }
+            const watch = linkButton("Watch in Game", lobby.watch_link, game, `Watch race in ${game.name}: ${name}`);
             watch.classList.add("is-watch");
             watch.title = "Opens the game as a spectator. Needs a version of the game with spectating.";
             actions.append(watch);

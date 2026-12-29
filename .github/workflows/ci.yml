@@ -71,6 +71,8 @@ jobs:
         run: |
           npm install --no-save --prefix server/browsertest playwright-core@1.66.1
           node server/browsertest/navigation.mjs ./gtmodrepo
+          node server/browsertest/watch-order.mjs
+          node server/browsertest/watch.mjs ./gtmodrepo
 
   desktop-linux:
     needs: changes

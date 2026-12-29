@@ -142,6 +142,13 @@ var speciiCourseByLabel, speciiCarByLabel = func() (map[string]SpecIICourse, map
 func KnownSpecIICourse(label string) bool { _, ok := speciiCourseByLabel[label]; return ok }
 func KnownSpecIICar(label string) bool    { _, ok := speciiCarByLabel[label]; return ok }
 
+// SpecIICarName and SpecIICourseInfo name a disc's car and track; "" for one it does not have (a mod's).
+func SpecIICarName(label string) string { return speciiCarByLabel[label].Name }
+func SpecIICourseInfo(label string) (name string, lengthM float64) {
+	c := speciiCourseByLabel[label]
+	return c.Name, c.LengthM
+}
+
 // SpecIIDisc tells a disc id the game sends: "gt4:" and the fingerprint of the disc's files. The game itself starts only Spec
 // II's images (made from the Online Public Beta, the USA or the Japan / South Korea one, with or without the PSP cars patch)
 // and signs its uploads (official builds), so any of them is taken; the id is kept with the time.

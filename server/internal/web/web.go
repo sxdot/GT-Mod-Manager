@@ -115,6 +115,7 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB, sessionUser func(*http.Reque
 	mux.HandleFunc("GET /gt4-re-specii/online-races", func(w http.ResponseWriter, r *http.Request) {
 		render(w, "specii_online.html", struct{ Current string }{"online"})
 	})
+	registerWatchRoutes(mux, render, releaseWatcher.current)
 	mux.HandleFunc("GET /gt4-re-specii/leaderboards", func(w http.ResponseWriter, r *http.Request) {
 		render(w, "specii_times.html", struct{ Current string }{"leaderboards"})
 	})

@@ -1,5 +1,17 @@
 # Development status
 
+## December 29, 2026: online races live on a map (branch `watch-2d`)
+
+- `/gt4-re-specii/watch/<code>` shows a GT4 R-Spec race on a 2D map with standings, gaps and best laps, in any browser.
+  Online Races links to it (Watch Live) beside Watch in Game.
+- `server/internal/watch` asks the relay for a race as a spectating game does, once however many people look, and passes
+  it on as server-sent events (`GET /api/v1/watch/<code>`). At most 7 races at a time: the relay takes 8 spectators from one
+  address. Settings: `WATCH_RELAY` (host:port, default relay.gtmods.site:47631).
+- Nothing of the game's disc is on the site: a track's map is the first whole lap driven while somebody watched, kept in
+  `DATA_DIR/watch-lines`. No database change.
+- The message layouts are the game's (`docs/specs/spectate.md` in GT4-SpecII-Revisited): a new online protocol there may
+  need a change in `wire.go`.
+
 ## December 26, 2026: phone filters, race pages, GT4 R-Spec logo
 
 - Every race has a page, `/races/7` (also when it is over), with its title and time in link previews; Discord messages
