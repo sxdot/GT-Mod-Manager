@@ -1,5 +1,10 @@
 # Development status
 
+## December 29, 2026: the driver in the middle (branch `driver-center`, on `tt-rspec`)
+
+- INI Editor and Validate: `[car] driver_side = center` and `[model] driver = center` (also `centre`) for GT4 R-Spec, which
+  takes them after 1.2.0-rc1. GT3 Revisited and GT4 Revisited still leave such a car out, so it stays an error for them.
+
 ## December 28, 2026: Tourist Trophy: R-Spec, GT4 R-Spec's own rules, updates of installed mods (branch `tt-rspec`)
 
 - Site: game `tt-rspec` with the categories Bikes, Tracks and Other (`bikes` and `other` are its own; `tracks` is shared

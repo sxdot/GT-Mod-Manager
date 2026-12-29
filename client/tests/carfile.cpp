@@ -93,6 +93,16 @@ int main(int argc, char **argv)
         CarFile f = file;
         f.set(u"model"_s, u"driver"_s, u"no"_s);
         CHECK(carProblems(f, u"specii"_s).isEmpty());
+        // A driver in the middle: GT4 R-Spec only; the other games leave the car out.
+        for (const QString &middle : {u"center"_s, u"Centre"_s}) {
+            QStringList warnings;
+            f.set(u"model"_s, u"driver"_s, middle);
+            f.set(u"car"_s, u"driver_side"_s, middle);
+            CHECK(carProblems(f, u"specii"_s, &warnings).isEmpty() && warnings.isEmpty());
+            CHECK(!carProblems(f, u"gt4r"_s).isEmpty() && !carProblems(f, u"gt3r"_s).isEmpty());
+        }
+        f.set(u"car"_s, u"driver_side"_s, u"both"_s);
+        CHECK(!carProblems(f, u"specii"_s).isEmpty());
     }
 
     const QString specs = u"#disc\tX\tY\n"

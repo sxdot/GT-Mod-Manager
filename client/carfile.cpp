@@ -267,7 +267,9 @@ const QList<CarField> &carFields(const QString &game)
         add(car, u"donor"_s, u"Donor car"_s, F::Donor, u"A car of the disc that lends everything this file leaves out: suspension, steering, brakes, tire compounds, "
             u"shop upgrades and, without a [model], the body."_s);
         add(car, u"fit_body"_s, u"Fit the donor's body"_s, F::YesNo, u"Stretches the donor's body to the dimensions below."_s);
-        add(car, u"driver_side"_s, u"Driver's side"_s, F::Choice, u"Where the driver sits."_s, {u"left"_s, u"right"_s});
+        add(car, u"driver_side"_s, u"Driver's side"_s, F::Choice,
+            specii ? u"Where the driver sits. center is for single-seaters: GT4 R-Spec 1.2.0-rc1 and older leave the car out for it."_s : u"Where the driver sits."_s,
+            specii ? QStringList{u"left"_s, u"center"_s, u"right"_s} : QStringList{u"left"_s, u"right"_s});
 
         add(engine, u"type"_s, u"Power source"_s, F::Choice, gt3 ? u"GT3 Revisited still races an electric car with its donor's engine."_s :
             specii ? u"GT4 R-Spec has engines only."_s : u"An engine, or an electric motor."_s,
@@ -329,8 +331,8 @@ const QList<CarField> &carFields(const QString &game)
                 u"Only a body of the mod's own reads it."_s);
         if (specii) {
             add(model, u"driver"_s, u"Driver figure"_s, F::Choice,
-                u"no leaves the driver figure out, in races and replays. left or right moves the driver to that side of a body of the mod's own."_s,
-                {u"yes"_s, u"no"_s, u"left"_s, u"right"_s});
+                u"no leaves the driver figure out, in races and replays. left, center or right seats the driver there in a body of the mod's own."_s,
+                {u"yes"_s, u"no"_s, u"left"_s, u"center"_s, u"right"_s});
             add(model, u"wheel_front"_s, u"Front wheels"_s, F::Text, u"The label of the front wheels, when they differ from the rear ones."_s);
             add(model, u"wheel_rear"_s, u"Rear wheels"_s, F::Text, u"The label of the rear wheels."_s);
             for (const auto &[key, label] : {std::pair{u"tire"_s, u"Tire"_s}, {u"tire_front"_s, u"Front tire"_s}, {u"tire_rear"_s, u"Rear tire"_s},
@@ -637,6 +639,8 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
                 value = u"awd"_s;
             if (field.key == u"type"_s && value == u"combustion"_s)
                 value = u"engine"_s;
+            if (field.key.startsWith("driver"_L1) && value == u"centre"_s)
+                value = u"center"_s;
             if (field.key == u"category"_s && !gt3 && (value == u"production"_s || value == u"race"_s))
                 break;
             if (field.key == u"category"_s && (gt3 || value == u"rally"_s)) {
@@ -646,7 +650,7 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
             }
             if (field.section == u"model"_s && field.key == u"driver"_s) {
                 // (the game takes any other word as yes)
-                if (!QStringList{u"yes"_s, u"no"_s, u"left"_s, u"right"_s, u"true"_s, u"false"_s, u"on"_s, u"off"_s, u"1"_s, u"0"_s}.contains(value))
+                if (!QStringList{u"yes"_s, u"no"_s, u"left"_s, u"center"_s, u"right"_s, u"true"_s, u"false"_s, u"on"_s, u"off"_s, u"1"_s, u"0"_s}.contains(value))
                     warn(u"%1: choose %2."_s.arg(field.label, field.choices.join(u", "_s)));
                 break;
             }
