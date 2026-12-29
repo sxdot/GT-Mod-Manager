@@ -18,7 +18,7 @@ func TestStore(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(testSchema + database.VersionPresentationSchema + database.PCSX2Schema + `
+	if _, err := db.Exec(testSchema + database.VersionPresentationSchema + database.PCSX2Schema + database.ModFoldersSchema + `
 		CREATE TABLE IF NOT EXISTS mod_downloads (mod_id INTEGER PRIMARY KEY, downloads INTEGER NOT NULL DEFAULT 0);
 		ALTER TABLE mod_versions ADD COLUMN created_at DATETIME;
 		INSERT INTO users(id,username,email,password_hash,role) VALUES(1,'maker','a','x','contributor');
@@ -37,6 +37,7 @@ func TestStore(t *testing.T) {
 		INSERT INTO mod_editor_state(mod_id,hidden) VALUES(3,1);
 		INSERT INTO mod_downloads VALUES(1,41);
 		INSERT INTO version_pcsx2 VALUES(4,0);
+		INSERT INTO version_folders VALUES(1,'[{"id":"old"}]'),(2,'[{"id":"m3","cars":["m3"]}]');
 		INSERT INTO version_presentation VALUES(2,'','mods/2.jpg',4);
 		INSERT INTO version_screenshots VALUES(2,2,'mods/22.jpg',4)`); err != nil {
 		t.Fatal(err)
@@ -59,11 +60,12 @@ func TestStore(t *testing.T) {
 	if len(mods) != 2 {
 		t.Fatalf("got %+v", mods)
 	}
-	if m := mods[0]; m.Slug != "paris" || !m.PCSX2 || m.Collection != database.RebadgedCollection || m.Pictures != 0 || m.Updated != "" {
+	if m := mods[0]; m.Slug != "paris" || !m.PCSX2 || m.Collection != database.RebadgedCollection || m.Pictures != 0 || m.Updated != "" || m.Folders != nil {
 		t.Errorf("got %+v", m)
 	}
 	if m := mods[1]; m.ModID != 1 || m.ID != 2 || m.Version != "1.1" || m.Size != 5 || m.SHA256 != "bb" || m.Author != "maker" ||
-		m.Make != "bmw" || m.Downloads != 41 || m.Pictures != 2 || m.Updated != "2026-12-20T10:30:00Z" {
+		m.Make != "bmw" || m.Downloads != 41 || m.Pictures != 2 || m.Updated != "2026-12-20T10:30:00Z" ||
+		string(m.Folders) != `[{"id":"m3","cars":["m3"]}]` {
 		t.Errorf("got %+v", m)
 	}
 	if mods := get("/api/v1/store/gt9"); len(mods) != 0 {

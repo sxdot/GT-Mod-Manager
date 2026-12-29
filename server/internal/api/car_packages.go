@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"gtmodmanager/server/internal/analytics"
 	"gtmodmanager/server/internal/carpackage"
 	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/modfolders"
 )
 
 // CarPackageAPI gives the mod cars of the archives to players in an online race who lack an opponent's car:
@@ -39,6 +41,9 @@ func (a *CarPackageAPI) Run(ctx context.Context, every time.Duration) {
 	for {
 		if err := a.Scan(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("Car packages: %v", err)
+		}
+		if err := a.ScanFolders(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("Mod folders: %v", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -73,6 +78,36 @@ func (a *CarPackageAPI) Scan(ctx context.Context) error {
 			continue
 		}
 		if err := database.SaveCarPackages(ctx, a.DB, archive.VersionID, found); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ScanFolders notes which folders the archives' mods have, for the game's store. Only the archives' lists of files and small .ini
+// files are read.
+func (a *CarPackageAPI) ScanFolders(ctx context.Context) error {
+	archives, err := database.ArchivesWithoutFolders(ctx, a.DB)
+	if err != nil {
+		return err
+	}
+	for _, archive := range archives {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		folders := []modfolders.Folder{}
+		if err := a.open(archive, func(r *zip.Reader) error {
+			folders = append(folders, modfolders.Find(r)...)
+			return nil
+		}); err != nil {
+			log.Printf("Mod folders of version %d: %v", archive.VersionID, err)
+			continue
+		}
+		text, err := json.Marshal(folders)
+		if err != nil {
+			return err
+		}
+		if err := database.SaveModFolders(ctx, a.DB, archive.VersionID, text); err != nil {
 			return err
 		}
 	}

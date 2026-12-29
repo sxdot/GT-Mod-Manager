@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gtmodmanager/server/internal/database"
@@ -30,7 +31,7 @@ func TestCarPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(testSchema + database.CarPackagesSchema)
+	exec(testSchema + database.CarPackagesSchema + database.ModFoldersSchema)
 	exec(`INSERT INTO users(id,username,email,password_hash,role) VALUES(1,'a','a@example.com','x','admin')`)
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
@@ -58,6 +59,14 @@ func TestCarPackages(t *testing.T) {
 	var count int
 	if err := db.QueryRow(`SELECT sha256,(SELECT COUNT(*) FROM car_packages) FROM car_packages`).Scan(&sha, &count); err != nil || count != 1 {
 		t.Fatal("one package of the approved version", count, err)
+	}
+	if err := a.ScanFolders(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var folders string
+	if err := db.QueryRow(`SELECT folders,(SELECT COUNT(*) FROM version_folders) FROM version_folders WHERE version_id=1`).Scan(&folders, &count); err != nil ||
+		count != 1 || !strings.Contains(folders, `"id":"c"`) || !strings.Contains(folders, `"cars":["c"]`) {
+		t.Fatal("the folders of the approved version", count, folders, err)
 	}
 	get := func(name string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
