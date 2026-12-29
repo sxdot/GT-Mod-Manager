@@ -1,5 +1,25 @@
 # Development status
 
+## December 28, 2026: Tourist Trophy: R-Spec, GT4 R-Spec's own rules, updates of installed mods (branch `tt-rspec`)
+
+- Site: game `tt-rspec` with the categories Bikes, Tracks and Other (`bikes` and `other` are its own; `tracks` is shared
+  with the Gran Turismo games). `MigrateMods` rebuilds the `mods` table to allow the new game: back up SQLite first.
+  Uploads and the CMS accept a category only for its game. PCSX2 packs for it are uploaded as native ZIPs.
+- API: `GET /api/v1/mods/latest` lists every approved mod's newest version (`game, slug, name, category, version, id`);
+  `/api/v1/catalog/filters` has `games` with the categories of games that have their own; `/api/v1/categories` has `games`
+  per category. **The site goes live before, or with, the app version that uses them.**
+- App: Tourist Trophy: R-Spec everywhere a game is chosen (`TTR_DATA_DIR`, `ttr`, the Android packages
+  `org.ttrspec.ttr[.playtest]`); installer keys `tt-rspec-<slug>`, `gtmodinstall -game`.
+- App: the two GT4 games usually share one mods folder. More says which one is played (`games/sharedGt4`), and the app asks
+  once if it cannot tell. Mods for GT4 R-Spec are installed and validated by its rules (`client/modrules.cpp`): parts,
+  sounds, exhaust smoke, kits, wheels, liveries, makers, courses, events, race displays. It and Tourist Trophy read PCSX2
+  packs themselves, so those are not converted.
+- App: updates. The installer's record says which version is installed; `client/modupdates.cpp` compares it with
+  `/mods/latest` at the start, on Refresh and every six hours. A notice over the list, the number on the Installed tab,
+  "Update to X" and Update all. Mods put in the folder by hand have no version and are not tracked.
+- Validate: a folder without `mod.ini` is a warning (the games load it); `[model] exhaust`, `wing` and `driver` are no
+  longer mistaken for file names; figures the GT4 games bring into range are warnings.
+
 ## December 26, 2026: phone filters, race pages, GT4 R-Spec logo
 
 - Every race has a page, `/races/7` (also when it is over), with its title and time in link previews; Discord messages

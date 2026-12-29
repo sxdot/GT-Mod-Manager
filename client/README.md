@@ -14,6 +14,16 @@ Run gtmodmanager from the build output. The default repository is https://gtmods
 
 Keep gtmodinstall (gtmodinstall.exe on Windows) next to the app when moving a development build.
 
+## Games and mod updates
+
+GT3-Revisited, GT4-Revisited, GT4 SpecII Revisited and Tourist Trophy: R-Spec each have their mods folder, shown and changed
+under **More**. The two GT4 games share a folder unless one was changed; More also says which of them plays it, because GT4
+SpecII Revisited's mods can do more and are installed and validated by its own rules.
+
+The app remembers the version of every mod it installs. When the repository has a newer one, a notice appears over the
+list and **Installed** shows how many: **Update to ...** updates one, **Update all** the rest. Mods copied into the folder by
+hand are not tracked.
+
 ## Android
 
 The same client builds as an Android app (arm64-v8a for phones, x86_64 for the emulator). GT3 and GT4 Revisited keep
