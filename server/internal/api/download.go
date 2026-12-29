@@ -29,6 +29,7 @@ type DownloadAPI struct {
 func (a *DownloadAPI) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/mods", a.catalog)
 	mux.HandleFunc("GET /api/v1/mods/{game}/{slug}", a.modDetails)
+	mux.HandleFunc("GET /api/v1/store/{game}", a.store)
 	mux.HandleFunc("GET /api/v1/versions/{id}/download", a.Download)
 	// The site asks before it starts a download, to say so on the page when one is still running.
 	mux.HandleFunc("GET /api/v1/downloads/status", func(w http.ResponseWriter, r *http.Request) {

@@ -594,3 +594,7 @@ Donor figures are read from the player's own disc by `gtcarport specs gt3|gt4 <d
 GT3 shows nothing for a mod car without `[dealer] picture` and `thumb`, so hybrids and new cars get the original's from the player's disc (`gtcarport pictures gt3`: its dealer pages, then Arcade's `<label>_mini`, else drawn from the model; `pictures glb` for a mod body). GT4 falls back to the donor's itself. Hybrids choose their dealer, as some GT3 makers have none (`car.dealer` in `specs`).
 
 CI keeps compiled C++ in an Actions cache (`ccache-linux-*`, `ccache-macos-*`), and a manual run with `linux_only` skips Windows and macOS.
+
+## GT4 R-Spec's mod store
+
+`GET /api/v1/store/{game}` answers with every public mod of a game at once (`{"mods":[...]}`: newest version, author, size, SHA-256, downloads, number of pictures, upload time; no descriptions), for the store in GT4 R-Spec's own menus. The game sorts, searches and compares versions itself, so the site is not told what a player has installed. The game also works without this route, from `/api/v1/mods`, which has no author and no number of pictures. No database change. Not deployed yet.
