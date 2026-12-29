@@ -54,8 +54,8 @@ async function startSite(binary) {
     }
     db.exec("INSERT INTO mods(id,user_id,name,slug,game,category) SELECT 500, id, 'Waiting mod', 'waiting-mod', 'gt3r', 'cars' FROM users WHERE username = 'driver'");
     version.run(500, "mods/500.zip", "pending");
-    mod.run(501, driver, "Test Bike", "test-bike", "A test bike.", "tt-rspec", "bikes");
-    version.run(501, "mods/501.zip", "approved");
+    mod.run(499, driver, "Test Bike", "test-bike", "A test bike.", "tt-rspec", "bikes");
+    version.run(499, "mods/499.zip", "approved");
     const race = db.prepare("INSERT INTO race_events(id,user_id,title,game,description,starts_at,timezone,capacity) SELECT ?, id, ?, 'gt4r', 'Laps', ?, 'UTC', 0 FROM users WHERE username = 'boss'");
     for (let i = 1; i <= 12; i++) race.run(i, `Test race ${i}`, Math.floor(Date.now() / 1000) + i * 86400);
     db.exec("COMMIT");
