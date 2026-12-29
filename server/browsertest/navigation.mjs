@@ -96,6 +96,8 @@ const tests = {
     async "Tourist Trophy: R-Spec has categories of its own"(page) {
         if (process.env.SITE) return;
         await page.goto(site + "/mod-manager");
+        const under = await page.locator("#catalog-filters a[data-under=tt-rspec]").allTextContents();
+        assert.deepEqual(under.map(text => text.trim()), ["Bikes", "Tracks", "Other"]);
         await page.locator("#catalog-filters a[data-under=tt-rspec]", { hasText: "Bikes" }).click();
         await page.waitForURL("**/mod-manager?category=bikes&game=tt-rspec");
         await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "Tourist Trophy: R-Spec modifications");

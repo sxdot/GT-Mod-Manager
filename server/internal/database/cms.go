@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS mod_categories (
 INSERT OR IGNORE INTO mod_categories(slug,label,sort_order) VALUES
  ('textures','Textures',10),('liveries','Liveries',20),('cars','Cars',30),
  ('tracks','Tracks',40),('audio','Audio',50),('gameplay','Gameplay',60),('utilities','Utilities',70),
- ('bikes','Bikes',200),('other','Other',210);
+ ('bikes','Bikes',35),('other','Other',210);
 INSERT OR IGNORE INTO mod_categories(slug,label,sort_order) SELECT DISTINCT category,category,100 FROM mods;
 CREATE TABLE IF NOT EXISTS mod_editor_state (
  mod_id INTEGER PRIMARY KEY REFERENCES mods(id), revision INTEGER NOT NULL DEFAULT 0,
