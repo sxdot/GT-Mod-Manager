@@ -102,15 +102,6 @@ const tests = {
         assert.deepEqual(await page.locator("#catalog-results h3").allTextContents().then(all => all.map(text => text.trim())), ["Test Bike 1.0"]);
         await page.locator(".game-card.gt4").click();
         await page.waitForURL("**/mod-manager?game=gt4r");
-        await page.goto(site + "/mod-manager?dialog=login");
-        await signIn(page, "driver");
-        await page.locator("#upload-button").click();
-        const form = page.locator("#upload-form");
-        const choices = () => form.locator("select[name=category] option:not([disabled])").allTextContents();
-        assert((await choices()).includes("Cars") && !(await choices()).includes("Bikes"));
-        await form.locator("select[name=game]").selectOption("tt-rspec");
-        assert.deepEqual((await choices()).sort(), ["Bikes", "Other", "Tracks"]);
-        assert(["bikes", "tracks", "other"].includes(await form.locator("select[name=category]").inputValue()));
     },
     async "search, result, Back, Forward, reload"(page) {
         await page.goto(site + "/mod-manager");
@@ -382,6 +373,17 @@ const accountTests = {
         await gallery.getByRole("button", { name: "Previous picture" }).click();
         await gallery.getByRole("button", { name: "Previous picture" }).click();
         await shown(3);
+        await page.goto(site + "/mod-manager");
+    },
+    async "each game's categories when uploading"(page) {
+        await page.goto(site + "/mod-manager");
+        await page.locator("#upload-button").click();
+        const form = page.locator("#upload-form");
+        const choices = () => form.locator("select[name=category] option:not([disabled])").allTextContents();
+        assert((await choices()).includes("Cars") && !(await choices()).includes("Bikes"));
+        await form.locator("select[name=game]").selectOption("tt-rspec");
+        assert.deepEqual((await choices()).sort(), ["Bikes", "Other", "Tracks"]);
+        assert(["bikes", "tracks", "other"].includes(await form.locator("select[name=category]").inputValue()));
         await page.goto(site + "/mod-manager");
     },
     async "My submissions"(page) {

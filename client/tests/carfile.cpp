@@ -295,6 +295,10 @@ int main(int argc, char **argv)
             CHECK(warnings.contains(u"colour"_s) && warnings.contains(u"tbk_9"_s) && warnings.contains(u"none.engn"_s) && warnings.contains(u"amount"_s));
         }
         write(mod + u"/cars/bad.ini"_s, car);
+        // A figure out of range that the game brings into it, and a torque share a rear-wheel drive car has no use for.
+        write(mod + u"/cars/bad.ini"_s, car + "[powertrain]\nidle_rpm = 4000\n[drivetrain]\ndrive = RR\nfront_torque_pct = 0\n");
+        CHECK(one(u"cars/bad.ini"_s).first.isEmpty() && one(u"cars/bad.ini"_s).second.count(u"nearest"_s) == 1);
+        write(mod + u"/cars/bad.ini"_s, car);
         for (const QString &folder : {u"courses"_s, u"events"_s, u"makers"_s, u"huds/dash"_s, u"wheels"_s, u"liveries/red"_s, u"files/crs"_s, u"bikes"_s})
             QDir().mkpath(mod + u'/' + folder);
         write(mod + u"/courses/hill.ini"_s, "[course]\nname = Hill\nbase = tsukuba\ncars = 6\ncategory = road\n[parts]\nsky = grindelwald\n[conditions]\nroad = wet\n");

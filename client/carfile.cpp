@@ -619,8 +619,15 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
             const double n = v.toDouble(&ok);
             if (!ok)
                 out.append(u"%1: \"%2\" is not a number."_s.arg(field.label, v));
-            else if (field.most > field.least && (n < field.least || n > field.most))
-                out.append(u"%1: from %2 to %3."_s.arg(field.label, trimNumber(field.least, 2), trimNumber(field.most, 2)));
+            else if (field.most > field.least && (n < field.least || n > field.most)) {
+                const QString range = u"%1: from %2 to %3."_s.arg(field.label, trimNumber(field.least, 2), trimNumber(field.most, 2));
+                // GT4's games leave a car out for these alone, and bring any other figure into its range.
+                static const QSet<QString> strict{u"weight_kg"_s, u"front_weight_pct"_s, u"max_rpm"_s};
+                if (gt3 || strict.contains(field.key))
+                    out.append(range);
+                else if (field.key != u"front_torque_pct"_s || QStringList{u"awd"_s, u"4wd"_s}.contains(file.value(field.section, u"drive"_s).toLower()))
+                    warn(range + u" The game uses the nearest."_s); // (the torque share is all-wheel drive's only)
+            }
             break;
         }
         case CarField::Choice: {

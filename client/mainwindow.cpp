@@ -516,7 +516,7 @@ private:
     {
         auto *sidebar = new QWidget(parent);
         sidebar->setObjectName(QStringLiteral("sidebar"));
-        sidebar->setFixedWidth(176);
+        sidebar->setFixedWidth(204);
         auto *filters = new QVBoxLayout(sidebar);
         filters->setContentsMargins(12, 20, 12, 12);
         filters->addWidget(label(QStringLiteral("GAMES"), "sectionLabel", sidebar));
@@ -530,7 +530,12 @@ private:
                 game_->item(game_->count() - 1)->setToolTip(QStringLiteral("Also works with GT4 SpecII Revisited"));
         }
         game_->setCurrentRow(0);
-        game_->setFixedHeight(28 + 26 * gameKeys().size());
+        game_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        game_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        // As tall as its rows, which the style sheet and the font decide.
+        const auto fit = [this] { game_->setFixedHeight(qMax(26, game_->sizeHintForRow(0)) * game_->count() + 2 * game_->frameWidth() + 2); };
+        fit();
+        QTimer::singleShot(0, game_, fit);
         filters->addWidget(game_);
 
         filters->addWidget(label(QStringLiteral("CATEGORIES"), "sectionLabel", sidebar));
