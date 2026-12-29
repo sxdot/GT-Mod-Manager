@@ -1,6 +1,5 @@
 #include "modupdates.h"
 
-#include <QCollator>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -48,7 +47,15 @@ bool newerVersion(const QString &site, const QString &installed)
         return false;
     if (a.before != b.before)
         return b.before;
-    QCollator order(QLocale::c());
-    order.setNumericMode(true);
-    return order.compare(a.rest, b.rest) > 0;
+    // The rest part by part, numbers as numbers: 2026-12-28 over 2026-12-9.
+    static const QRegularExpression part(u"\\d+|\\D+"_s);
+    auto left = part.globalMatch(a.rest), right = part.globalMatch(b.rest);
+    while (left.hasNext() && right.hasNext()) {
+        const QString x = left.next().captured(), y = right.next().captured();
+        bool number = false, other = false;
+        const qulonglong n = x.toULongLong(&number), m = y.toULongLong(&other);
+        if (number && other ? n != m : x != y)
+            return number && other ? n > m : x > y;
+    }
+    return left.hasNext();
 }

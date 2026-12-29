@@ -270,7 +270,8 @@ const QList<CarField> &carFields(const QString &game)
         add(car, u"driver_side"_s, u"Driver's side"_s, F::Choice, u"Where the driver sits."_s, {u"left"_s, u"right"_s});
 
         add(engine, u"type"_s, u"Power source"_s, F::Choice, gt3 ? u"GT3 Revisited still races an electric car with its donor's engine."_s :
-            specii ? u"GT4 R-Spec has engines only."_s : u"An engine, or an electric motor."_s, {u"engine"_s, u"electric"_s});
+            specii ? u"GT4 R-Spec has engines only."_s : u"An engine, or an electric motor."_s,
+            specii ? QStringList{u"engine"_s} : QStringList{u"engine"_s, u"electric"_s});
         add(engine, u"layout"_s, u"Engine type"_s, F::Suggest, u"The engine's layout as the specs show it. The torque curve and the sound decide how it drives and sounds."_s,
             {u"L3"_s, u"L4"_s, u"L5"_s, u"L6"_s, u"V6"_s, u"V8"_s, u"V10"_s, u"V12"_s, u"W12"_s, u"W16"_s, u"Boxer4"_s, u"Boxer6"_s, u"Rotor2"_s, u"Rotor3"_s, u"Rotor4"_s});
         add(engine, u"aspiration"_s, u"Induction type"_s, F::Suggest, u"As the specs show it. It adds no power by itself: change the torque curve too, or copy a turbo car's engine."_s,
