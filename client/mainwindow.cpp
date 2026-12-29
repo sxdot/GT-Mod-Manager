@@ -3,6 +3,7 @@
 #include "carpages.h"
 #include <QPointer>
 #include "gameprofiles.h"
+#include "modupdates.h"
 #include "installerclient.h"
 #include "modcheck.h"
 #include "theme.h"
@@ -60,7 +61,9 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
+#include <tuple>
 
 #ifdef Q_OS_ANDROID
 #include <QEventLoop>
@@ -91,6 +94,10 @@ struct CatalogEntry {
     int pictures = 0;
     bool pcsx2 = false;
     bool includesDumps = false;
+    // An installed mod: the newer version the site has (empty: none), and whether it is a GT4 Revisited mod converted
+    // for GT3 Revisited (the site has it as GT4 Revisited's).
+    QString update;
+    bool converted = false;
 
     bool canDownload() const
     {
@@ -195,6 +202,8 @@ struct InstallRequest {
     QStringList discCars;
     bool discCourses = false; // discCars are courses
     QString otherDisc;
+    // One of several updates: called at its end with whether it worked, and nothing is asked that can be left out.
+    std::function<void(bool)> done;
 };
 
 struct Transfer {
@@ -241,7 +250,7 @@ public:
         header->addWidget(refresh);
         layout->addWidget(topbar);
         account_ = new AccountPanel(origin_, this);
-        stats_ = [this](QLabel *gt3, QLabel *gt4) { loadSettingsStats(gt3, gt4); };
+        stats_ = [this](const QHash<QString, QLabel *> &counts) { loadSettingsStats(counts); };
 
         // Sections on every platform: Mods and Installed share the mod list and details; Discs holds the disc
         // converters; More holds the game folders, Upload, Settings and support. Phones show them as a bar along the
@@ -315,9 +324,9 @@ public:
             searchTimer->start();
         });
         connect(searchTimer, &QTimer::timeout, this, [this] { loadCatalog(); });
-        connect(game_, &QListWidget::currentRowChanged, this, [this] { loadCatalog(); });
+        connect(game_, &QListWidget::currentRowChanged, this, [this] { chooseGameFilter(); });
         connect(category_, &QListWidget::currentRowChanged, this, [this](int row) { chooseCategory(row); });
-        connect(refresh, &QPushButton::clicked, this, [this] { loadCategories(); loadCatalog(); });
+        connect(refresh, &QPushButton::clicked, this, [this] { loadCategories(); loadCatalog(); checkUpdates(); });
         connect(more_, &QPushButton::clicked, this, [this] { loadCatalog(true); });
         connect(list_, &QListWidget::currentRowChanged, this, [this] { selectMod(); });
         connect(versions_, &QComboBox::currentIndexChanged, this, [this] { showRelease(); });
@@ -337,6 +346,12 @@ public:
         showRelease();
         loadCatalog();
         loadCategories();
+        // Newer versions of the installed mods: looked for now, with Refresh, and every few hours while the app is open.
+        checkUpdates();
+        auto *updateTimer = new QTimer(this);
+        updateTimer->setInterval(6 * 60 * 60 * 1000);
+        connect(updateTimer, &QTimer::timeout, this, [this] { checkUpdates(); });
+        updateTimer->start();
     }
 
 protected:
@@ -361,12 +376,11 @@ private:
         return game == QStringLiteral("gt4r") ? QStringLiteral("GT4-Revisited/GT4 SpecII Revisited") : gameProfile(game).label;
     }
 
-    void loadSettingsStats(QLabel *gt3, QLabel *gt4)
+    void loadSettingsStats(const QHash<QString, QLabel *> &counts)
     {
-        for (const auto &row : {qMakePair(QStringLiteral("gt3r"), QPointer<QLabel>(gt3)),
-                                qMakePair(QStringLiteral("gt4r"), QPointer<QLabel>(gt4))}) {
-            const auto label = row.second;
-            const auto game = row.first;
+        for (auto row = counts.cbegin(); row != counts.cend(); ++row) {
+            const QPointer<QLabel> label = row.value();
+            const QString game = row.key();
             const QString folder = gameFolder(game, false);
             if (folder.isEmpty()) { label->setText(QStringLiteral("0 (game folder not set)")); continue; }
             if (!installer_.available() || installerBusy_) { label->setText(QStringLiteral("Unavailable while installer is busy")); continue; }
@@ -403,6 +417,12 @@ private:
             phoneFilters->setLayout(filterRow);
             content->addWidget(phoneFilters);
         }
+        // Shown over the mod list while installed mods have newer versions; opens Installed.
+        updateNotice_ = new QPushButton(main);
+        updateNotice_->setObjectName(QStringLiteral("updateNotice"));
+        updateNotice_->hide();
+        connect(updateNotice_, &QPushButton::clicked, this, [this] { showSection(0, true); });
+        content->addWidget(updateNotice_);
         auto *hero = new QFrame(main);
         hero->setObjectName(QStringLiteral("hero"));
         auto *intro = new QVBoxLayout(hero);
@@ -437,6 +457,12 @@ private:
         validate_->setToolTip(QStringLiteral("Check some or all installed mods for problems that stop the game loading them"));
         validate_->hide();
         connect(validate_, &QPushButton::clicked, this, [this] { chooseModsToValidate(); });
+        updateAll_ = new QPushButton(QStringLiteral("Update all"), catalog);
+        updateAll_->setObjectName(QStringLiteral("updateAll"));
+        updateAll_->setToolTip(QStringLiteral("Install the newest version of every mod that has one"));
+        updateAll_->hide();
+        connect(updateAll_, &QPushButton::clicked, this, [this] { updateAllMods(); });
+        listHeader->addWidget(updateAll_);
         listHeader->addWidget(validate_);
         catalogLayout->addLayout(listHeader);
         list_ = new QListWidget(catalog);
@@ -612,7 +638,7 @@ private:
         // The disc images the converters use: changed at any time (another region's disc), or asked for every time.
         auto *discs = panel(column, QStringLiteral("Disc images"),
             QStringLiteral("The app remembers the disc images you choose. Pick another, such as another region's disc, here."));
-        for (const QString &key : gameKeys()) {
+        for (const QString &key : discGameKeys()) {
             const QString game = discTitle(key);
             add(discs, QStringLiteral("Choose %1 disc…").arg(game), QStringLiteral("Choose your %1 disc image").arg(game), [this, key, game] {
                 const QString chosen = chooseDisc(key, QStringLiteral("Choose your %1 disc image").arg(game));
@@ -635,26 +661,42 @@ private:
             QStringLiteral("Game folders, sharing your own mods, settings and support."));
         auto *folders = panel(column, QStringLiteral("Game folders"),
             QStringLiteral("Open a game's mods folder, or change where the app looks for it."));
-        auto *folderRow = new QHBoxLayout();
+        // Players who keep a game's mods folder somewhere else (another drive, a portable copy) choose it with Change.
         for (const QString &key : gameKeys()) {
-            auto *button = new QPushButton(gameProfile(key).label, folders->parentWidget());
-            button->setAccessibleName(QStringLiteral("%1 mods folder").arg(gameProfile(key).label));
-            connect(button, &QPushButton::clicked, this, [this, key] { openGameFolder(key); });
-            folderRow->addWidget(button, 1);
+            auto *folderRow = new QHBoxLayout();
+            auto *open = new QPushButton(gameProfile(key).label, folders->parentWidget());
+            open->setAccessibleName(QStringLiteral("%1 mods folder").arg(gameProfile(key).label));
+            connect(open, &QPushButton::clicked, this, [this, key] { openGameFolder(key); });
+            folderRow->addWidget(open, 1);
+            auto *change = new QPushButton(QStringLiteral("Change…"), folders->parentWidget());
+            change->setAccessibleName(QStringLiteral("Change the %1 mods folder").arg(gameProfile(key).label));
+            change->setToolTip(QStringLiteral("Choose where %1 keeps its mods").arg(gameProfile(key).label));
+            connect(change, &QPushButton::clicked, this, [this, key] { changeGameFolder(key); });
+            folderRow->addWidget(change);
+            folders->addLayout(folderRow);
         }
-        folders->addLayout(folderRow);
-        // Players who keep a game's mods folder somewhere else (another drive, a portable copy) choose it here.
-        auto *changeRow = new QHBoxLayout();
-        for (const QString &key : gameKeys()) {
-            auto *button = new QPushButton(QStringLiteral("Change…"), folders->parentWidget());
-            button->setAccessibleName(QStringLiteral("Change the %1 mods folder").arg(gameProfile(key).label));
-            button->setToolTip(QStringLiteral("Choose where %1 keeps its mods").arg(gameProfile(key).label));
-            connect(button, &QPushButton::clicked, this, [this, key] { changeGameFolder(key); });
-            changeRow->addWidget(button, 1);
-        }
-        folders->addLayout(changeRow);
+#ifndef Q_OS_ANDROID
+        // One folder for both GT4 games: which of them its mods are installed and checked for.
+        sharedGt4_ = new QWidget(folders->parentWidget());
+        auto *sharedRow = new QHBoxLayout(sharedGt4_);
+        sharedRow->setContentsMargins(0, 4, 0, 0);
+        auto *sharedText = label(QStringLiteral("The two GT4 games share a mods folder. Install and check its mods for"), "muted", sharedGt4_);
+        sharedText->setWordWrap(true);
+        sharedRow->addWidget(sharedText, 1);
+        sharedChoice_ = new QComboBox(sharedGt4_);
+        sharedChoice_->setObjectName(QStringLiteral("sharedGt4"));
+        sharedChoice_->setAccessibleName(QStringLiteral("GT4 game of the shared mods folder"));
+        for (const QString &key : {QStringLiteral("gt4r"), QStringLiteral("specii")})
+            sharedChoice_->addItem(gameProfile(key).label, key);
+        connect(sharedChoice_, &QComboBox::activated, this, [this] {
+            QSettings().setValue(QStringLiteral("games/sharedGt4"), sharedChoice_->currentData());
+            refreshInstalled();
+        });
+        sharedRow->addWidget(sharedChoice_);
+        folders->addWidget(sharedGt4_);
+#endif
         auto *share = panel(column, QStringLiteral("Share a mod"),
-            QStringLiteral("Submit a car or other mod to gtmods.site. Submissions are checked before they appear."));
+            QStringLiteral("Submit a car, bike or other mod to gtmods.site. Submissions are checked before they appear."));
         auto *upload = new QPushButton(QStringLiteral("Upload a mod"), share->parentWidget());
         upload->setObjectName(QStringLiteral("uploadButton"));
         connect(upload, &QPushButton::clicked, this, [this] { account_->showUpload(this, stats_); });
@@ -725,11 +767,15 @@ private:
     // A game's disc image without asking for one: the one chosen before, else the one the game last opened.
     QString knownDisc(const QString &game)
     {
+        if (!discGameKeys().contains(game))
+            return {};
         const QSettings settings;
         for (const QString &key : discSettings(game))
             if (const QString disc = settings.value(key).toString(); !disc.isEmpty() && QFileInfo(disc).isFile())
                 return disc;
-        const QString mods = game == QStringLiteral("specii") ? QString() : gameFolder(game, false);
+        // (GT4 SpecII Revisited's config.ini is GT4 Revisited's too: its disc is the one of the game the player plays.)
+        const bool gt4 = game == QStringLiteral("specii") || game == QStringLiteral("gt4r");
+        const QString mods = gt4 && gt4FolderShared() && sharedGt4Game() != game ? QString() : gameFolder(game, false);
         if (mods.isEmpty())
             return {};
         const QSettings config(QDir(mods).absoluteFilePath(QStringLiteral("../config.ini")), QSettings::IniFormat);
@@ -790,6 +836,10 @@ private:
             hybrid_->activate();
         else if (section == 4)
             iniEditor_->activate();
+        if (sharedGt4_ && section == 2) {
+            sharedGt4_->setVisible(gt4FolderShared());
+            sharedChoice_->setCurrentIndex(sharedChoice_->findData(sharedGt4Game()));
+        }
         if (section == 0)
             changeView(installed);
     }
@@ -966,8 +1016,31 @@ private:
                 filterGroups_.append({QString::fromLatin1(name).toLower(), QString::fromLatin1(name), false, {}});
         }
         filterGroups_ += groups(filters.value(QStringLiteral("collections")), true);
+        // Tourist Trophy: R-Spec has categories of its own, shown while it is the chosen game.
+        ttGroups_ = groups(filters.value(QStringLiteral("games")).toObject().value(QStringLiteral("tt-rspec")), false);
+        if (ttGroups_.isEmpty())
+            ttGroups_ = {{QStringLiteral("bikes"), QStringLiteral("Bikes"), false, {}}, {QStringLiteral("tracks"), QStringLiteral("Tracks"), false, {}},
+                         {QStringLiteral("other"), QStringLiteral("Other"), false, {}}};
 
-        // Drop choices the site no longer has.
+        if (dropGoneChoices())
+            loadCatalog(); // the chosen filter is gone: show the rest
+    }
+
+    const QList<FilterGroup> &shownGroups() const
+    {
+        return filterValue(game_) == QStringLiteral("tt-rspec") ? ttGroups_ : filterGroups_;
+    }
+
+    // Another game: its categories, without a choice it does not have.
+    void chooseGameFilter()
+    {
+        dropGoneChoices();
+        loadCatalog();
+    }
+
+    // Drops chosen filters that are not among the shown categories, and shows those. Whether any was dropped.
+    bool dropGoneChoices()
+    {
         const FilterGroup *parent = chosenGroup();
         const bool parentGone = parent == nullptr && !(catalogCategory_.isEmpty() && catalogCollection_.isEmpty());
         const bool makeGone = !catalogMake_.isEmpty() && (!parent ||
@@ -977,13 +1050,12 @@ private:
         if (parentGone || makeGone)
             catalogMake_.clear();
         showCategories();
-        if (parentGone || makeGone)
-            loadCatalog(); // the chosen filter is gone: show the rest
+        return parentGone || makeGone;
     }
 
     const FilterGroup *chosenGroup() const
     {
-        for (const auto &group : filterGroups_) {
+        for (const auto &group : shownGroups()) {
             if (group.collection ? group.slug == catalogCollection_ : (catalogCollection_.isEmpty() && group.slug == catalogCategory_))
                 return &group;
         }
@@ -1004,7 +1076,7 @@ private:
                 item->setData(FilterKindRole, kind);
             };
             add(QStringLiteral("All categories"), QStringLiteral("category"), {});
-            for (const auto &group : filterGroups_) {
+            for (const auto &group : shownGroups()) {
                 add(group.label, group.collection ? QStringLiteral("collection") : QStringLiteral("category"), group.slug);
                 if (&group != chosen)
                     continue;
@@ -1103,6 +1175,7 @@ private:
 #ifndef Q_OS_ANDROID
         validate_->setVisible(installed);
 #endif
+        showUpdateActions();
         list_->setAccessibleName(installed ? QStringLiteral("Installed mods") : QStringLiteral("Approved mods"));
         entries_.clear();
         list_->clear();
@@ -1142,7 +1215,7 @@ private:
         local->remaining = folders.size();
         for (auto folder = folders.cbegin(); folder != folders.cend(); ++folder) {
             const auto games = folder.value();
-            installer_.run(folder.key(), {}, [this, games, local, request](int code, const QJsonObject &result, const QString &error) {
+            installer_.run(folder.key(), {}, [this, games, local, request, folder = folder.key()](int code, const QJsonObject &result, const QString &error) {
                 if (localCatalogRequest_ != request)
                     return;
                 if (code != 0)
@@ -1151,8 +1224,7 @@ private:
                     const auto item = value.toObject();
                     const QString key = item.value(QStringLiteral("key")).toString();
                     CatalogEntry entry;
-                    entry.game = key.section(u'-', 0, 0);
-                    entry.slug = key.section(u'-', 1);
+                    std::tie(entry.game, entry.slug) = splitInstallKey(key);
                     entry.name = entry.slug;
                     const auto current = item.value(QStringLiteral("current")).toObject();
                     entry.version = current.value(QStringLiteral("version")).toString();
@@ -1160,15 +1232,22 @@ private:
                     if (renamableSet(entry) && !entry.folder.isEmpty())
                         entry.name = entry.folder; // disc sets go by their folder: the name the player gave it
                     entry.target = gameInFolder(entry.game, games);
+                    entry.converted = isConverted(folder, entry);
+                    addUpdate(entry);
                     if (!entry.target.isEmpty())
                         local->mods.append(entry);
                 }
                 if (--local->remaining != 0)
                     return;
                 entries_ = local->mods;
+                // Mods with a newer version first.
+                std::stable_partition(entries_.begin(), entries_.end(), [](const CatalogEntry &entry) { return !entry.update.isEmpty(); });
                 for (const auto &entry : entries_) {
-                    list_->addItem(entry.name + QStringLiteral("\n") + entry.version + QStringLiteral(" · ") +
-                                   gameProfile(targetGame(entry)).label);
+                    auto *row = new QListWidgetItem(entry.name + QStringLiteral("\n") + entry.version + QStringLiteral(" · ") +
+                                   gameProfile(targetGame(entry)).label +
+                                   (entry.update.isEmpty() ? QString() : QStringLiteral("\nUpdate available: %1").arg(entry.update)), list_);
+                    if (!entry.update.isEmpty())
+                        row->setForeground(QColor(QStringLiteral("#ffd479")));
                 }
                 if (!local->errors.isEmpty()) {
                     statusBar()->showMessage(local->errors.join(QStringLiteral("; ")));
@@ -1236,7 +1315,7 @@ private:
                 entry.category = object.value(QStringLiteral("category")).toString();
                 entry.description = object.value(QStringLiteral("description")).toString();
                 if (entry.name.isEmpty() || !slug.match(entry.slug).hasMatch() || !validVersion(entry.version) ||
-                    (entry.game != QStringLiteral("gt3r") && entry.game != QStringLiteral("gt4r"))) {
+                    (entry.game != QStringLiteral("gt3r") && entry.game != QStringLiteral("gt4r") && entry.game != QStringLiteral("tt-rspec"))) {
                     continue;
                 }
                 entries_.append(entry);
@@ -1275,11 +1354,12 @@ private:
         description_ = entry ? entry->description : QString();
         setVersions(entry ? QList<CatalogEntry>{*entry} : QList<CatalogEntry>());
         refreshInstalled();
-        if (!entry || installedOnly_)
+        // (an installed mod's versions are the site's only when it has a newer one)
+        if (!entry || (installedOnly_ && entry->update.isEmpty()))
             return;
 
         const auto base = *entry;
-        detailsReply_ = get(endpoint(QStringLiteral("/api/v1/mods/") + base.game + u'/' + base.slug));
+        detailsReply_ = get(detailsUrl(base));
         readResponse(detailsReply_, catalogLimit, [this, base](QNetworkReply *reply, const QByteArray &data) {
             if (detailsReply_ != reply)
                 return;
@@ -1287,13 +1367,7 @@ private:
             if (reply->error() != QNetworkReply::NoError)
                 return;
             const QJsonObject mod = QJsonDocument::fromJson(data).object();
-            QList<CatalogEntry> releases;
-            for (const auto &value : mod.value(QStringLiteral("versions")).toArray()) {
-                auto release = base;
-                setRelease(release, value.toObject());
-                if (release.id > 0 && validVersion(release.version))
-                    releases.append(release);
-            }
+            const QList<CatalogEntry> releases = releasesOf(base, mod);
             if (releases.isEmpty())
                 return;
             description_ = mod.value(QStringLiteral("description")).toString();
@@ -1301,6 +1375,195 @@ private:
             if (!contributor.isEmpty())
                 meta_->setText(meta_->text() + QStringLiteral(" · Uploaded by ") + contributor);
             setVersions(releases);
+        });
+    }
+
+    // Where the site has a mod: a converted one is GT4 Revisited's.
+    QUrl detailsUrl(const CatalogEntry &entry) const
+    {
+        return endpoint(QStringLiteral("/api/v1/mods/") + (entry.converted ? QStringLiteral("gt4r") : entry.game) + u'/' + entry.slug);
+    }
+
+    static QList<CatalogEntry> releasesOf(const CatalogEntry &base, const QJsonObject &mod)
+    {
+        QList<CatalogEntry> releases;
+        for (const auto &value : mod.value(QStringLiteral("versions")).toArray()) {
+            auto release = base;
+            setRelease(release, value.toObject());
+            if (release.id > 0 && validVersion(release.version))
+                releases.append(release);
+        }
+        return releases;
+    }
+
+    // Whether an installed GT3 Revisited mod was converted from GT4 Revisited's: by the converter's report in its folder,
+    // else because the site has a mod of that name for GT4 Revisited only.
+    bool isConverted(const QString &folder, const CatalogEntry &entry) const
+    {
+        if (entry.game != QStringLiteral("gt3r"))
+            return false;
+        if (!phone && QFileInfo(QDir(folder).filePath(entry.folder + QStringLiteral("/car-conversion-log.txt"))).isFile())
+            return true;
+        return !latest_.contains(QStringLiteral("gt3r-") + entry.slug) && latest_.contains(QStringLiteral("gt4r-") + entry.slug);
+    }
+
+    // The site's name for an installed mod, and its newest version when that is newer.
+    void addUpdate(CatalogEntry &entry) const
+    {
+        const auto latest = latest_.constFind((entry.converted ? QStringLiteral("gt4r") : entry.game) + u'-' + entry.slug);
+        if (latest == latest_.cend())
+            return;
+        entry.name = latest->name;
+        if (newerVersion(latest->version, entry.version))
+            entry.update = latest->version;
+    }
+
+    // Asks the site for every mod's newest version, then compares the installed ones.
+    void checkUpdates()
+    {
+        auto *previous = latestReply_;
+        latestReply_ = nullptr;
+        if (previous)
+            previous->abort();
+        latestReply_ = get(endpoint(QStringLiteral("/api/v1/mods/latest")));
+        readResponse(latestReply_, catalogLimit, [this](QNetworkReply *reply, const QByteArray &data) {
+            if (latestReply_ != reply)
+                return;
+            latestReply_ = nullptr;
+            if (reply->error() != QNetworkReply::NoError)
+                return; // offline, or a site from before it could tell: what is known stays
+            const auto latest = parseLatestMods(data);
+            if (latest.isEmpty())
+                return;
+            latest_ = latest;
+            findUpdates();
+            if (installedOnly_ && !installerBusy_ && !downloadReply_)
+                loadInstalledCatalog();
+        });
+    }
+
+    // Reads what is installed in every game's mods folder and shows how much of it has a newer version.
+    void findUpdates()
+    {
+        const int request = ++updatesRequest_;
+        if (latest_.isEmpty() || !installer_.available())
+            return;
+        QMap<QString, QStringList> folders;
+        for (const QString &key : gameKeys())
+            if (const QString folder = ownGameFolder(key, false); !folder.isEmpty())
+                folders[folder].append(key);
+        if (folders.isEmpty()) {
+            showUpdates({});
+            return;
+        }
+        auto found = std::make_shared<QList<CatalogEntry>>();
+        auto remaining = std::make_shared<qsizetype>(folders.size());
+        for (auto folder = folders.cbegin(); folder != folders.cend(); ++folder) {
+            installer_.run(folder.key(), {}, [this, request, found, remaining, folder = folder.key(), games = folder.value()](int code, const QJsonObject &result, const QString &) {
+                if (request != updatesRequest_)
+                    return;
+                for (const auto value : code == 0 ? result.value(QStringLiteral("installed")).toArray() : QJsonArray()) {
+                    const auto item = value.toObject(), current = item.value(QStringLiteral("current")).toObject();
+                    CatalogEntry entry;
+                    std::tie(entry.game, entry.slug) = splitInstallKey(item.value(QStringLiteral("key")).toString());
+                    entry.version = current.value(QStringLiteral("version")).toString();
+                    entry.folder = current.value(QStringLiteral("folders")).toArray().first().toObject().value(QStringLiteral("id")).toString();
+                    entry.target = gameInFolder(entry.game, games);
+                    entry.converted = isConverted(folder, entry);
+                    addUpdate(entry);
+                    if (!entry.update.isEmpty() && !entry.target.isEmpty())
+                        found->append(entry);
+                }
+                if (--*remaining == 0)
+                    showUpdates(*found);
+            });
+        }
+    }
+
+    void showUpdates(const QList<CatalogEntry> &updates)
+    {
+        updates_ = updates;
+        const qsizetype count = updates_.size();
+        installedTab_->setText(count ? QStringLiteral("Installed (%1)").arg(count) : QStringLiteral("Installed"));
+        installedTab_->setToolTip(count ? QStringLiteral("Mods installed by GT Mod Manager; %1 with a newer version").arg(count) :
+                                          QStringLiteral("Mods installed by GT Mod Manager"));
+        QStringList names;
+        for (const auto &entry : updates_)
+            if (names.size() < 3)
+                names.append(entry.name.left(40) + u' ' + entry.update);
+        if (count > names.size())
+            names.append(QStringLiteral("%1 more").arg(count - names.size()));
+        updateNotice_->setText(phone ? QStringLiteral("%1 installed %2").arg(count).arg(count == 1 ? QStringLiteral("mod has an update") : QStringLiteral("mods have updates")) :
+            (count == 1 ? QStringLiteral("An installed mod has an update: ") : QStringLiteral("%1 installed mods have updates: ").arg(count)) + names.join(QStringLiteral(", ")));
+        updateNotice_->setToolTip(QStringLiteral("Show the installed mods"));
+        showUpdateActions();
+    }
+
+    void showUpdateActions()
+    {
+        updateNotice_->setVisible(!updates_.isEmpty() && !installedOnly_);
+        updateAll_->setVisible(!updates_.isEmpty() && installedOnly_);
+        updateAll_->setText(QStringLiteral("Update all (%1)").arg(updates_.size()));
+        updateAll_->setEnabled(!updates_.isEmpty() && !downloadReply_ && !installerBusy_ && !updating_);
+    }
+
+    void updateAllMods()
+    {
+        if (updates_.isEmpty() || installerBusy_ || downloadReply_ || updating_)
+            return;
+        QStringList names;
+        for (const auto &entry : updates_)
+            names.append(QStringLiteral("%1 %2 → %3 (%4)").arg(entry.name, entry.version, entry.update, gameProfile(targetGame(entry)).label));
+        const qsizetype rest = names.size() - 12;
+        if (rest > 1)
+            names = names.mid(0, 12) << QStringLiteral("and %1 more").arg(rest);
+        if (!confirmModChange(QStringLiteral("Update all"),
+            QStringLiteral("Install the newest version of these mods?\n\n%1\n\nEach keeps its present version for Roll back. "
+                           "Close the games before changing mods.").arg(names.join(u'\n'))))
+            return;
+        updating_ = true;
+        updateNext(std::make_shared<QList<CatalogEntry>>(updates_), 0, std::make_shared<QStringList>());
+    }
+
+    // Updates the first of `waiting`, then the rest. One that fails is named at the end and does not stop the others.
+    void updateNext(std::shared_ptr<QList<CatalogEntry>> waiting, int updated, std::shared_ptr<QStringList> failed)
+    {
+        if (waiting->isEmpty()) {
+            updating_ = false;
+            updateDownloadActions();
+            const QString text = updated == 1 ? QStringLiteral("1 mod updated.") : QStringLiteral("%1 mods updated.").arg(updated);
+            statusBar()->showMessage(failed->isEmpty() ? text : text + QStringLiteral(" Not updated: ") + failed->join(QStringLiteral(", ")));
+            return;
+        }
+        const CatalogEntry entry = waiting->takeFirst();
+        const auto next = [this, waiting, updated, failed, name = entry.name](bool good) {
+            if (!good)
+                failed->append(name);
+            // (after the operation that ended has put its state away)
+            QTimer::singleShot(0, this, [this, waiting, updated, failed, good] { updateNext(waiting, updated + good, failed); });
+        };
+        statusBar()->showMessage(QStringLiteral("Updating %1…").arg(entry.name));
+        updateDownloadActions();
+        readResponse(get(detailsUrl(entry)), catalogLimit, [this, entry, next](QNetworkReply *reply, const QByteArray &data) {
+            const auto releases = reply->error() == QNetworkReply::NoError ? releasesOf(entry, QJsonDocument::fromJson(data).object()) : QList<CatalogEntry>();
+            const auto release = std::find_if(releases.cbegin(), releases.cend(), [&entry](const CatalogEntry &r) { return r.version == entry.update; });
+            if (release == releases.cend() || !release->canDownload()) {
+                next(false);
+                return;
+            }
+            InstallRequest request{ownGameFolder(targetGame(entry), false), QStringLiteral("install"), *release, std::make_shared<QTemporaryDir>()};
+            request.done = next;
+            if (release->converted) {
+                request.carPort = installer_.carPortProgram();
+                request.disc = request.carPort.isEmpty() ? QString() : discImage(QStringLiteral("gt3r"), QStringLiteral("carport/gt3disc"),
+                    QStringLiteral("Choose your Gran Turismo 3 disc image"));
+            }
+            if (request.folder.isEmpty() || !request.archive->isValid() || (release->converted && request.disc.isEmpty()) ||
+                (converts(*release) && !selectConversionInputs(request))) {
+                next(false);
+                return;
+            }
+            download(request);
         });
     }
 
@@ -1511,7 +1774,8 @@ private:
     void updateDownloadActions()
     {
         const auto *release = selectedRelease();
-        const bool busy = downloadReply_ || installerBusy_;
+        const bool busy = downloadReply_ || installerBusy_ || updating_;
+        showUpdateActions();
         fetch_->setEnabled(release && release->canDownload() && !busy);
         fetch_->setToolTip(release && !release->canDownload() ?
             QStringLiteral("Archive size and checksum are unavailable from this repository.") : QString());
@@ -1523,10 +1787,15 @@ private:
         install_->setText(installed ? QStringLiteral("Install this version") : QStringLiteral("Install version"));
         if (everywhere)
             install_->setText(QStringLiteral("Installed"));
-        if (release && release->pcsx2 && !everywhere)
+        // (which game is still to be asked, when the mod can go to two)
+        const bool converting = release && release->pcsx2 && std::any_of(installedGames_.cbegin(), installedGames_.cend(),
+            [release](const QString &game) { auto entry = *release; entry.target = game; return converts(entry); });
+        if (converting && !everywhere)
             install_->setText(QStringLiteral("Convert and install"));
+        if (release && !release->update.isEmpty() && release->version == release->update && !everywhere)
+            install_->setText(QStringLiteral("Update to %1").arg(release->update));
         // A PCSX2 texture pack is converted by the bundled converter (or the game's gt3tool / gt4tool on a computer).
-        const bool noConverter = release && release->pcsx2 && phone && installer_.carPortProgram().isEmpty();
+        const bool noConverter = ((release && release->converted) || (converting && phone)) && installer_.carPortProgram().isEmpty();
         install_->setEnabled(release && release->canDownload() && installer_.available() && !noConverter &&
             !busy && !checkingInstalled_ && !everywhere);
         rollback_->setEnabled(installed && !previousVersions_.isEmpty() && !busy && !checkingInstalled_);
@@ -1569,6 +1838,7 @@ private:
             return;
         }
         installedGames_ = entry->target.isEmpty() ? installGames(entry->game) : QStringList{entry->target};
+        updateDownloadActions();
         QMap<QString, QString> folders; // by game
         for (const QString &game : installedGames_)
             if (const QString folder = ownGameFolder(game, false); !folder.isEmpty())
@@ -1645,18 +1915,67 @@ private:
             return {game};
         return androidInstalled(game) ? QStringList{game, specii} : QStringList{specii};
 #else
-        const QString own = ownGameFolder(game, false), other = ownGameFolder(specii, false);
-        if (other.isEmpty() || (!own.isEmpty() && QFileInfo(own).canonicalFilePath() == QFileInfo(other).canonicalFilePath()))
+        if (ownGameFolder(specii, false).isEmpty())
             return {game};
-        return {game, specii};
+        return gt4FolderShared() ? QStringList{sharedGt4Game()} : QStringList{game, specii};
 #endif
     }
 
     // Which of `games`, whose mods folder it is, an installed mod of `game` counts for; empty: none.
-    static QString gameInFolder(const QString &game, const QStringList &games)
+    QString gameInFolder(const QString &game, const QStringList &games)
     {
         const QString specii = QStringLiteral("specii");
+        if (game == QStringLiteral("gt4r") && games.contains(game) && games.contains(specii))
+            return sharedGt4Game();
         return games.contains(game) ? game : game == QStringLiteral("gt4r") && games.contains(specii) ? specii : QString();
+    }
+
+    // Whether GT4 Revisited and GT4 SpecII Revisited have one mods folder, as they do unless the player chose another for
+    // either (never on Android).
+    bool gt4FolderShared()
+    {
+        const QString own = ownGameFolder(QStringLiteral("gt4r"), false), other = ownGameFolder(QStringLiteral("specii"), false);
+        return !phone && !own.isEmpty() && QFileInfo(own).canonicalFilePath() == QFileInfo(other).canonicalFilePath();
+    }
+
+    // Which of the two plays the mods of the folder they share: SpecII reads more in a mod than GT4 Revisited, so mods are
+    // installed and checked by the rules of the one the player has. The player's own answer (More, or when asked), else
+    // the only one that is installed, else GT4 Revisited. known: whether that is more than a guess.
+    QString sharedGt4Game(bool *known = nullptr) const
+    {
+        const QString gt4r = QStringLiteral("gt4r"), specii = QStringLiteral("specii");
+        const QString chosen = QSettings().value(QStringLiteral("games/sharedGt4")).toString();
+        const bool answered = chosen == gt4r || chosen == specii;
+        const bool first = !answered && !QStandardPaths::findExecutable(gameProfile(gt4r).executable).isEmpty();
+        const bool second = !answered && !QStandardPaths::findExecutable(gameProfile(specii).executable).isEmpty();
+        if (known)
+            *known = answered || first != second;
+        return answered ? chosen : second && !first ? specii : gt4r;
+    }
+
+    // Asks once which GT4 game plays the shared folder's mods, when that is not known. False: canceled.
+    bool settleSharedGt4()
+    {
+        bool known = false;
+        sharedGt4Game(&known);
+        if (known || !gt4FolderShared())
+            return true;
+        const QString chosen = chooseGame(QStringLiteral("Which GT4 game do you play?"),
+            QStringLiteral("GT4-Revisited and GT4 SpecII Revisited share one mods folder, and SpecII can use more in a mod. Which one "
+                           "should the app install and check mods for? If you play both, choose SpecII. You can change this under More."),
+            {QStringLiteral("gt4r"), QStringLiteral("specii")});
+        if (chosen.isEmpty())
+            return false;
+        QSettings().setValue(QStringLiteral("games/sharedGt4"), chosen);
+        refreshInstalled();
+        return true;
+    }
+
+    // Whether installing it converts a PCSX2 texture pack: GT4 SpecII Revisited and Tourist Trophy: R-Spec read one as it is.
+    static bool converts(const CatalogEntry &entry)
+    {
+        const QString game = targetGame(entry);
+        return entry.pcsx2 && game != QStringLiteral("specii") && game != QStringLiteral("tt-rspec");
     }
 
     QString entryFolder(const CatalogEntry &entry, bool choose)
@@ -1858,7 +2177,7 @@ private:
         if (disc.isEmpty())
             return;
         QSettings settings;
-        for (const QString &game : gameKeys())
+        for (const QString &game : discGameKeys())
             for (const QString &key : discSettings(game))
                 if (settings.value(key).toString() == disc)
                     settings.remove(key);
@@ -1917,8 +2236,19 @@ private:
         const auto *selected = selectedRelease();
         if (!selected || !selected->canDownload() || installerBusy_ || downloadReply_)
             return;
+        if (selected->converted) {
+            installCarsForGt3();
+            return;
+        }
+        if (selected->game == QStringLiteral("gt4r") && !settleSharedGt4())
+            return;
+        // (what is chosen may have been set anew by the answer)
+        if (selected = selectedRelease(); !selected)
+            return;
         auto release = *selected;
-        const QStringList games = installGames(release.game);
+        // An installed mod is updated where it is.
+        const QStringList games = installedOnly_ && !release.target.isEmpty() ?
+            QStringList{release.game == QStringLiteral("gt4r") && gt4FolderShared() ? sharedGt4Game() : release.target} : installGames(release.game);
         QStringList off;
         for (const QString &game : games)
             if (installedVersions_.value(game) == release.version)
@@ -1941,7 +2271,7 @@ private:
             return;
         }
         InstallRequest request{folder, QStringLiteral("install"), release, archive};
-        if (release.pcsx2 && !selectConversionInputs(request))
+        if (converts(release) && !selectConversionInputs(request))
             return;
         download(request);
     }
@@ -1978,6 +2308,7 @@ private:
             return;
         }
         release.game = QStringLiteral("gt3r");
+        release.target.clear();
         InstallRequest request{folder, QStringLiteral("install"), release, archive};
         request.carPort = converter;
         request.disc = disc;
@@ -2408,7 +2739,8 @@ private:
     static ValidationTarget validationTarget(const QString &modsFolder, const QJsonObject &item)
     {
         const QString key = item.value(QStringLiteral("key")).toString();
-        ValidationTarget target{key.section(u'-', 1), key.section(u'-', 0, 0), {}};
+        const auto [game, slug] = splitInstallKey(key);
+        ValidationTarget target{slug, game, {}};
         for (const auto folder : item.value(QStringLiteral("current")).toObject().value(QStringLiteral("folders")).toArray()) {
             const QString id = folder.toObject().value(QStringLiteral("id")).toString();
             target.folders.append(QDir(modsFolder).filePath(id));
@@ -2421,7 +2753,7 @@ private:
     // Validate…: every managed installation of every game, the player ticks the ones to check.
     void chooseModsToValidate()
     {
-        if (installerBusy_ || !installer_.available())
+        if (installerBusy_ || !installer_.available() || !settleSharedGt4())
             return;
         QMap<QString, QStringList> folders;
         for (const QString &key : gameKeys())
@@ -2464,8 +2796,9 @@ private:
         dialog.setWindowTitle(QStringLiteral("Validate installed mods"));
         dialog.resize(520, 600);
         auto *layout = new QVBoxLayout(&dialog);
-        auto *intro = new QLabel(QStringLiteral("Tick the mods to check. Each car file's settings, the files it names and its donor car "
-                                                "(when the game's disc is known) are checked, and the game's own tool loads the car when it is installed."), &dialog);
+        auto *intro = new QLabel(QStringLiteral("Tick the mods to check. Each is checked by the rules of the game it is installed for: its cars or bikes, the "
+                                                "files they name and their donors (when the game's disc is known), and for GT4 SpecII Revisited and Tourist "
+                                                "Trophy: R-Spec also courses, race displays and more. The game's own tool loads the cars when it is installed."), &dialog);
         intro->setWordWrap(true);
         layout->addWidget(intro);
         auto *search = new QLineEdit(&dialog);
@@ -2564,6 +2897,7 @@ private:
         auto toolErrors = std::make_shared<QHash<int, QStringList>>();
         for (int i = 0; i < targets.size(); ++i) {
             const auto &target = targets[i];
+            // (Tourist Trophy: R-Spec has no such tool; its disc is not known either)
             const QString tool = QStandardPaths::findExecutable(target.game == QStringLiteral("gt3r") ? QStringLiteral("gt3tool") :
                 target.game == QStringLiteral("specii") ? QStringLiteral("gt4tool-specii") : QStringLiteral("gt4tool"));
             const QString disc = knownDisc(target.game);
@@ -2601,7 +2935,7 @@ private:
                 return;
             QStringList unchecked;
             for (const auto &target : targets)
-                if (discCars.value(target.game).isEmpty() && !unchecked.contains(gameProfile(target.game).label))
+                if (discGameKeys().contains(target.game) && discCars.value(target.game).isEmpty() && !unchecked.contains(gameProfile(target.game).label))
                     unchecked.append(gameProfile(target.game).label);
             QDialog dialog(this);
             dialog.setWindowTitle(quiet ? QStringLiteral("The installed mod has problems") : QStringLiteral("Validation report"));
@@ -2679,6 +3013,8 @@ private:
             if (answer != QMessageBox::Retry) {
                 statusBar()->showMessage(QStringLiteral("Mod change cancelled: %1 is running.").arg(game.label));
                 updateDownloadActions();
+                if (request.done)
+                    request.done(false);
                 return;
             }
         }
@@ -2688,9 +3024,11 @@ private:
         statusBar()->showMessage(!request.discCars.isEmpty() ? QStringLiteral("Converting disc %1 for %2 and applying mod changes… (this can take a while)")
                 .arg(request.discCourses ? QStringLiteral("courses") : QStringLiteral("cars"), game.label) :
             !request.carPort.isEmpty() ? QStringLiteral("Converting cars for GT3 Revisited and applying mod changes…") :
-            request.entry.pcsx2 && request.archive ?
+            !request.converter.isEmpty() ?
             QStringLiteral("Converting PCSX2 textures and applying mod changes…") : QStringLiteral("Applying mod changes…"));
-        QStringList arguments{QStringLiteral("-operation"), request.operation, QStringLiteral("-key"), installKey(request.entry)};
+        QStringList arguments{QStringLiteral("-operation"), request.operation, QStringLiteral("-key"), installKey(request.entry),
+                              // whose rules the installer goes by: GT4 SpecII Revisited's mods have GT4 Revisited's keys
+                              QStringLiteral("-game"), targetGame(request.entry)};
         if (!request.discCars.isEmpty()) {
             arguments << QStringLiteral("-version") << request.entry.version << QStringLiteral("-disc-cars")
                       << QStringLiteral("-other-disc") << request.otherDisc << QStringLiteral("-cars") << request.discCars.join(u',');
@@ -2747,7 +3085,9 @@ private:
                 loadCatalog();
             else
                 refreshInstalled();
-            if (code == 0 && !request.carPort.isEmpty() && request.operation == QStringLiteral("install"))
+            if (code == 0)
+                findUpdates();
+            if (code == 0 && !request.done && !request.carPort.isEmpty() && request.operation == QStringLiteral("install"))
                 showCarsInstalled(request, result);
             // Every install is validated: a report appears only when something would stop the game loading it.
             if (code == 0 && request.operation == QStringLiteral("install")) {
@@ -2761,6 +3101,8 @@ private:
                         validateMods({target}, true);
                     }
             }
+            if (request.done)
+                request.done(code == 0);
         });
     }
 
@@ -2801,8 +3143,11 @@ private:
     void download(const InstallRequest &installRequest = {})
     {
         const auto *selected = selectedRelease();
-        if ((!installRequest.archive && (!selected || !selected->canDownload())) || downloadReply_ || installerBusy_)
+        if ((!installRequest.archive && (!selected || !selected->canDownload())) || downloadReply_ || installerBusy_) {
+            if (installRequest.done)
+                installRequest.done(false);
             return;
+        }
         const auto entry = installRequest.archive ? installRequest.entry : *selected;
         QString path;
         if (installRequest.archive) {
@@ -2818,6 +3163,8 @@ private:
         auto transfer = std::make_shared<Transfer>(path, entry);
         if (!transfer->file.open(QIODevice::WriteOnly)) {
             statusBar()->showMessage(transfer->file.errorString());
+            if (installRequest.done)
+                installRequest.done(false);
             return;
         }
         auto *reply = get(endpoint(QStringLiteral("/api/v1/versions/%1/download").arg(entry.id)));
@@ -2850,6 +3197,7 @@ private:
             downloadReply_ = nullptr;
             progress_->hide();
             updateDownloadActions();
+            bool good = false;
             if (!transfer->error.isEmpty()) {
                 statusBar()->showMessage(transfer->error);
             } else if (reply->error() != QNetworkReply::NoError) {
@@ -2860,10 +3208,13 @@ private:
             } else if (!transfer->file.commit()) {
                 statusBar()->showMessage(transfer->file.errorString());
             } else if (installRequest.archive) {
+                good = true;
                 runInstallOperation(installRequest);
             } else {
                 statusBar()->showMessage(QStringLiteral("ZIP downloaded and SHA-256 verified."));
             }
+            if (!good && installRequest.done)
+                installRequest.done(false);
         });
     }
 
@@ -2968,6 +3319,7 @@ private:
             loadCatalog();
         else
             refreshInstalled();
+        findUpdates();
     }
 
     void openGameFolder(const QString &key)
@@ -2982,6 +3334,7 @@ private:
             loadCatalog();
         else
             refreshInstalled();
+        findUpdates();
     }
 #else
     QString gameFolder(const QString &key, bool choose) { return ownGameFolder(key, choose); }
@@ -3022,6 +3375,7 @@ private:
             loadCatalog();
         else
             refreshInstalled();
+        findUpdates();
     }
 
     void openGameFolder(const QString &key)
@@ -3033,6 +3387,7 @@ private:
             loadCatalog();
         else
             refreshInstalled();
+        findUpdates();
     }
 #endif
 
@@ -3052,6 +3407,15 @@ private:
     QNetworkReply *downloadReply_ = nullptr;
     QNetworkReply *detailsReply_ = nullptr;
     QNetworkReply *screenshotReply_ = nullptr;
+    QNetworkReply *latestReply_ = nullptr;
+    QHash<QString, LatestMod> latest_; // the site's mods by installer key
+    QList<CatalogEntry> updates_;      // the installed ones with a newer version
+    int updatesRequest_ = 0;
+    bool updating_ = false; // Update all is at work
+    QPushButton *updateNotice_ = nullptr;
+    QPushButton *updateAll_ = nullptr;
+    QWidget *sharedGt4_ = nullptr;
+    QComboBox *sharedChoice_ = nullptr;
     QList<CatalogEntry> entries_;
     QByteArray next_;
     QList<CatalogEntry> releases_;
@@ -3060,7 +3424,7 @@ private:
     QStackedWidget *pages_ = nullptr;
     QComboBox *phoneCategory_ = nullptr;
     QListWidget *category_;
-    QList<FilterGroup> filterGroups_;
+    QList<FilterGroup> filterGroups_, ttGroups_;
     QString catalogCategory_, catalogCollection_, catalogMake_;
     QLineEdit *search_;
     QListWidget *list_;

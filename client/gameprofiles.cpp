@@ -24,16 +24,33 @@ const GameProfile specii{
     QStringLiteral("GT4R_DATA_DIR"), QStringLiteral("gt4r-specii"),
     {QStringLiteral("org.gt4revisited.gt4r.specii"), QStringLiteral("org.gt4revisited.gt4r.specii.debug")}, QStringLiteral("gt3r")
 };
+const GameProfile tt{
+    QStringLiteral("tt-rspec"), QStringLiteral("Tourist Trophy: R-Spec"), QStringLiteral("TouristTrophyRSpec"),
+    QStringLiteral("TTR_DATA_DIR"), QStringLiteral("ttr"),
+    {QStringLiteral("org.ttrspec.ttr"), QStringLiteral("org.ttrspec.ttr.playtest")}, QStringLiteral("gt3r")
+};
 }
 
 const GameProfile &gameProfile(const QString &key)
 {
-    return key == gt3.key ? gt3 : key == specii.key ? specii : gt4;
+    return key == gt3.key ? gt3 : key == specii.key ? specii : key == tt.key ? tt : gt4;
 }
 
 QStringList gameKeys()
 {
+    return {gt3.key, gt4.key, specii.key, tt.key};
+}
+
+QStringList discGameKeys()
+{
     return {gt3.key, gt4.key, specii.key};
+}
+
+std::pair<QString, QString> splitInstallKey(const QString &key)
+{
+    // (Tourist Trophy: R-Spec's own key has the dash that parts the others from the slug)
+    const qsizetype at = key.startsWith(tt.key + u'-') ? tt.key.size() : key.indexOf(u'-');
+    return at < 0 ? std::pair{key, QString()} : std::pair{key.left(at), key.mid(at + 1)};
 }
 
 QString GameProfile::modsDirectory() const

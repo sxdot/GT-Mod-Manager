@@ -264,6 +264,83 @@ int main(int argc, char **argv)
         }
         QFile::remove(mod + u"/mod.ini"_s);
         CHECK(!checkModFolder(mod, u"specii"_s).isEmpty() && checkModFolder(mod, u"specii"_s)[0].file.isEmpty());
+
+        // Where the flames come out is no file of the mod.
+        write(mod + u"/cars/bad.ini"_s, "[car]\nlabel = bad\nname = Bad\ndonor = on_disc\n[model]\nexhaust = 0.4 0.3 -2.1\n");
+        write(mod + u"/mod.ini"_s, "[mod]\nname = Check\n[chips]\nRed = #C8102E #FFFFFF\n");
+        CHECK(checkModFolder(mod, u"gt4r"_s, &disc).isEmpty());
+
+        // GT4 R-Spec: a car with everything it reads beyond GT4 Revisited, then one with mistakes.
+        const QByteArray car = "[car]\nlabel = bad\nname = Bad\ndonor = on_disc\nallow_wing = no\n";
+        QDir().mkpath(mod + u"/sounds"_s);
+        write(mod + u"/sounds/a.engn"_s, "x");
+        write(mod + u"/cars/bad.ini"_s, car + "[model]\ndriver = left\nwheel_front = bbs_rs\nexhaust = 0.4 0.3 -2.1; -0.4 0.3 -2.1\nwing = 0 1.2 -2.0 1.4\n"
+            "[parts]\nstock = tbk_1 nat_stock\nshop = all\nnot_sold = nos_on tir_r*\n[parts.prices]\ntbk_2 = 90000\n[sounds]\nengine = sounds/a.engn\n"
+            "[exhaust_smoke]\ncolor = black\namount = 2\nrpm = 1500:25 3000:80\n[dealer]\nkit_of = fine\nlist = classic\n[raw.BRAKE]\n0x1D:u16 = 12\n");
+        for (const ModFinding &finding : checkModFolder(mod, u"specii"_s, &disc))
+            std::fprintf(stderr, "%s: %s\n", qPrintable(finding.file), qPrintable((finding.errors + finding.warnings).join(u" | "_s)));
+        CHECK(checkModFolder(mod, u"specii"_s, &disc).isEmpty());
+        const auto one = [&](const QString &file) {
+            QStringList errors, warnings;
+            for (const ModFinding &finding : checkModFolder(mod, u"specii"_s, &disc))
+                if (finding.file == file)
+                    errors = finding.errors, warnings = finding.warnings;
+            return std::pair{errors.join(u' '), warnings.join(u' ')};
+        };
+        write(mod + u"/cars/bad.ini"_s, car + "colour = red\n[powertrain]\ntype = electric\n[model]\nwing = 1 2\n[parts]\nshop = tbk_9\n"
+            "[sounds]\nengine = sounds/none.engn\n[exhaust_smoke]\namount = 9\n[raw.WINGS]\n0x1 = 1\n");
+        {
+            const auto [errors, warnings] = one(u"cars/bad.ini"_s);
+            CHECK(errors.contains(u"Power source"_s) && errors.contains(u"wing"_s) && errors.contains(u"raw.wings"_s));
+            CHECK(warnings.contains(u"colour"_s) && warnings.contains(u"tbk_9"_s) && warnings.contains(u"none.engn"_s) && warnings.contains(u"amount"_s));
+        }
+        write(mod + u"/cars/bad.ini"_s, car);
+        for (const QString &folder : {u"courses"_s, u"events"_s, u"makers"_s, u"huds/dash"_s, u"wheels"_s, u"liveries/red"_s, u"files/crs"_s, u"bikes"_s})
+            QDir().mkpath(mod + u'/' + folder);
+        write(mod + u"/courses/hill.ini"_s, "[course]\nname = Hill\nbase = tsukuba\ncars = 6\ncategory = road\n[parts]\nsky = grindelwald\n[conditions]\nroad = wet\n");
+        write(mod + u"/events/cup.ini"_s, "[event]\ntitle = Cup\nleague = beginner\n[race1]\ncourse = hill\n");
+        write(mod + u"/makers/ACME.ini"_s, "[maker]\nname = Acme\ncountry = GB\n");
+        write(mod + u"/huds/dash/hud.ini"_s, "[hud]\nname = Dash\n[text speed]\ntext = {speed} km/h\nx = 10\n[bar revs]\nvalue = rpm\nw = 100\nh = 10\n");
+        write(mod + u"/wheels/star.ini"_s, "[wheel]\nbrand = BBS\nmodel = images/Good.png\n");
+        write(mod + u"/liveries/red/livery.ini"_s, "[livery]\nname = Red\nmodel = mod:bad\ncolor = #C8102E\nchip = #C8102E #FFFFFF\n");
+        write(mod + u"/bikes/cbr.ini"_s, "[bike]\nlabel = cbr\nname = CBR\ndonor = on_disc\n");
+        for (const ModFinding &finding : checkModFolder(mod, u"specii"_s, &disc))
+            CHECK(finding.errors.isEmpty() && finding.file == u"mod.ini"_s && finding.warnings.join(u' ').contains(u"bikes"_s));
+        CHECK(checkModFolder(mod, u"gt4r"_s, &disc).size() == 1);
+        write(mod + u"/courses/hill.ini"_s, "[course]\ncars = 9\nsurface = mud\n[parts]\nroof = x\n");
+        write(mod + u"/events/cup.ini"_s, "[event]\ntitle = Cup\n[race2]\ncourse = hill\n");
+        write(mod + u"/makers/ACME.ini"_s, "[maker]\nname = Acme\ncountry = CH\n");
+        write(mod + u"/huds/dash/hud.ini"_s, "[text speed]\ntext = {velocity}\n");
+        write(mod + u"/wheels/star.ini"_s, "[wheel]\nmodel = images/none.glb\n");
+        write(mod + u"/liveries/red/livery.ini"_s, "[livery]\nname = Red\nmodel = bad\n");
+        CHECK(one(u"courses/hill.ini"_s).first.contains(u"no base"_s) && one(u"courses/hill.ini"_s).first.contains(u"cars"_s) &&
+            one(u"courses/hill.ini"_s).first.contains(u"surface"_s) && one(u"courses/hill.ini"_s).first.contains(u"roof"_s));
+        CHECK(one(u"events/cup.ini"_s).first.contains(u"no races"_s) && one(u"makers/ACME.ini"_s).first.contains(u"CH"_s));
+        CHECK(!one(u"huds/dash/hud.ini"_s).first.isEmpty() && one(u"huds/dash/hud.ini"_s).second.contains(u"velocity"_s));
+        CHECK(one(u"wheels/star.ini"_s).first.contains(u"none.glb"_s) && one(u"wheels/star.ini"_s).first.contains(u"brand"_s));
+        CHECK(one(u"liveries/red/livery.ini"_s).first.contains(u"color"_s));
+
+        // Tourist Trophy: R-Spec: the bike of its modding guide, then one with mistakes; the cars folder is not read.
+        write(mod + u"/courses/hill.ini"_s, "[course]\nname = Hill\nbase = tsukuba\ncategory = original\n");
+        QFile::remove(mod + u"/huds/dash/hud.ini"_s);
+        write(mod + u"/bikes/cbr.ini"_s, "[bike]\nlabel = cbr\nname = Honda CBR650R '19\nmaker = honda\ndonor = on_disc\nyear = 2019\ncategory = normal\n"
+            "[body]\nweight_kg = 60\n[powertrain]\ncc = 649\ndisplacement = 649\ncurve = 2000:45 8500:64 12000:56\nmax_rpm = 12500\n"
+            "[drivetrain]\ngears = 3.071 2.352 1.888 1.560 1.370 1.214\nfinal_drive = 2.8\nprimary = 1.69\n[tires]\nfront = 120/70R17\n"
+            "[model]\nfile = images/Good.png\n[career]\nchallenge = yes\nlaps = 3\n"
+            "[rig]\npivot = 0 0.4 -0.2\nhead = 0 0.95 0.45\nfork = 0 0.6 0.6\nfront_axle = 0 0.3 0.75\nrear_axle = 0 0.3 -0.7\nfront_tire = 0.3 0.12\n");
+        {
+            const QList<ModFinding> ride = checkModFolder(mod, u"tt-rspec"_s, &disc);
+            for (const ModFinding &finding : ride)
+                std::fprintf(stderr, "%s: %s\n", qPrintable(finding.file), qPrintable((finding.errors + finding.warnings).join(u" | "_s)));
+            CHECK(ride.size() == 1 && ride[0].file == u"mod.ini"_s && ride[0].errors.isEmpty());
+        }
+        write(mod + u"/bikes/cbr.ini"_s, "[bike]\nlabel = cbr\nname = CBR\ndonor = other\n[drivetrain]\ngears = 3 2 1.8 1.6 1.4 1.2 1\n[career]\nlaps = 200\n"
+            "[rig]\nhead = 0 1\n");
+        for (const ModFinding &finding : checkModFolder(mod, u"tt-rspec"_s, &disc))
+            if (finding.file == u"bikes/cbr.ini"_s) {
+                const QString errors = finding.errors.join(u' ');
+                CHECK(errors.contains(u"2 to 6"_s) && errors.contains(u"laps"_s) && errors.contains(u"[rig] head"_s) && errors.contains(u"other"_s));
+            }
     }
     return failures ? 1 : 0;
 }

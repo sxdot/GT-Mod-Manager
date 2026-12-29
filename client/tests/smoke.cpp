@@ -1,5 +1,6 @@
 #include "gameprofiles.h"
 #include "mainwindow.h"
+#include "modupdates.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -29,6 +30,9 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <tuple>
+#include <utility>
+
 template<class Predicate>
 bool waitFor(Predicate predicate)
 {
@@ -54,6 +58,22 @@ int main(int argc, char **argv)
     // (The player's own GT3 Revisited profile stays out of the Installed mods view.)
     QDir(temp.path()).mkdir("gt3r");
     qputenv("GT3R_DATA_DIR", temp.filePath("gt3r").toUtf8());
+    QDir(temp.path()).mkpath("tt/mods");
+    qputenv("TTR_DATA_DIR", temp.filePath("tt").toUtf8());
+    // The two GT4 games share the folder until the test gives SpecII its own: without an answer the app would ask.
+    QSettings().setValue(QStringLiteral("games/sharedGt4"), QStringLiteral("gt4r"));
+    if (splitInstallKey(QStringLiteral("tt-rspec-honda-cb")) != std::pair{QStringLiteral("tt-rspec"), QStringLiteral("honda-cb")} ||
+        splitInstallKey(QStringLiteral("gt4r-a-b")) != std::pair{QStringLiteral("gt4r"), QStringLiteral("a-b")}) {
+        qCritical() << "Installer keys are not split by their game.";
+        return 1;
+    }
+    for (const auto &[site, installed, newer] : {std::tuple{"1.1", "1.0", true}, {"1.10", "1.9", true}, {"1.0", "1.0", false}, {"1.0.0", "1.0", false},
+             {"1.0", "1.1", false}, {"2.0", "2.0-rc1", true}, {"2.0-rc1", "2.0", false}, {"2.0-rc2", "2.0-rc1", true}, {"v1.2", "1.2", false},
+             {"1.0b", "1.0a", true}, {"2026-12-28", "2026-12-9", true}})
+        if (newerVersion(QString::fromLatin1(site), QString::fromLatin1(installed)) != newer) {
+            qCritical() << "Wrong order of versions:" << site << installed;
+            return 1;
+        }
     if (!QDir(temp.path()).mkdir("mods") ||
         gameProfile(QStringLiteral("gt4r")).modsDirectory() != temp.filePath("mods")) {
         qCritical() << "Failed to detect the GT4R profile override.";
@@ -85,6 +105,8 @@ int main(int argc, char **argv)
     QTcpServer server;
     bool corrupt = false;
     bool filtered = false;
+    bool ttCategory = false;
+    bool updated = false; // the site has version 1.1
     if (!server.listen(QHostAddress::LocalHost, 0)) {
         qCritical() << server.errorString();
         return 1;
@@ -100,6 +122,19 @@ int main(int argc, char **argv)
             if (request.startsWith("GET /api/v1/mods?")) {
                 content = catalog;
                 filtered = request.contains("category=cars");
+                if (request.contains("game=tt-rspec")) {
+                    content.replace("Desktop test", "Test bike").replace("desktop-test", "test-bike").replace("gt4r", "tt-rspec").replace("cars", "bikes");
+                    ttCategory = request.contains("category=bikes");
+                }
+            } else if (request.startsWith("GET /api/v1/mods/latest ")) {
+                content = QByteArray("[{\"game\":\"gt4r\",\"slug\":\"desktop-test\",\"name\":\"Desktop test\",\"category\":\"cars\",\"version\":\"") +
+                    (updated ? "1.1" : "1.0") + "\",\"id\":3},{\"game\":\"tt-rspec\",\"slug\":\"test-bike\",\"name\":\"Test bike\",\"category\":\"bikes\",\"version\":\"1.0\",\"id\":1}]";
+            } else if (request.startsWith("GET /api/v1/mods/tt-rspec/test-bike")) {
+                content = "{\"description\":\"A bike\",\"versions\":[{\"id\":1,\"version\":\"1.0\",\"size_bytes\":" + QByteArray::number(payload.size()) +
+                    ",\"sha256\":\"" + digest + "\"}]}";
+            } else if (updated && request.startsWith("GET /api/v1/mods/gt4r/desktop-test")) {
+                content = "{\"description\":\"Native mod details\",\"versions\":[{\"id\":1,\"version\":\"1.1\",\"size_bytes\":" +
+                    QByteArray::number(payload.size()) + ",\"sha256\":\"" + digest + "\",\"changelog\":\"Faster\"},{\"id\":2,\"version\":\"1.0\"}]}";
             } else if (request.startsWith("GET /api/v1/mods/gt4r/desktop-test")) {
                 content = "{\"description\":\"Native mod details\",\"username\":\"author\",\"versions\":["
                     "{\"id\":1,\"version\":\"1.0\",\"size_bytes\":" + QByteArray::number(payload.size()) +
@@ -371,6 +406,86 @@ int main(int argc, char **argv)
         qCritical() << "Uninstalling GT4 SpecII Revisited's copy failed:" << window->statusBar()->currentMessage();
         return 1;
     }
+
+    // A newer version on the site: the app says so, and updates the mod.
+    const auto shoot = [&](const QString &name) {
+        if (const QString dir = qEnvironmentVariable("GTMM_SCREENSHOT_DIR"); !dir.isEmpty())
+            window->grab().save(dir + u'/' + name);
+    };
+    updated = true;
+    modsTab->click();
+    findButton(QStringLiteral("Refresh catalog"))->click();
+    auto *notice = window->findChild<QPushButton *>(QStringLiteral("updateNotice"));
+    if (!notice || !waitFor([&] { return notice->isVisible() && installedTab->text() == QStringLiteral("Installed (1)"); }) ||
+        !notice->text().contains(QStringLiteral("Desktop test 1.1"))) {
+        qCritical() << "A newer version was not announced:" << (notice ? notice->text() : QString()) << installedTab->text();
+        return 1;
+    }
+    shoot(QStringLiteral("update-notice.png"));
+    notice->click();
+    if (!waitFor([&] { return list->count() == 1 && list->item(0)->text().contains(QStringLiteral("Update available: 1.1")) &&
+            install->isEnabled() && install->text() == QStringLiteral("Update to 1.1"); }) || notice->isVisible()) {
+        qCritical() << "The update is not offered in the Installed view:" << install->text();
+        return 1;
+    }
+    shoot(QStringLiteral("update-installed.png"));
+    auto *updateAll = window->findChild<QPushButton *>(QStringLiteral("updateAll"));
+    if (!updateAll || !updateAll->isVisible() || !updateAll->isEnabled()) {
+        qCritical() << "Update all is not available.";
+        return 1;
+    }
+    clickAndConfirm(updateAll);
+    if (!waitFor([&] { return installedTab->text() == QStringLiteral("Installed") && list->count() == 1 &&
+            list->item(0)->text().contains(QStringLiteral("1.1")) && !list->item(0)->text().contains(QStringLiteral("Update")); }) || updateAll->isVisible()) {
+        qCritical() << "Update all did not update the mod:" << window->statusBar()->currentMessage() << installedTab->text();
+        return 1;
+    }
+
+    // Tourist Trophy: R-Spec: its own categories, and its own mods folder.
+    modsTab->click();
+    QListWidget *games = nullptr, *categories = nullptr;
+    for (auto *sidebar : window->findChildren<QListWidget *>(QStringLiteral("filters")))
+        (sidebar->accessibleName() == QStringLiteral("Category filter") ? categories : games) = sidebar;
+    games->setCurrentItem(games->findItems(QStringLiteral("Tourist Trophy: R-Spec"), Qt::MatchExactly).value(0));
+    if (!waitFor([&] { return categories->count() == 4 && list->count() == 1 && list->item(0)->text().startsWith(QStringLiteral("Test bike")); })) {
+        qCritical() << "Tourist Trophy's mods or categories are not shown:" << categories->count() << list->count();
+        return 1;
+    }
+    const auto bikes = categories->findItems(QStringLiteral("Bikes"), Qt::MatchExactly);
+    if (!bikes.isEmpty())
+        categories->setCurrentItem(bikes.first());
+    if (!waitFor([&] { return ttCategory && install->isEnabled() && list->count() == 1; })) {
+        qCritical() << "Choosing Bikes did not show them.";
+        return 1;
+    }
+    shoot(QStringLiteral("tourist-trophy.png"));
+    clickAndConfirm(install);
+    if (!waitFor([&] { return QFileInfo::exists(temp.filePath(QStringLiteral("tt/mods/desktop-test/files/example"))) && uninstall->isEnabled(); })) {
+        qCritical() << "Installing for Tourist Trophy failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+    installedTab->click();
+    if (!waitFor([&] { return list->count() == 1 && list->item(0)->text().contains(QStringLiteral("Test bike")) &&
+            list->item(0)->text().contains(QStringLiteral("Tourist Trophy: R-Spec")) && uninstall->isEnabled(); })) {
+        qCritical() << "The Tourist Trophy mod is not in the Installed view.";
+        return 1;
+    }
+    clickAndConfirm(uninstall);
+    if (!waitFor([&] { return !QFileInfo::exists(temp.filePath(QStringLiteral("tt/mods/desktop-test"))) && list->count() == 0; })) {
+        qCritical() << "Uninstalling from Tourist Trophy failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+    modsTab->click();
+    games->setCurrentRow(0);
+    if (!waitFor([&] { return categories->count() > 6; })) {
+        qCritical() << "The Gran Turismo categories did not come back.";
+        return 1;
+    }
+    for (auto *button : window->findChildren<QPushButton *>(QStringLiteral("navTab")))
+        if (button->text() == QStringLiteral("More"))
+            button->click();
+    QCoreApplication::processEvents();
+    shoot(QStringLiteral("more.png"));
 #endif
 
 }

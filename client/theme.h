@@ -44,6 +44,10 @@ inline QString desktopTheme()
         QPushButton:hover { background: #253a56; }
         QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-color: #8bb3ff; }
         QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled, QLineEdit:read-only, QSpinBox:disabled { color: #8290a8; background: #1a202d; }
+        QPushButton#updateNotice { background: #3b3218; border: 1px solid #8a7434; color: #ffe3a1; padding: 9px 12px; text-align: left; }
+        QPushButton#updateNotice:hover { background: #4a3f1f; }
+        QPushButton#updateAll { background: #275eb8; border-color: #5683bc; font-weight: 700; }
+        QPushButton#updateAll:disabled { background: #26354e; color: #9daac0; }
         QPushButton#download { background: #275eb8; border-color: #5683bc; font-weight: 700; }
         QPushButton#download:hover { background: #326fd1; }
         QPushButton#download:disabled { background: #26354e; color: #9daac0; }

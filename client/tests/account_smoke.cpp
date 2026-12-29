@@ -1,6 +1,8 @@
 #include "accountpanel.h"
 #include "uploadbody.h"
 
+#include <QHash>
+#include <QComboBox>
 #include <QApplication>
 #include <QDialog>
 #include <QDebug>
@@ -87,7 +89,7 @@ int main(int argc, char **argv) {
             } else if (first.startsWith("GET /api/v1/mods/upload ")) {
                 response = R"({"max_archive_bytes":8388608,"max_screenshot_bytes":4194304,"max_screenshots":5})";
             } else if (first.startsWith("GET /api/v1/categories ")) {
-                response = R"([{"slug":"cars","label":"Cars","active":true},{"slug":"old","label":"Old","active":false}])";
+                response = R"([{"slug":"cars","label":"Cars","active":true,"games":["gt3r","gt4r"]},{"slug":"old","label":"Old","active":false,"games":["gt3r","gt4r"]},{"slug":"tracks","label":"Tracks","active":true,"games":["gt3r","gt4r","tt-rspec"]},{"slug":"bikes","label":"Bikes","active":true,"games":["tt-rspec"]}])";
             } else if (first.startsWith("POST /api/v1/mods/upload ")) {
                 qint64 metaLength = 0;
                 for (const auto &line : headers.split('\n'))
@@ -110,7 +112,7 @@ int main(int argc, char **argv) {
     });
     QWidget parent;
     AccountPanel account(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort())));
-    auto stats = [](QLabel *gt3, QLabel *gt4) { gt3->setText("2"); gt4->setText("3"); };
+    auto stats = [](const QHash<QString, QLabel *> &counts) { for (auto *count : counts) count->setText("2"); };
     const QString shotDir = qEnvironmentVariable("GTMM_SCREENSHOT_DIR");
     QTimer driver;
     int steps = 0;
@@ -131,6 +133,24 @@ int main(int argc, char **argv) {
                 upload->findChild<QLineEdit *>(QStringLiteral("uploadSlug"))->setText("fixture-car");
                 upload->findChild<QLineEdit *>(QStringLiteral("uploadVersion"))->setText("1.0");
                 upload->findChild<QLineEdit *>(QStringLiteral("uploadArchive"))->setText(zipPath);
+                // Each game has categories of its own.
+                auto *game = upload->findChild<QComboBox *>(QStringLiteral("uploadGame"));
+                auto *category = upload->findChild<QComboBox *>(QStringLiteral("uploadCategory"));
+                const auto categories = [category] {
+                    QStringList slugs;
+                    for (int i = 0; i < category->count(); ++i) slugs.append(category->itemData(i).toString());
+                    return slugs.join(u' ');
+                };
+                game->setCurrentIndex(game->findData(QStringLiteral("tt-rspec")));
+                if (categories() != QStringLiteral("tracks bikes") || category->currentData() != QStringLiteral("bikes") ||
+                    upload->findChild<QComboBox *>(QStringLiteral("uploadFormat"))->isVisibleTo(upload)) {
+                    qCritical() << "Tourist Trophy's categories are wrong:" << categories(); failed = true;
+                }
+                if (!shotDir.isEmpty()) upload->grab().save(shotDir + QStringLiteral("/upload-tt.png"));
+                game->setCurrentIndex(0);
+                if (categories() != QStringLiteral("cars tracks") || category->currentData() != QStringLiteral("cars")) {
+                    qCritical() << "GT3 Revisited's categories are wrong:" << categories(); failed = true;
+                }
                 auto *pictures = upload->findChild<QListWidget *>(QStringLiteral("uploadPictures"));
                 pictures->clear();
                 for (const auto &path : picturePaths)

@@ -99,7 +99,7 @@ const tests = {
         await page.locator("#catalog-filters a[data-under=tt-rspec]", { hasText: "Bikes" }).click();
         await page.waitForURL("**/mod-manager?category=bikes&game=tt-rspec");
         await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "Tourist Trophy: R-Spec modifications");
-        assert.deepEqual(await page.locator("#catalog-results h3").allTextContents().then(all => all.map(text => text.trim())), ["Test Bike"]);
+        assert.deepEqual(await page.locator("#catalog-results h3").allTextContents().then(all => all.map(text => text.trim())), ["Test Bike 1.0"]);
         await page.locator(".game-card.gt4").click();
         await page.waitForURL("**/mod-manager?game=gt4r");
         await page.goto(site + "/mod-manager?dialog=login");

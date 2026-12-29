@@ -52,7 +52,7 @@ struct CarField {
     QString unit, help;
     double least = 0, most = 0; // Number and Whole, when most > least
 };
-// The keys a game ("gt3r" or "gt4r") reads, in the order a car file lists them.
+// The keys a game ("gt3r", "gt4r" or "specii") reads, in the order a car file lists them.
 const QList<CarField> &carFields(const QString &game);
 // Section name -> the title the editor shows.
 QString sectionTitle(const QString &section);

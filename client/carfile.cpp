@@ -1,4 +1,5 @@
 #include "carfile.h"
+#include "modrules.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -254,6 +255,7 @@ const QList<CarField> &carFields(const QString &game)
                               const QStringList &choices = {}, const QString &unit = {}, double least = 0, double most = 0) {
             f.append({section, key, label, kind, choices, unit, help, least, most});
         };
+        const QStringList kinds = gt3 ? QStringList{u"production"_s, u"race"_s, u"rally"_s} : QStringList{u"normal"_s, u"racing"_s, u"tuning"_s, u"concept"_s};
         const QString car = u"car"_s, body = u"body"_s, engine = u"powertrain"_s, drive = u"drivetrain"_s, tires = u"tires"_s,
                       model = u"model"_s, dealer = u"dealer"_s, arcade = u"arcade"_s, sound = u"sound"_s, reference = u"reference"_s;
         add(car, u"label"_s, u"Label"_s, F::Text, u"The car's unique id. Garages, saves and replays use it, so it never changes once the car is in use."_s);
@@ -261,15 +263,14 @@ const QList<CarField> &carFields(const QString &game)
         add(car, u"maker"_s, u"Maker"_s, F::Maker, u"The dealer that sells the car: one of the game's makers, or a maker a mod adds."_s);
         add(car, u"year"_s, u"Year"_s, F::Whole, u"The model year."_s, {}, {}, 1800, 2200);
         add(car, u"price"_s, u"Price"_s, F::Whole, u"Its price at the dealer."_s, {}, u"Cr."_s, 0, 4e9);
-        add(car, u"category"_s, u"Category"_s, F::Choice, u"The kind of car."_s,
-            gt3 ? QStringList{u"production"_s, u"race"_s, u"rally"_s} : QStringList{u"normal"_s, u"racing"_s, u"tuning"_s, u"concept"_s});
+        add(car, u"category"_s, u"Category"_s, F::Choice, u"The kind of car."_s, kinds);
         add(car, u"donor"_s, u"Donor car"_s, F::Donor, u"A car of the disc that lends everything this file leaves out: suspension, steering, brakes, tire compounds, "
             u"shop upgrades and, without a [model], the body."_s);
         add(car, u"fit_body"_s, u"Fit the donor's body"_s, F::YesNo, u"Stretches the donor's body to the dimensions below."_s);
         add(car, u"driver_side"_s, u"Driver's side"_s, F::Choice, u"Where the driver sits."_s, {u"left"_s, u"right"_s});
 
         add(engine, u"type"_s, u"Power source"_s, F::Choice, gt3 ? u"GT3 Revisited still races an electric car with its donor's engine."_s :
-            u"An engine, or an electric motor."_s, {u"engine"_s, u"electric"_s});
+            specii ? u"GT4 R-Spec has engines only."_s : u"An engine, or an electric motor."_s, {u"engine"_s, u"electric"_s});
         add(engine, u"layout"_s, u"Engine type"_s, F::Suggest, u"The engine's layout as the specs show it. The torque curve and the sound decide how it drives and sounds."_s,
             {u"L3"_s, u"L4"_s, u"L5"_s, u"L6"_s, u"V6"_s, u"V8"_s, u"V10"_s, u"V12"_s, u"W12"_s, u"W16"_s, u"Boxer4"_s, u"Boxer6"_s, u"Rotor2"_s, u"Rotor3"_s, u"Rotor4"_s});
         add(engine, u"aspiration"_s, u"Induction type"_s, F::Suggest, u"As the specs show it. It adds no power by itself: change the torque curve too, or copy a turbo car's engine."_s,
@@ -325,17 +326,47 @@ const QList<CarField> &carFields(const QString &game)
                 u"Where the exhaust flames come out: x y z in the body's frame (metres), optionally followed by the way the flame "
                 u"points (dx dy dz; straight back without it). Up to 16, separated by commas, such as 0.4 0.3 -2.1, -0.4 0.3 -2.1. "
                 u"Only a body of the mod's own reads it."_s);
-        if (specii)
-            add(model, u"driver"_s, u"Driver figure"_s, F::YesNo,
-                u"no leaves the driver figure out, in races and replays, when it sits in the wrong place. Needs SpecII after 1.0.0-rc2."_s);
+        if (specii) {
+            add(model, u"driver"_s, u"Driver figure"_s, F::Choice,
+                u"no leaves the driver figure out, in races and replays. left or right moves the driver to that side of a body of the mod's own."_s,
+                {u"yes"_s, u"no"_s, u"left"_s, u"right"_s});
+            add(model, u"wheel_front"_s, u"Front wheels"_s, F::Text, u"The label of the front wheels, when they differ from the rear ones."_s);
+            add(model, u"wheel_rear"_s, u"Rear wheels"_s, F::Text, u"The label of the rear wheels."_s);
+            for (const auto &[key, label] : {std::pair{u"tire"_s, u"Tire"_s}, {u"tire_front"_s, u"Front tire"_s}, {u"tire_rear"_s, u"Rear tire"_s},
+                     {u"tire_blur"_s, u"Tire, turning"_s}, {u"tire_blur_front"_s, u"Front tire, turning"_s}, {u"tire_blur_rear"_s, u"Rear tire, turning"_s}})
+                add(model, key, label + u" picture"_s, F::Text, u"A tire side picture inside the mod."_s);
+            add(model, u"wing"_s, u"Wing"_s, F::Text, u"Where a wing from GT Auto is fitted: x y z and its width, in metres."_s);
+            add(car, u"allow_wing"_s, u"Wing at GT Auto"_s, F::YesNo, u"Whether GT Auto can change the car's wing."_s);
+            add(car, u"engine_fits_donor"_s, u"Engine upgrades from"_s, F::Donor,
+                u"Another car of the disc whose naturally aspirated, turbo, supercharger and intercooler upgrades the tune shop sells for this one."_s);
+            const QString parts = u"parts"_s, sounds = u"sounds"_s, smoke = u"exhaust_smoke"_s;
+            const QString items = u"Parts by name, such as tbk_1 or tir_s2; tbk_* is every one of a kind."_s;
+            add(parts, u"stock"_s, u"Fitted from new"_s, F::Text, items);
+            add(parts, u"shop"_s, u"Sold by the tune shop"_s, F::Text, items + u" all and none work too."_s);
+            add(parts, u"not_sold"_s, u"Not sold"_s, F::Text, items);
+            add(parts, u"donor"_s, u"Parts from"_s, F::Donor, u"A car of the disc that lends the parts the donor car lacks."_s);
+            for (const auto &[key, label] : {std::pair{u"engine"_s, u"Engine"_s}, {u"exhaust"_s, u"Exhaust"_s}, {u"exhaust_1"_s, u"Sports exhaust"_s},
+                     {u"exhaust_2"_s, u"Semi-racing exhaust"_s}, {u"exhaust_3"_s, u"Racing exhaust"_s}, {u"turbo"_s, u"Turbo"_s},
+                     {u"blow_off"_s, u"Blow-off valve"_s}, {u"gear_whine"_s, u"Gear whine"_s}, {u"backfire"_s, u"Backfire"_s}, {u"backfire_2"_s, u"Second backfire"_s}})
+                add(sounds, key, label + u" sound"_s, F::Text, u"A sound file inside the mod."_s);
+            add(smoke, u"color"_s, u"Smoke color"_s, F::Text, u"black, gray, white or a color such as #303030."_s);
+            add(smoke, u"amount"_s, u"Smoke amount"_s, F::Text, u"From 0 to 4."_s);
+            add(smoke, u"idle"_s, u"Smoke at idle"_s, F::Text, u"From 0 to 1."_s);
+            add(smoke, u"size"_s, u"Smoke size"_s, F::Text, u"From 0.25 to 3."_s);
+            add(smoke, u"rpm"_s, u"Smoke by engine speed"_s, F::Text, u"rpm:percent points, such as 1500:25 3000:80."_s);
+        }
 
         add(dealer, u"for_sale"_s, u"For sale"_s, F::YesNo, u"Sold at its maker's dealer."_s);
         if (!gt3)
-            add(dealer, u"list"_s, u"Sold among"_s, F::Choice, u"The dealer's list that has the car."_s, {u"new"_s, u"legendary"_s, u"both"_s});
+            add(dealer, u"list"_s, u"Sold among"_s, F::Choice, u"The dealer's list that has the car."_s, specii ? QStringList{u"new"_s, u"legendary"_s, u"legend"_s, u"classic"_s, u"both"_s} : QStringList{u"new"_s, u"legendary"_s, u"both"_s});
         add(dealer, u"description"_s, u"Description"_s, F::Text, u"The text on the dealer's page."_s);
         add(dealer, u"picture"_s, u"Picture"_s, F::Text, u"A 640x448 picture inside the mod."_s);
         add(dealer, u"thumb"_s, u"Thumbnail"_s, F::Text, u"A 51x27 picture inside the mod."_s);
         add(dealer, u"logo"_s, u"Name artwork"_s, F::Text, u"A 256x80 picture inside the mod."_s);
+        if (specii) {
+            add(dealer, u"kit_of"_s, u"Body kit of"_s, F::Text, u"The label of the car this one is a body kit of."_s);
+            add(dealer, u"kit"_s, u"Kit name"_s, F::Text, u"The kit's name in the dealer's kit bar."_s);
+        }
         if (gt3) {
             add(arcade, u"class"_s, u"Arcade class"_s, F::Choice, u"auto ranks the car by its power and weight."_s,
                 {u"auto"_s, u"c"_s, u"b"_s, u"a"_s, u"s"_s, u"dirt"_s, u"none"_s});
@@ -348,7 +379,21 @@ const QList<CarField> &carFields(const QString &game)
         return f;
     };
     static const QList<CarField> gt3 = build(true, false), gt4 = build(false, false), specii = build(false, true);
-    return game == u"gt3r"_s ? gt3 : game == u"specii"_s ? specii : gt4;
+    // Tourist Trophy: R-Spec's bikes have GT4 Revisited's fields, less the ones a bike has no use for.
+    static const QList<CarField> bikes = [] {
+        QList<CarField> f;
+        for (CarField field : gt4) {
+            if (QStringList{u"drive"_s, u"front_torque_pct"_s, u"type"_s, u"exhaust"_s, u"wheel"_s, u"list"_s}.contains(field.key))
+                continue;
+            if (field.key == u"weight_kg"_s)
+                field.least = 40;
+            f.append(field);
+        }
+        f.append({u"powertrain"_s, u"cc"_s, u"Displacement class"_s, CarField::Whole, {}, u"cc"_s, {}, 1, 65535});
+        f.append({u"drivetrain"_s, u"primary"_s, u"Primary reduction"_s, CarField::Number, {}, {}, {}, 0.1, 32});
+        return f;
+    }();
+    return game == u"gt3r"_s ? gt3 : game == u"tt-rspec"_s ? bikes : game == u"specii"_s ? specii : gt4;
 }
 
 QString sectionTitle(const QString &section)
@@ -356,7 +401,7 @@ QString sectionTitle(const QString &section)
     static const QHash<QString, QString> titles{{u"car"_s, u"Car"_s}, {u"powertrain"_s, u"Engine"_s}, {u"drivetrain"_s, u"Drivetrain and gearbox"_s},
         {u"tires"_s, u"Tires"_s}, {u"body"_s, u"Body and weight"_s}, {u"model"_s, u"Model files"_s}, {u"dealer"_s, u"Dealer"_s},
         {u"arcade"_s, u"Arcade mode"_s}, {u"sound"_s, u"Motor sound"_s}, {u"paints"_s, u"Paints"_s}, {u"lamps"_s, u"Lamps"_s},
-        {u"reference"_s, u"Real-world figures"_s}};
+        {u"reference"_s, u"Real-world figures"_s}, {u"parts"_s, u"Tuning parts"_s}, {u"sounds"_s, u"Sounds"_s}, {u"exhaust_smoke"_s, u"Exhaust smoke"_s}};
     return titles.value(section, u'[' + section + u']');
 }
 
@@ -538,6 +583,14 @@ double peakPower(const QString &curve, double outputPercent)
 
 QStringList carProblems(const CarFile &file, const QString &game, QStringList *warnings)
 {
+    // A bike's file is a car's with [bike] for [car].
+    if (game == u"tt-rspec"_s && !file.entries(u"bike"_s).isEmpty()) {
+        CarFile bike = file;
+        for (const auto &[key, value] : file.entries(u"bike"_s))
+            bike.set(u"car"_s, key, value);
+        bike.removeSection(u"bike"_s);
+        return carProblems(bike, game, warnings);
+    }
     QStringList out;
     const bool gt3 = game == u"gt3r"_s;
     const auto warn = [warnings](const QString &text) {
@@ -548,12 +601,12 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
     if (!validLabel(file.value(car, u"label"_s)))
         out.append(u"Label: use 1 to 40 characters of a-z, 0-9 and _."_s);
     if (file.value(car, u"name"_s).isEmpty())
-        out.append(u"Name: the car needs one."_s);
+        out.append(game == u"tt-rspec"_s ? u"Name: the bike needs one."_s : u"Name: the car needs one."_s);
     const bool records = usesRecords(file, game);
     if (file.value(car, u"donor"_s).isEmpty() && (!gt3 || !records))
-        out.append(u"Donor car: choose a car of the disc."_s);
+        out.append(game == u"tt-rspec"_s ? u"Donor: name a bike of the disc."_s : u"Donor car: choose a car of the disc."_s);
     else if (file.value(car, u"donor"_s) == file.value(car, u"label"_s) && !file.has(car, u"records"_s))
-        out.append(u"Donor car: it must be another car."_s);
+        out.append(game == u"tt-rspec"_s ? u"Donor: it must be another bike."_s : u"Donor car: it must be another car."_s);
     for (const CarField &field : carFields(game)) {
         const QString v = file.value(field.section, field.key);
         if (v.isEmpty())
@@ -580,7 +633,13 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
                 break;
             if (field.key == u"category"_s && (gt3 || value == u"rally"_s)) {
                 if (!field.choices.contains(value))
-                    warn(u"Category: %1 does not know \"%2\"."_s.arg(gt3 ? u"GT3"_s : u"GT4"_s, v));
+                    warn(u"Category: %1 does not know \"%2\"."_s.arg(gt3 ? u"GT3"_s : game == u"tt-rspec"_s ? u"Tourist Trophy"_s : u"GT4"_s, v));
+                break;
+            }
+            if (field.section == u"model"_s && field.key == u"driver"_s) {
+                // (the game takes any other word as yes)
+                if (!QStringList{u"yes"_s, u"no"_s, u"left"_s, u"right"_s, u"true"_s, u"false"_s, u"on"_s, u"off"_s, u"1"_s, u"0"_s}.contains(value))
+                    warn(u"%1: choose %2."_s.arg(field.label, field.choices.join(u", "_s)));
                 break;
             }
             if (!field.choices.contains(value, Qt::CaseInsensitive))
@@ -637,10 +696,12 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
             break;
         case CarField::Text:
             if (field.section == u"model"_s && field.key == u"exhaust"_s) {
-                const QStringList ends = v.split(u',');
+                const QStringList ends = v.split(game == u"specii"_s ? QRegularExpression(u"[,;]"_s) : QRegularExpression(u","_s));
                 bool good = ends.size() <= 16;
                 for (const QString &end : ends) {
                     const QStringList n = words(end);
+                    if (n.isEmpty() && ends.size() > 1 && game == u"specii"_s)
+                        continue;
                     good = good && (n.size() == 3 || n.size() == 6);
                     for (const QString &x : n) {
                         bool ok = false;
@@ -653,7 +714,7 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
                 break;
             }
             if (field.section == u"model"_s || field.key == u"picture"_s || field.key == u"thumb"_s || field.key == u"logo"_s)
-                if (field.key != u"wheel"_s && field.key != u"lower_mm"_s && (v.startsWith(u'/') || v.contains(".."_L1)))
+                if (!field.key.startsWith("wheel"_L1) && field.key != u"wing"_s && field.key != u"lower_mm"_s && (v.startsWith(u'/') || v.contains(".."_L1)))
                     out.append(u"%1: a file inside the mod."_s.arg(field.label));
             break;
         default:
@@ -670,6 +731,10 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
     for (const auto &[name, value] : file.entries(u"paints"_s))
         if (!color.match(value).hasMatch())
             out.append(u"Paint \"%1\": a color such as #C8102E."_s.arg(name));
+    if (game == u"specii"_s)
+        out.append(rspecCarProblems(file, warnings));
+    else if (game == u"tt-rspec"_s)
+        out.append(bikeProblems(file, warnings));
     return out;
 }
 

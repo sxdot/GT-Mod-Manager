@@ -233,9 +233,12 @@ bool AccountPanel::showSettings(QWidget *parent, const Stats &stats, bool forUpl
     gt4->setObjectName(QStringLiteral("gt4InstalledCount"));
     counts->addRow(QStringLiteral("GT3 Revisited"), gt3);
     counts->addRow(QStringLiteral("GT4 Revisited"), gt4);
+    auto *tt = message(QStringLiteral("Loading…"), installed);
+    tt->setObjectName(QStringLiteral("ttInstalledCount"));
+    counts->addRow(QStringLiteral("Tourist Trophy: R-Spec"), tt);
     counts->addRow(message(QStringLiteral("Counts show mods managed by this app."), installed));
     layout->addWidget(installed);
-    stats(gt3, gt4);
+    stats({{QStringLiteral("gt3r"), gt3}, {QStringLiteral("gt4r"), gt4}, {QStringLiteral("tt-rspec"), tt}});
 
     auto *about = new QGroupBox(QStringLiteral("About && support"), content);
     auto *support = new QVBoxLayout(about);
@@ -310,7 +313,7 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     auto *outer = new QVBoxLayout(&dialog);
     auto *content = scrollContents(dialog, outer);
     auto *layout = new QVBoxLayout(content);
-    layout->addWidget(message(QStringLiteral("Submit a car or other mod to gtmods.site. Submissions require administrator approval before publication."), content));
+    layout->addWidget(message(QStringLiteral("Submit a car, bike or other mod to gtmods.site. Submissions require administrator approval before publication."), content));
     auto *fields = new QWidget(content);
     auto *form = new QFormLayout(fields);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -329,6 +332,7 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     game->setObjectName(QStringLiteral("uploadGame"));
     game->addItem(QStringLiteral("GT3 Revisited"), QStringLiteral("gt3r"));
     game->addItem(QStringLiteral("GT4 Revisited"), QStringLiteral("gt4r"));
+    game->addItem(QStringLiteral("Tourist Trophy: R-Spec"), QStringLiteral("tt-rspec"));
     form->addRow(QStringLiteral("Game"), game);
     auto *category = new QComboBox(fields);
     category->setObjectName(QStringLiteral("uploadCategory"));
@@ -353,6 +357,13 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
     form->addRow(formatHelp);
     connect(format, &QComboBox::currentIndexChanged, fields, [format, formatHelp] {
         formatHelp->setVisible(format->currentData().toString() == QStringLiteral("pcsx2"));
+    });
+    // Only texture packs of the two Gran Turismo games are converted from PCSX2's.
+    connect(game, &QComboBox::currentIndexChanged, fields, [game, format, form] {
+        const bool tt = game->currentData().toString() == QStringLiteral("tt-rspec");
+        if (tt)
+            format->setCurrentIndex(0);
+        form->setRowVisible(format, !tt);
     });
     auto *license = line(QStringLiteral("License (optional)"), QStringLiteral("uploadLicense"), 160);
     license->setPlaceholderText(QStringLiteral("For example, MIT or All rights reserved"));
@@ -486,15 +497,25 @@ void AccountPanel::showUpload(QWidget *parent, const Stats &stats) {
             pictureHelp->setText(QStringLiteral("Up to %1 pictures. JPEG or PNG; up to 4 MiB, 4096 pixels per side and 8.8 megapixels each. The first one is also shown in the website's lists.").arg(state->maxPictures));
         ready();
     });
-    json(QStringLiteral("/api/v1/categories"), &dialog, [state, ready, category](int, const QJsonObject &result, const QString &error) {
+    json(QStringLiteral("/api/v1/categories"), &dialog, [state, ready, category, game](int, const QJsonObject &result, const QString &error) {
         if (!error.isEmpty()) state->error = error;
-        for (const auto &value : result.value(QStringLiteral("items")).toArray()) {
-            const auto item = value.toObject();
-            if (item.value(QStringLiteral("active")).toBool())
-                category->addItem(item.value(QStringLiteral("label")).toString(), item.value(QStringLiteral("slug")).toString());
-        }
-        const int cars = category->findData(QStringLiteral("cars"));
-        if (cars >= 0) category->setCurrentIndex(cars);
+        // The chosen game's categories: a site that does not say whose they are has the Gran Turismo games' only.
+        const QJsonArray items = result.value(QStringLiteral("items")).toArray();
+        const auto fill = [items, category, game] {
+            const QString key = game->currentData().toString();
+            category->clear();
+            for (const auto &value : items) {
+                const auto item = value.toObject();
+                const auto games = item.value(QStringLiteral("games"));
+                const bool fits = games.isArray() ? games.toArray().contains(key) : key != QStringLiteral("tt-rspec");
+                if (item.value(QStringLiteral("active")).toBool() && fits)
+                    category->addItem(item.value(QStringLiteral("label")).toString(), item.value(QStringLiteral("slug")).toString());
+            }
+            const int usual = category->findData(key == QStringLiteral("tt-rspec") ? QStringLiteral("bikes") : QStringLiteral("cars"));
+            if (usual >= 0) category->setCurrentIndex(usual);
+        };
+        fill();
+        connect(game, &QComboBox::currentIndexChanged, category, fill);
         if (!category->count()) state->error = QStringLiteral("No upload categories are available. Please try again.");
         ready();
     });

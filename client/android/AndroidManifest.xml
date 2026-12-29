@@ -16,6 +16,8 @@
         <package android:name="org.gt4revisited.gt4r.debug" />
         <package android:name="org.gt4revisited.gt4r.specii" />
         <package android:name="org.gt4revisited.gt4r.specii.debug" />
+        <package android:name="org.ttrspec.ttr" />
+        <package android:name="org.ttrspec.ttr.playtest" />
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
         </intent>

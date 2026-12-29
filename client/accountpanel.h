@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
@@ -18,7 +19,8 @@ void showSupportNoticeOnce(QWidget *parent);
 
 class AccountPanel final : public QObject {
 public:
-    using Stats = std::function<void(QLabel *, QLabel *)>;
+    // Fills in how many mods are installed, by game (gt3r, gt4r, tt-rspec).
+    using Stats = std::function<void(const QHash<QString, QLabel *> &)>;
     explicit AccountPanel(const QUrl &origin, QObject *parent = nullptr);
     // showSupport scrolls to the support links.
     bool showSettings(QWidget *parent, const Stats &stats, bool forUpload = false, bool showSupport = false);

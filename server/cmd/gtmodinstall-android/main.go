@@ -62,6 +62,8 @@ type request struct {
 	Name string `json:"name"`
 	// A PCSX2 texture pack: converted by the converter in the app too (pcsx2-converter "gtcarport").
 	Converter string `json:"pcsx2-converter"`
+	// The game the folder belongs to, when the key does not say it (GT4 R-Spec shares GT4 Revisited's keys).
+	Game string `json:"game"`
 }
 
 type response struct {
@@ -84,7 +86,7 @@ func GtmmRun(requestJSON *C.char, docs *C.GtmmDocuments) *C.char {
 		opts := installer.Options{
 			Command: req.Operation, ModsDir: req.Mods, Key: req.Key, Version: req.Version, Archive: req.Archive,
 			SHA256: req.SHA256, AllowOverlaps: req.AllowOverlaps, TempDir: req.TempDir, FS: documents{docs},
-			DiscImage: req.Disc, DiscCars: req.DiscCars, OtherDisc: req.OtherDisc, Name: req.Name,
+			DiscImage: req.Disc, DiscCars: req.DiscCars, OtherDisc: req.OtherDisc, Name: req.Name, Game: req.Game,
 		}
 		if req.Cars != "" {
 			opts.Cars = strings.Split(req.Cars, ",")
