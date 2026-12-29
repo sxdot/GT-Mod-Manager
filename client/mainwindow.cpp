@@ -809,7 +809,7 @@ private:
         if (waiting.size() > 1)
             return;
         installer_.runCarPort({QStringLiteral("specs"), game == QStringLiteral("gt3r") ? QStringLiteral("gt3") : QStringLiteral("gt4"), disc},
-            [this, disc](int code, const QString &output, const QString &errors) {
+            [this, disc, game](int code, const QString &output, const QString &errors) {
                 const QList<CarSpec> cars = code == 0 ? parseCarSpecs(output) : QList<CarSpec>();
                 QString error;
                 if (!cars.isEmpty()) {
@@ -818,7 +818,7 @@ private:
                     error = QStringLiteral("Could not read the cars of %1. %2").arg(discName(disc), errors.trimmed());
                     if (installer_.carPortProgram().isEmpty())
                         error = QStringLiteral("The gtcarport converter is missing from this installation.");
-                    else
+                    else if (game != QStringLiteral("specii")) // (it plays patched discs that the converter cannot read)
                         forgetDisc(disc);
                 }
                 for (const auto &finish : specsWaiting_.take(disc))
@@ -2882,13 +2882,39 @@ private:
         if (!quiet)
             statusBar()->showMessage(QStringLiteral("Validating %1 mods…").arg(targets.size()));
         for (const QString &game : games) {
-            carSpecs(game, false, [this, game, discCars, remaining, targets, quiet](const QList<CarSpec> &cars, const QString &) {
-                QSet<QString> labels;
-                for (const CarSpec &car : cars)
-                    labels.insert(car.label);
+            auto done = [this, game, discCars, remaining, targets, quiet](const QSet<QString> &labels) {
                 discCars->insert(game, labels);
                 if (--*remaining == 0)
                     validateWithTools(targets, *discCars, quiet);
+            };
+            carSpecs(game, false, [this, game, done](const QList<CarSpec> &cars, const QString &) {
+                QSet<QString> labels;
+                for (const CarSpec &car : cars)
+                    labels.insert(car.label);
+                const QString tool = game == QStringLiteral("specii") ? QStandardPaths::findExecutable(QStringLiteral("gt4tool-specii")) : QString();
+                const QString disc = knownDisc(game);
+                if (!labels.isEmpty() || tool.isEmpty() || disc.isEmpty()) {
+                    done(labels);
+                    return;
+                }
+                // GT4 SpecII Revisited's own tool lists the cars of a patched disc: "  937  ac_427_sc_66  ac__0014 …".
+                auto *process = new QProcess(this);
+                connect(process, &QProcess::errorOccurred, this, [process, done](QProcess::ProcessError error) {
+                    if (error == QProcess::FailedToStart) {
+                        process->deleteLater();
+                        done({});
+                    }
+                });
+                connect(process, &QProcess::finished, this, [process, done] {
+                    static const QRegularExpression row(QStringLiteral("^\\s*\\d+\\s+([a-z0-9_]+)\\s"), QRegularExpression::MultilineOption);
+                    QSet<QString> found;
+                    auto rows = row.globalMatch(QString::fromUtf8(process->readAllStandardOutput()));
+                    while (rows.hasNext())
+                        found.insert(rows.next().captured(1));
+                    process->deleteLater();
+                    done(found);
+                });
+                process->start(tool, {QStringLiteral("db"), disc, QStringLiteral("cars")});
             });
         }
 #endif
@@ -2952,7 +2978,7 @@ private:
             summary->setWordWrap(true);
             layout->addWidget(summary);
             if (!unchecked.isEmpty()) {
-                auto *note = new QLabel(QStringLiteral("Donor cars were not checked for %1: choose its disc under Discs.").arg(unchecked.join(QStringLiteral(", "))), &dialog);
+                auto *note = new QLabel(QStringLiteral("Donor cars were not checked for %1: its disc is not chosen under Discs, or the app cannot read it.").arg(unchecked.join(QStringLiteral(", "))), &dialog);
                 note->setWordWrap(true);
                 layout->addWidget(note);
             }
