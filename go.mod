@@ -3,6 +3,7 @@ module gtmodmanager
 go 1.26.8
 
 require (
+	github.com/coder/websocket v1.8.17
 	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.48.0
 	modernc.org/sqlite v1.64.0

@@ -33,13 +33,14 @@ type Hub struct {
 
 	mu         sync.Mutex
 	races      map[string]*race
+	raw        map[rawKey]*rawRace // the games' own (raw.go)
 	browsers   int
 	perAddress map[string]int
 }
 
 func NewHub(relay, dir string, version func() string, clientIP func(*http.Request) string, names Names) *Hub {
 	return &Hub{relay: relay, dir: dir, version: version, clientIP: clientIP, names: names,
-		races: map[string]*race{}, perAddress: map[string]int{}}
+		races: map[string]*race{}, raw: map[rawKey]*rawRace{}, perAddress: map[string]int{}}
 }
 
 const codeAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -94,7 +95,7 @@ func (h *Hub) watch(code string) (*race, *browser) {
 		if b, ok := r.join(); ok {
 			return r, b
 		}
-	} else if len(h.races) >= maxRaces {
+	} else if len(h.races)+len(h.raw) >= maxRaces {
 		return nil, nil
 	}
 	r := &race{hub: h, code: code, browsers: map[*browser]bool{}}

@@ -62,6 +62,16 @@ jobs:
           path: gtmodrepo
           if-no-files-found: error
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      # The game in a browser's bridge to the relay on its own (server/cmd/watchbridge), for tests.
+      - run: CGO_ENABLED=0 go build -p 2 -trimpath ./server/cmd/watchbridge
+        id: bridge
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: watchbridge-linux-x64
+          path: watchbridge
+          if-no-files-found: error
+        if: ${{ !cancelled() && steps.bridge.outcome == 'success' }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
