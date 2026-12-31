@@ -16,7 +16,7 @@ type Download struct {
 }
 
 const (
-	speciiReleases     = "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest"
+	speciiReleases     = "https://github.com/sxdot/GT4-R-Spec/releases/latest"
 	modManagerReleases = "https://github.com/sxdot/GT-Mod-Manager/releases/latest"
 )
 

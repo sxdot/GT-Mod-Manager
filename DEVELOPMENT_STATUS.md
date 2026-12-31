@@ -1,5 +1,10 @@
 # Development status
 
+## December 31, 2026: the game's repository
+
+The game's GitHub repository is sxdot/GT4-R-Spec (it was sxdot/GT4-SpecII-Revisited, which GitHub redirects). The site's release
+links, download buttons and version lookup name the new one.
+
 ## December 28, 2026: GT4 R-Spec
 
 GT4 SpecII Revisited is called GT4 R-Spec on the site, in the app and in Discord posts, with its own icon. Kept as they are, since
