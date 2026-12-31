@@ -140,6 +140,13 @@ int main(int argc, char **argv)
         return 1;
     }
     versions->setCurrentIndex(0);
+    // Every game shows in the sidebar without scrolling.
+    for (auto *sidebar : window->findChildren<QListWidget *>(QStringLiteral("filters")))
+        if (sidebar->accessibleName() == QStringLiteral("Game filter") &&
+            !waitFor([&] { return sidebar->viewport()->rect().contains(sidebar->visualItemRect(sidebar->item(sidebar->count() - 1))); })) {
+            qCritical() << "The last game is cut off in the sidebar.";
+            return 1;
+        }
     for (auto *sidebar : window->findChildren<QListWidget *>(QStringLiteral("filters"))) {
         if (sidebar->accessibleName() != QStringLiteral("Category filter"))
             continue;
@@ -265,7 +272,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // GT4 SpecII Revisited with a mods folder of its own: Install asks which game, and each keeps its own copy.
+    // GT4 R-Spec with a mods folder of its own: Install asks which game, and each keeps its own copy.
     QDir(temp.path()).mkpath(QStringLiteral("specii/mods"));
     QSettings().setValue(QStringLiteral("modsFolders/specii"), temp.filePath("specii/mods"));
     const QString inSpecii = temp.filePath(QStringLiteral("specii/mods/desktop-test/files/example"));
@@ -306,7 +313,7 @@ int main(int argc, char **argv)
     }
     installFor(QStringLiteral("specii"), QStringLiteral("gt4r"));
     if (!asked || otherOff || !waitFor([&] { return QFileInfo::exists(inSpecii) && install->isEnabled(); }) || QFileInfo::exists(installed)) {
-        qCritical() << "Installing for GT4 SpecII Revisited did not use its own folder:" << window->statusBar()->currentMessage();
+        qCritical() << "Installing for GT4 R-Spec did not use its own folder:" << window->statusBar()->currentMessage();
         return 1;
     }
     installFor(QStringLiteral("gt4r"), QStringLiteral("specii"));
@@ -321,15 +328,39 @@ int main(int argc, char **argv)
         return 1;
     }
     for (int row = 0; row < list->count(); ++row)
-        if (list->item(row)->text().contains(QStringLiteral("SpecII")))
+        if (list->item(row)->text().contains(QStringLiteral("R-Spec")))
             list->setCurrentRow(row);
-    if (!list->currentItem()->text().contains(QStringLiteral("SpecII")) || !waitFor([&] { return uninstall->isEnabled(); })) {
-        qCritical() << "GT4 SpecII Revisited's copy cannot be managed in the Installed view.";
+    if (!list->currentItem()->text().contains(QStringLiteral("R-Spec")) || !waitFor([&] { return uninstall->isEnabled(); })) {
+        qCritical() << "GT4 R-Spec's copy cannot be managed in the Installed view.";
         return 1;
     }
     clickAndConfirm(uninstall);
     if (!waitFor([&] { return !QFileInfo::exists(inSpecii) && list->count() == 1; }) || !QFileInfo::exists(installed)) {
-        qCritical() << "Uninstalling GT4 SpecII Revisited's copy failed:" << window->statusBar()->currentMessage();
+        qCritical() << "Uninstalling GT4 R-Spec's copy failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+
+    // GT4 R-Spec chosen in the sidebar: its mods carry its name, and Install goes to its folder without asking.
+    modsTab->click();
+    for (auto *sidebar : window->findChildren<QListWidget *>(QStringLiteral("filters")))
+        if (sidebar->accessibleName() == QStringLiteral("Game filter"))
+            for (auto *item : sidebar->findItems(QStringLiteral("GT4 R-Spec"), Qt::MatchExactly))
+                sidebar->setCurrentItem(item);
+    if (!waitFor([&] { return list->count() == 1 && install->isEnabled() && versions->count() == 2; }) ||
+        !list->item(0)->text().contains(QStringLiteral("GT4 R-Spec")) || list->item(0)->text().contains(QStringLiteral("GT4-Revisited"))) {
+        qCritical() << "GT4 R-Spec's catalog does not list its mods as its own.";
+        return 1;
+    }
+    bool askedAgain = false;
+    QTimer::singleShot(50, [&] {
+        if (auto *choice = window->findChild<QDialog *>(QStringLiteral("gameChoice"))) {
+            askedAgain = true;
+            choice->reject();
+        }
+    });
+    clickAndConfirm(install);
+    if (askedAgain || !waitFor([&] { return QFileInfo::exists(inSpecii) && install->text() == QStringLiteral("Installed"); })) {
+        qCritical() << "Installing with GT4 R-Spec chosen did not go straight to its folder:" << window->statusBar()->currentMessage();
         return 1;
     }
 #endif

@@ -92,9 +92,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if opts.Command != "list" && opts.Command != "edit" && !keyPattern.MatchString(opts.Key) {
 		return result, fmt.Errorf("invalid game or mod key")
 	}
-	// GT4 SpecII Revisited shares GT4 Revisited's mods folder: its own keys are only its conversions of GT3 disc cars.
+	// GT4 R-Spec shares GT4 Revisited's mods folder: its own keys are only its conversions of GT3 disc cars.
 	if opts.Command == "install" && strings.HasPrefix(opts.Key, "specii-") && !opts.DiscCars {
-		return result, fmt.Errorf("GT4 SpecII Revisited installs only GT3 disc cars")
+		return result, fmt.Errorf("GT4 R-Spec installs only GT3 disc cars")
 	}
 	if opts.Command == "install" && opts.DiscCars {
 		if !versionPattern.MatchString(opts.Version) || opts.CarPort == "" || len(opts.Cars) == 0 {

@@ -11,7 +11,7 @@
     const games = {
         "gt3r": {name: "GT3-Revisited", scheme: "gt3r://join/", badge: "is-gt3r"},
         "gt4r": {name: "GT4-Revisited", scheme: "gt4r://join/", badge: "is-gt4r"},
-        "gt4r-specii": {name: "GT4 SpecII Revisited", scheme: "gt4specii://join/", badge: "is-specii"},
+        "gt4r-specii": {name: "GT4 R-Spec", scheme: "gt4specii://join/", badge: "is-specii"},
     };
 
     function element(tag, className, value) {
@@ -148,7 +148,7 @@
             count.textContent = `${data.total} ${data.total === 1 ? "lobby" : "lobbies"} · ${data.rows.reduce((sum, lobby) => sum + (Array.isArray(lobby.players) ? lobby.players.length : 0), 0)} players online`;
             updated.textContent = `Updated ${new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}`;
             if (!data.rows.length) {
-                list.append(element("div", "specii-feed-state", "No public lobbies are open right now. Start an online lobby in GT3-Revisited, GT4-Revisited or GT4 SpecII Revisited and it will appear here."));
+                list.append(element("div", "specii-feed-state", "No public lobbies are open right now. Start an online lobby in GT3-Revisited, GT4-Revisited or GT4 R-Spec and it will appear here."));
             } else {
                 for (const lobby of data.rows) list.append(lobbyCard(lobby));
             }

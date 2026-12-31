@@ -203,7 +203,7 @@ func TestRacePage(t *testing.T) {
 	get := catalogTestSite(t, &user)
 	page := get("/races/7", 200) // over long ago, and still there
 	for _, text := range []string{"<title>Sunday &lt;Cup&gt; · Race Calendar</title>", `property="og:title" content="Sunday &lt;Cup&gt;"`,
-		"GT4 SpecII Revisited race, Sunday, September 9, 2001, 01:46 UTC. Organized by boss.", `data-race="7"`} {
+		"GT4 R-Spec race, Sunday, September 9, 2001, 01:46 UTC. Organized by boss.", `data-race="7"`} {
 		if !strings.Contains(page, text) {
 			t.Fatalf("race page has no %q", text)
 		}

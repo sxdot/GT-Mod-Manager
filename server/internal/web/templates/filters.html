@@ -4,7 +4,7 @@
     <a class="filter{{if eq $view.Game ""}} selected{{end}}" data-game="all" href="{{$view.GameURL ""}}"{{if eq $view.Game ""}} aria-current="true"{{end}}>All games</a>
     <a class="filter{{if eq $view.Game "gt3r"}} selected{{end}}" data-game="gt3r" href="{{$view.GameURL "gt3r"}}"{{if eq $view.Game "gt3r"}} aria-current="true"{{end}}>GT3-Revisited</a>
     <a class="filter{{if eq $view.Game "gt4r"}} selected{{end}}" data-game="gt4r" href="{{$view.GameURL "gt4r"}}"{{if eq $view.Game "gt4r"}} aria-current="true"{{end}}>GT4-Revisited
-        <span class="filter-note">Also works with GT4 SpecII Revisited</span></a>
+        <span class="filter-note">Also works with GT4 R-Spec</span></a>
 
     <div class="section-label">CATEGORIES</div>
     {{$all := and (eq $view.Category "") (eq $view.Collection "") (eq $view.User "") (not $view.Users)}}

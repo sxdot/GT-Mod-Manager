@@ -246,7 +246,7 @@ QString oneLine(QString text)
 
 const QList<CarField> &carFields(const QString &game)
 {
-    // specii: GT4 SpecII Revisited, GT4 Revisited's fields and its own (`[model] driver`).
+    // specii: GT4 R-Spec, GT4 Revisited's fields and its own (`[model] driver`, `[parts]`, `[sounds]`).
     const auto build = [](bool gt3, bool specii) {
         using F = CarField;
         QList<CarField> f;
@@ -255,7 +255,7 @@ const QList<CarField> &carFields(const QString &game)
             f.append({section, key, label, kind, choices, unit, help, least, most});
         };
         const QString car = u"car"_s, body = u"body"_s, engine = u"powertrain"_s, drive = u"drivetrain"_s, tires = u"tires"_s,
-                      model = u"model"_s, dealer = u"dealer"_s, arcade = u"arcade"_s, sound = u"sound"_s, reference = u"reference"_s;
+                      model = u"model"_s, parts = u"parts"_s, sounds = u"sounds"_s, dealer = u"dealer"_s, arcade = u"arcade"_s, sound = u"sound"_s, reference = u"reference"_s;
         add(car, u"label"_s, u"Label"_s, F::Text, u"The car's unique id. Garages, saves and replays use it, so it never changes once the car is in use."_s);
         add(car, u"name"_s, u"Name"_s, F::Text, u"The name the game shows."_s);
         add(car, u"maker"_s, u"Maker"_s, F::Maker, u"The dealer that sells the car: one of the game's makers, or a maker a mod adds."_s);
@@ -319,15 +319,34 @@ const QList<CarField> &carFields(const QString &game)
         for (const QString &key : {u"menu"_s, u"day"_s, u"eve"_s, u"night"_s})
             add(model, key, u"Body model, "_s + (key == u"menu"_s ? u"menus"_s : key == u"eve"_s ? u"evening"_s : key), F::Text,
                 u"Another .glb file for this view, if the car has one."_s);
-        // GT4 Revisited (since 2026-12-16) and SpecII (after 1.0.0-rc2); GT3 Revisited reads neither.
+        // GT4 Revisited (since 2026-12-16) and GT4 R-Spec (since 1.1.0); GT3 Revisited reads neither.
         if (!gt3)
             add(model, u"exhaust"_s, u"Exhaust ends"_s, F::Text,
                 u"Where the exhaust flames come out: x y z in the body's frame (metres), optionally followed by the way the flame "
                 u"points (dx dy dz; straight back without it). Up to 16, separated by commas, such as 0.4 0.3 -2.1, -0.4 0.3 -2.1. "
                 u"Only a body of the mod's own reads it."_s);
-        if (specii)
+        if (specii) {
             add(model, u"driver"_s, u"Driver figure"_s, F::YesNo,
-                u"no leaves the driver figure out, in races and replays, when it sits in the wrong place. Needs SpecII after 1.0.0-rc2."_s);
+                u"no leaves the driver figure out, in races and replays, when it sits in the wrong place. Needs version 1.1.0 or newer."_s);
+            add(parts, u"stock"_s, u"Parts as sold"_s, F::Text, u"The parts on the car when it is bought, such as muf_racing, tbk_2, tir_s2. "
+                u"Every other kind of part stays the donor's. [parts] needs GT4 R-Spec 1.2.0 or newer."_s);
+            add(parts, u"shop"_s, u"Tune shop"_s, F::Text, u"All the tune shop sells for the car, such as muf_*, tbk_*, tir_*. all: the donor's parts; none: nothing."_s);
+            add(parts, u"not_sold"_s, u"Not sold"_s, F::Text, u"Parts taken out of the tune shop's list, such as tbk_*, spc_on."_s);
+            add(parts, u"donor"_s, u"Parts donor"_s, F::Text, u"The label of a disc car that lends the parts named above when the donor car has none."_s);
+            const auto addSound = [&](const QString &key, const QString &label, const QString &help) { add(sounds, key, label, F::Text, help); };
+            const QString bank = u"An .engn sound bank inside the mod. [sounds] needs GT4 R-Spec 1.2.0 or newer."_s;
+            const QString clip = u"A WAV, FLAC, Ogg or MP3 file inside the mod, up to 20 seconds and 8 MB."_s;
+            addSound(u"engine"_s, u"Engine"_s, bank);
+            addSound(u"exhaust"_s, u"Exhaust"_s, bank);
+            addSound(u"exhaust_1"_s, u"Exhaust, sports muffler"_s, bank);
+            addSound(u"exhaust_2"_s, u"Exhaust, semi-racing muffler"_s, bank);
+            addSound(u"exhaust_3"_s, u"Exhaust, racing muffler"_s, bank);
+            addSound(u"turbo"_s, u"Turbo whistle"_s, clip);
+            addSound(u"blow_off"_s, u"Blow-off valve"_s, clip);
+            addSound(u"gear_whine"_s, u"Gear whine"_s, clip);
+            addSound(u"backfire"_s, u"Backfire"_s, clip);
+            addSound(u"backfire_2"_s, u"Second backfire"_s, clip);
+        }
 
         add(dealer, u"for_sale"_s, u"For sale"_s, F::YesNo, u"Sold at its maker's dealer."_s);
         if (!gt3)
@@ -355,7 +374,8 @@ QString sectionTitle(const QString &section)
 {
     static const QHash<QString, QString> titles{{u"car"_s, u"Car"_s}, {u"powertrain"_s, u"Engine"_s}, {u"drivetrain"_s, u"Drivetrain and gearbox"_s},
         {u"tires"_s, u"Tires"_s}, {u"body"_s, u"Body and weight"_s}, {u"model"_s, u"Model files"_s}, {u"dealer"_s, u"Dealer"_s},
-        {u"arcade"_s, u"Arcade mode"_s}, {u"sound"_s, u"Motor sound"_s}, {u"paints"_s, u"Paints"_s}, {u"lamps"_s, u"Lamps"_s},
+        {u"arcade"_s, u"Arcade mode"_s}, {u"sound"_s, u"Motor sound"_s}, {u"parts"_s, u"Parts and tune shop"_s}, {u"sounds"_s, u"The car's own sounds"_s},
+        {u"paints"_s, u"Paints"_s}, {u"lamps"_s, u"Lamps"_s},
         {u"reference"_s, u"Real-world figures"_s}};
     return titles.value(section, u'[' + section + u']');
 }
@@ -652,7 +672,7 @@ QStringList carProblems(const CarFile &file, const QString &game, QStringList *w
                     out.append(u"Exhaust ends: x y z (or x y z dx dy dz) for each, separated by commas, at most 16."_s);
                 break;
             }
-            if (field.section == u"model"_s || field.key == u"picture"_s || field.key == u"thumb"_s || field.key == u"logo"_s)
+            if (field.section == u"model"_s || field.section == u"sounds"_s || field.key == u"picture"_s || field.key == u"thumb"_s || field.key == u"logo"_s)
                 if (field.key != u"wheel"_s && field.key != u"lower_mm"_s && (v.startsWith(u'/') || v.contains(".."_L1)))
                     out.append(u"%1: a file inside the mod."_s.arg(field.label));
             break;

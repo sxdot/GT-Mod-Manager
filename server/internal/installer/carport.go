@@ -166,7 +166,7 @@ var discCarsSlug = regexp.MustCompile(`^gt[34]-disc-cars(-[a-z0-9]{1,20})?$`)
 
 // DiscCarsFolder is the mods folder that holds the cars of the other game's disc, for the game of key:
 // gt3_disc_cars_<serial> for key gt4r-gt3-disc-cars-<serial>; gt4_disc_courses_<serial> for its courses.
-// GT4 SpecII Revisited's GT3 cars (key specii-gt3-disc-cars-<serial>) go in specii_gt3_disc_cars_<serial>: their donors are
+// GT4 R-Spec's GT3 cars (key specii-gt3-disc-cars-<serial>) go in specii_gt3_disc_cars_<serial>: their donors are
 // the Online Public Beta disc's cars, so they stay apart from GT4 Revisited's in the mods folder the two games share.
 func DiscCarsFolder(key string) string {
 	if slug, ok := strings.CutPrefix(key, "specii-"); ok {
@@ -196,7 +196,7 @@ func stageDiscCars(ctx context.Context, opts Options, work string) ([]folder, er
 	}
 	if slug, ok := strings.CutPrefix(opts.Key, "specii-"); ok {
 		if !strings.HasPrefix(slug, "gt3-disc-cars") {
-			return nil, fmt.Errorf("GT4 SpecII Revisited installs only GT3 disc cars")
+			return nil, fmt.Errorf("GT4 R-Spec installs only GT3 disc cars")
 		}
 		mode, from, to = "gt3-to-gt4", "Gran Turismo 3", "Gran Turismo 4 Online Public Beta"
 	}

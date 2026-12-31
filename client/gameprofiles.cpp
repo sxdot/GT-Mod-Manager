@@ -17,10 +17,11 @@ const GameProfile gt4{
     QStringLiteral("GT4R_DATA_DIR"), QStringLiteral("gt4r"),
     {QStringLiteral("org.gt4revisited.gt4r"), QStringLiteral("org.gt4revisited.gt4r.debug")}, QStringLiteral("gt3r")
 };
-// GT4 SpecII Revisited keeps its data, mods folder included, where GT4 Revisited does (GT4R_DATA_DIR, else GT4Revisited).
+// GT4 R-Spec (GT4 SpecII Revisited until 1.2.0) keeps its data, mods folder included, where GT4 Revisited does
+// (GT4R_DATA_DIR, else GT4Revisited), and its program has the same name (gt4r; gt4r-specii in the Arch package).
 // On Android it is an app of its own, with its own folder in its own documents provider (root id gt3r, as GT4R's).
 const GameProfile specii{
-    QStringLiteral("specii"), QStringLiteral("GT4 SpecII Revisited"), QStringLiteral("GT4Revisited"),
+    QStringLiteral("specii"), QStringLiteral("GT4 R-Spec"), QStringLiteral("GT4Revisited"),
     QStringLiteral("GT4R_DATA_DIR"), QStringLiteral("gt4r-specii"),
     {QStringLiteral("org.gt4revisited.gt4r.specii"), QStringLiteral("org.gt4revisited.gt4r.specii.debug")}, QStringLiteral("gt3r")
 };
@@ -68,6 +69,16 @@ QString GameProfile::modsDirectory() const
     return QFileInfo(path).isDir() ? path : QString();
 }
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+// Whether a program is GT4 R-Spec's rather than GT4 Revisited's, by its path: the package's folder or name (gt4-r-spec-…,
+// gt4r-specii), or its AppImage's mount (/tmp/.mount_ and the first six letters of the file's name).
+static bool isRSpec(const QString &path)
+{
+    return path.contains(QStringLiteral("r-spec"), Qt::CaseInsensitive) || path.contains(QStringLiteral("specii"), Qt::CaseInsensitive) ||
+        path.contains(QStringLiteral("/.mount_gt4-r-"), Qt::CaseInsensitive);
+}
+#endif
+
 bool GameProfile::running() const
 {
 #if defined(Q_OS_ANDROID)
@@ -84,6 +95,11 @@ bool GameProfile::running() const
         if (!comm.open(QIODevice::ReadOnly))
             continue;
         const QString name = QString::fromUtf8(comm.readAll()).trimmed();
+        if (key != gt3.key && name.startsWith(gt4.executable, Qt::CaseInsensitive)) {
+            if (isRSpec(name + u'\n' + QFile::symLinkTarget(proc.filePath(pid + QStringLiteral("/exe")))) == (key == specii.key))
+                return true;
+            continue;
+        }
         if (name.compare(executable, Qt::CaseInsensitive) == 0 || name.startsWith(application, Qt::CaseInsensitive) ||
             name.startsWith(label, Qt::CaseInsensitive))
             return true;
@@ -95,11 +111,19 @@ bool GameProfile::running() const
     if (!list.waitForFinished(3000))
         return false;
     const QString out = QString::fromLocal8Bit(list.readAllStandardOutput()).toLower();
-    return out.contains(QStringLiteral("\"") + executable.toLower() + QStringLiteral(".exe\"")) ||
+    // (GT4 R-Spec's program is gt4r.exe too, which the list cannot tell from GT4 Revisited's.)
+    return (key == specii.key && out.contains(QStringLiteral("\"gt4r.exe\""))) ||
+        out.contains(QStringLiteral("\"") + executable.toLower() + QStringLiteral(".exe\"")) ||
         out.contains(QStringLiteral("\"") + application.toLower());
 #else
     QProcess find;
     find.start(QStringLiteral("pgrep"), {QStringLiteral("-x"), executable});
-    return find.waitForFinished(3000) && find.exitCode() == 0;
+    if (find.waitForFinished(3000) && find.exitCode() == 0)
+        return true;
+    if (key != specii.key)
+        return false;
+    QProcess shared; // GT4 R-Spec's program is gt4r too
+    shared.start(QStringLiteral("pgrep"), {QStringLiteral("-x"), gt4.executable});
+    return shared.waitForFinished(3000) && shared.exitCode() == 0;
 #endif
 }
