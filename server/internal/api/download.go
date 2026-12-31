@@ -15,12 +15,14 @@ import (
 
 	"gtmodmanager/server/internal/analytics"
 	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/storage"
 )
 
 type DownloadAPI struct {
 	Auth    *AuthAPI // lets owners and administrators download private mods
 	DB      *sql.DB
 	DataDir string
+	Remote  *storage.R2 // holds some of the archives; nil without R2
 	limit   downloadLimiter
 
 	thumbnails thumbnailCache
@@ -81,6 +83,21 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 		return
 	}
 
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(filename)})
+	if disposition == "" {
+		disposition = "attachment"
+	}
+	remote, err := a.isRemote(r.Context(), key, size)
+	if err != nil {
+		log.Printf("Lookup download %d: %v", id, err)
+		fail(w, 500, "Unable to look up archive")
+		return
+	}
+	if remote && r.Method == http.MethodGet && followsRedirects(r) {
+		a.redirect(w, r, id, modID, key, disposition)
+		return
+	}
+
 	// Administrators looking at submissions, and questions about a file's size, are neither limited nor logged.
 	if !pending && r.Method == http.MethodGet {
 		address := addressKey(r)
@@ -113,22 +130,24 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 		}()
 	}
 
-	file, err := openStoredArchive(a.DataDir, key, size)
-	if err != nil {
-		log.Printf("Open download %d: %v", id, err)
-		fail(w, 503, "Archive unavailable")
-		return
+	var file *os.File
+	if !remote {
+		if file, err = openStoredArchive(a.DataDir, key, size); err != nil {
+			log.Printf("Open download %d: %v", id, err)
+			fail(w, 503, "Archive unavailable")
+			return
+		}
+		defer file.Close()
 	}
-	defer file.Close()
 
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(filename)})
-	if disposition == "" {
-		disposition = "attachment"
-	}
 	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
+	if remote {
+		a.passThrough(w, r, id, key, size)
+		return
+	}
 	http.ServeContent(w, r, filename, time.Time{}, file)
 }
 

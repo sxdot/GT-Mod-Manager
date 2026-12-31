@@ -23,7 +23,8 @@ func TestReconcilePreservesArchives(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.Exec("CREATE TABLE mod_versions (id INTEGER PRIMARY KEY, storage_path TEXT, size_bytes INTEGER); INSERT INTO mod_versions VALUES (1, 'mods/upload-1.zip', 4);" + database.VersionPresentationSchema +
+	_, err = db.Exec("CREATE TABLE mod_versions (id INTEGER PRIMARY KEY, storage_path TEXT, size_bytes INTEGER); INSERT INTO mod_versions VALUES (1, 'mods/upload-1.zip', 4), (2, 'mods/upload-9.zip', 4);" + database.VersionPresentationSchema + database.RemoteArchivesSchema +
+		"INSERT INTO remote_archives(storage_path,size_bytes) VALUES('mods/upload-9.zip',4);" +
 		"INSERT INTO version_presentation VALUES(1,'','mods/upload-7.jpg',4); INSERT INTO version_screenshots VALUES(1,2,'mods/upload-8.jpg',4);")
 	if err != nil {
 		t.Fatal(err)

@@ -133,5 +133,9 @@ func removeStoredFile(dataDir, key string) error {
 		return err
 	}
 	defer root.Close()
-	return root.Remove(name)
+	// An archive kept in R2 is not here: RemoveDeletedRemotes sees to it.
+	if err := root.Remove(name); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

@@ -1,0 +1,262 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"gtmodmanager/server/internal/analytics"
+	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/storage"
+)
+
+// Some archives are kept in R2 and not on the server's disk (database.RemoteArchivesSchema). Browsers are sent there. The
+// desktop app and the games may refuse to leave the site, so for everything else the server passes the archive through.
+
+// isRemote is whether an archive has to come from R2. The one on the disk goes first.
+func (a *DownloadAPI) isRemote(ctx context.Context, key string, size int64) (bool, error) {
+	if a.Remote == nil {
+		return false, nil
+	}
+	if _, err := os.Lstat(filepath.Join(a.DataDir, "mods", filepath.Base(key))); !errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return database.IsRemoteArchive(ctx, a.DB, key, size)
+}
+
+// followsRedirects tells browsers from the desktop app, which calls itself just "Mozilla/5.0" and stays on the site.
+func followsRedirects(r *http.Request) bool {
+	return strings.HasPrefix(r.UserAgent(), "Mozilla/5.0 (")
+}
+
+func (a *DownloadAPI) redirect(w http.ResponseWriter, r *http.Request, id, modID int64, key, disposition string) {
+	link, err := a.Remote.VisitorURL(key, disposition)
+	if err != nil {
+		log.Printf("Link to download %d: %v", id, err)
+		fail(w, 503, "Archive unavailable")
+		return
+	}
+	// The server does not see how the download ends. It counts once an hour for each address, and not when it is resumed.
+	wanted := r.Header.Get("Range")
+	if (wanted == "" || strings.HasPrefix(wanted, "bytes=0-")) && !analytics.ParseUserAgent(r.UserAgent()).Bot {
+		ctx := context.WithoutCancel(r.Context())
+		var again bool
+		err := a.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM download_log WHERE started_at>=? AND ip=? AND version_id=? AND result=?)`,
+			time.Now().UTC().Add(-time.Hour).Format(time.DateTime), analytics.ClientIP(r), id, analytics.DownloadRedirected).Scan(&again)
+		if err == nil && !again {
+			err = database.CountModDownload(ctx, a.DB, modID)
+		}
+		if err != nil {
+			log.Printf("Count download of mod %d: %v", modID, err)
+		}
+	}
+	analytics.LogModDownload(a.DB, r, analytics.ModDownload{Kind: "mod", VersionID: id, Started: time.Now(), Result: analytics.DownloadRedirected})
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(w, r, link, http.StatusFound)
+}
+
+// passThrough answers with an archive from R2. The caller has set the headers that do not depend on it.
+func (a *DownloadAPI) passThrough(w http.ResponseWriter, r *http.Request, id int64, key string, size int64) {
+	w.Header().Set("Accept-Ranges", "bytes")
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		return
+	}
+	// The server's read timeout would otherwise cancel the request, and with it the one to R2, while the archive is sent.
+	http.NewResponseController(w).SetReadDeadline(time.Time{})
+	res, err := a.Remote.Get(r.Context(), key, r.Header.Get("Range"))
+	if err == nil && res.StatusCode == http.StatusOK && res.ContentLength != size {
+		res.Body.Close()
+		err = fmt.Errorf("%d bytes in R2, not %d", res.ContentLength, size)
+	}
+	if err != nil {
+		if r.Context().Err() == nil {
+			log.Printf("Open download %d: %v", id, err)
+		}
+		w.Header().Del("Content-Disposition")
+		w.Header().Del("Accept-Ranges")
+		fail(w, 503, "Archive unavailable")
+		return
+	}
+	defer res.Body.Close()
+	if value := res.Header.Get("Content-Range"); value != "" {
+		w.Header().Set("Content-Range", value)
+	}
+	if res.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		w.Header().Del("Content-Disposition")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(res.StatusCode)
+		return
+	}
+	if res.ContentLength >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
+	}
+	w.WriteHeader(res.StatusCode)
+	// (only a Writer: its ReadFrom would go around what counts the bytes)
+	if _, err := io.CopyBuffer(struct{ io.Writer }{w}, res.Body, make([]byte, 128*1024)); err != nil && r.Context().Err() == nil {
+		log.Printf("Pass on download %d: %v", id, err)
+	}
+}
+
+// RemoveDeletedRemotes removes the archives of deleted versions from R2, every `every`.
+func RemoveDeletedRemotes(ctx context.Context, db *sql.DB, remote *storage.R2, every time.Duration) {
+	for {
+		if err := removeDeletedRemotes(ctx, db, remote); err != nil && ctx.Err() == nil {
+			log.Printf("Remove deleted archives from R2: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+func removeDeletedRemotes(ctx context.Context, db *sql.DB, remote *storage.R2) error {
+	keys, err := database.DeletedRemoteArchives(ctx, db)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := remote.Delete(ctx, key); err != nil {
+			return err
+		}
+		if err := database.RemoveRemoteArchive(ctx, db, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ChooseRemotes picks the most popular archives that still fit into R2 with what is there, up to limit bytes in all.
+func ChooseRemotes(ctx context.Context, db *sql.DB, limit int64) (chosen []database.RemoteArchive, used int64, err error) {
+	if used, err = database.RemoteBytes(ctx, db); err != nil {
+		return nil, 0, err
+	}
+	candidates, err := database.RemoteCandidates(ctx, db)
+	if err != nil {
+		return nil, used, err
+	}
+	left := limit - used
+	for _, c := range candidates {
+		if c.Size > 0 && c.Size <= left && c.Size <= storage.MaxRemoteObject {
+			chosen = append(chosen, c)
+			left -= c.Size
+		}
+	}
+	return chosen, used, nil
+}
+
+// MoveToRemote uploads an archive, reads it back to check it, and only then removes it from the disk. Downloads that are
+// running keep the file they opened.
+func MoveToRemote(ctx context.Context, db *sql.DB, dataDir string, remote *storage.R2, a database.RemoteArchive) error {
+	file, err := openStoredArchive(dataDir, a.Path, a.Size)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	for try := 1; ; try++ {
+		if _, err = file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err = remote.Put(ctx, a.Path, file, a.Size); err == nil {
+			err = checkRemote(ctx, remote, a, io.Discard)
+		}
+		if err == nil {
+			break
+		}
+		if try == 3 || ctx.Err() != nil {
+			return errors.Join(err, dropRemote(ctx, remote, a.Path))
+		}
+		time.Sleep(time.Duration(try) * time.Second)
+	}
+	added, err := database.AddRemoteArchive(ctx, db, a)
+	if err != nil || !added {
+		if err == nil {
+			err = errors.New("its version was deleted meanwhile")
+		}
+		return errors.Join(err, dropRemote(ctx, remote, a.Path))
+	}
+	return removeStoredFile(dataDir, a.Path)
+}
+
+func dropRemote(ctx context.Context, remote *storage.R2, key string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return remote.Delete(ctx, key)
+}
+
+// checkRemote reads an archive from R2 into w and compares it with the checksum it was uploaded under.
+func checkRemote(ctx context.Context, remote *storage.R2, a database.RemoteArchive, w io.Writer) error {
+	res, err := remote.Get(ctx, a.Path, "")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(w, sum), res.Body)
+	if err != nil {
+		return fmt.Errorf("read back %s: %w", a.Path, err)
+	}
+	if n != a.Size || hex.EncodeToString(sum.Sum(nil)) != strings.ToLower(a.SHA256) {
+		return fmt.Errorf("%s in R2 differs from the archive", a.Path)
+	}
+	return nil
+}
+
+// FinishMoves removes what a move that was cut short left on the disk: archives already checked and noted as in R2.
+func FinishMoves(ctx context.Context, db *sql.DB, dataDir string) error {
+	moved, err := database.MovedArchives(ctx, db)
+	if err != nil {
+		return err
+	}
+	for _, a := range moved {
+		if err := removeStoredFile(dataDir, a.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MoveFromRemote brings an archive back to the disk.
+func MoveFromRemote(ctx context.Context, db *sql.DB, dataDir string, remote *storage.R2, a database.RemoteArchive) error {
+	final := filepath.Join(dataDir, "mods", filepath.Base(a.Path))
+	if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
+		temp, err := os.CreateTemp(filepath.Join(dataDir, "mods"), ".restore-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(temp.Name())
+		defer temp.Close()
+		if err := checkRemote(ctx, remote, a, temp); err != nil {
+			return err
+		}
+		if err := errors.Join(temp.Sync(), temp.Close()); err != nil {
+			return err
+		}
+		if err := os.Rename(temp.Name(), final); err != nil {
+			return err
+		}
+		if err := syncFolder(filepath.Dir(final)); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if err := remote.Delete(ctx, a.Path); err != nil {
+		return err
+	}
+	return database.RemoveRemoteArchive(ctx, db, a.Path)
+}

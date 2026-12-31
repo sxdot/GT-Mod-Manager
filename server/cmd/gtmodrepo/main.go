@@ -112,7 +112,7 @@ func main() {
 		ON mod_versions(mod_id, status);
 	`
 
-	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.CarPackagesSchema + database.ModFoldersSchema + database.SpecIITimesSchema); err != nil {
+	if _, err := db.Exec(schema + database.VersionPresentationSchema + database.ModerationFeedbackSchema + database.PCSX2Schema + database.RacesSchema + analytics.Schema + database.CMSSchema + database.RaceDiscordSchema + database.CarPackagesSchema + database.ModFoldersSchema + database.RemoteArchivesSchema + database.SpecIITimesSchema); err != nil {
 		log.Fatal("Database initialization failed: ", err)
 	}
 	if err := analytics.MigrateDownloadClicks(context.Background(), db); err != nil {
@@ -156,6 +156,12 @@ func main() {
 			}
 			return
 
+		case "check-r2", "move-to-r2", "move-from-r2":
+			if err := remoteCommand(db, env("DATA_DIR", "/var/lib/gt-mod-repo"), os.Args[1], os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+
 		default:
 			log.Fatal("Unknown command: ", os.Args[1])
 		}
@@ -176,6 +182,13 @@ func main() {
 
 	authAPI.RegisterRoutes(mux)
 	downloads := &api.DownloadAPI{Auth: authAPI, DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
+	if downloads.Remote, err = openR2(); err != nil {
+		log.Fatal("R2 initialization failed: ", err)
+	}
+	if downloads.Remote != nil {
+		go api.RemoveDeletedRemotes(context.Background(), db, downloads.Remote, 10*time.Minute)
+		log.Println("Archives in R2 enabled")
+	}
 	downloads.RegisterRoutes(mux)
 	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir}
 	packages.RegisterRoutes(mux)

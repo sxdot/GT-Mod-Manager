@@ -1,0 +1,116 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+
+	"gtmodmanager/server/internal/api"
+	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/storage"
+)
+
+func openR2() (*storage.R2, error) {
+	return storage.NewR2(os.Getenv("R2_ENDPOINT"), os.Getenv("R2_BUCKET"), os.Getenv("R2_ACCESS_KEY_ID"), os.Getenv("R2_SECRET_ACCESS_KEY"))
+}
+
+// remoteCommand runs check-r2, move-to-r2 and move-from-r2. The server may run meanwhile.
+func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
+	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	apply := flags.Bool("apply", false, "move the archives; without it they are only listed")
+	count := flags.Int("count", 0, "move at most this many archives (0: all)")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() > 0 || *count < 0 {
+		return fmt.Errorf("usage: gtmodrepo %s [--apply] [--count N]", name)
+	}
+	remote, err := openR2()
+	if err != nil {
+		return err
+	}
+	if remote == nil {
+		return errors.New("R2 is not set up: R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if name == "check-r2" {
+		return checkR2(ctx, remote)
+	}
+
+	limit, err := strconv.ParseInt(env("R2_MAX_BYTES", "9500000000"), 10, 64)
+	if err != nil || limit < 0 {
+		return errors.New("invalid R2_MAX_BYTES")
+	}
+	var archives []database.RemoteArchive
+	move := api.MoveFromRemote
+	if name == "move-to-r2" {
+		if *apply {
+			if err := api.FinishMoves(ctx, db, dataDir); err != nil {
+				return err
+			}
+		}
+		var used int64
+		if archives, used, err = api.ChooseRemotes(ctx, db, limit); err != nil {
+			return err
+		}
+		fmt.Printf("In R2: %.2f of %.2f GB\n", float64(used)/1e9, float64(limit)/1e9)
+		move = api.MoveToRemote
+	} else if archives, err = database.MovedArchives(ctx, db); err != nil {
+		return err
+	}
+	if *count > 0 && len(archives) > *count {
+		archives = archives[:*count]
+	}
+	var done int
+	var total int64
+	for _, a := range archives {
+		if *apply {
+			if err := move(ctx, db, dataDir, remote, a); err != nil {
+				fmt.Printf("%d archives moved, %.2f GB; it stopped early, run it again to go on\n", done, float64(total)/1e9)
+				return fmt.Errorf("%s %s: %w", a.Name, a.Version, err)
+			}
+		}
+		done++
+		total += a.Size
+		fmt.Printf("%6d %-4s %5d addresses %9.1f MB  %s %s\n", a.VersionID, a.Game, a.Addresses, float64(a.Size)/1e6, a.Name, a.Version)
+	}
+	verb := "would be moved (run with --apply to move them)"
+	if *apply {
+		verb = "moved"
+	}
+	fmt.Printf("%d archives, %.2f GB, %s\n", done, float64(total)/1e9, verb)
+	return nil
+}
+
+// checkR2 stores a small object, reads it back and deletes it.
+func checkR2(ctx context.Context, remote *storage.R2) error {
+	const key = "mods/connection-check"
+	data := make([]byte, 1024)
+	rand.Read(data)
+	if err := remote.Put(ctx, key, bytes.NewReader(data), int64(len(data))); err != nil {
+		return err
+	}
+	res, err := remote.Get(ctx, key, "")
+	if err == nil {
+		var got []byte
+		got, err = io.ReadAll(res.Body)
+		res.Body.Close()
+		if err == nil && !bytes.Equal(got, data) {
+			err = errors.New("R2 gave back something else than was stored")
+		}
+	}
+	if err = errors.Join(err, remote.Delete(ctx, key)); err == nil {
+		fmt.Println("R2 works: stored, read and deleted a test object")
+	}
+	return err
+}

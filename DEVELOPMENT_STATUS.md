@@ -1,5 +1,11 @@
 # Development status
 
+## December 31, 2026: popular mods in Cloudflare R2 (branch `r2-downloads`)
+
+- Site: the most popular archives can be kept in a private R2 bucket. Browsers are redirected there; the app and the games
+  get them through the site as before. New commands `check-r2`, `move-to-r2` and `move-from-r2`, new table
+  `remote_archives`. Off until the `R2_*` settings are there. See `docs/r2.md`, also before rolling back.
+
 ## December 26, 2026: phone filters, race pages, GT4 R-Spec logo
 
 - Every race has a page, `/races/7` (also when it is over), with its title and time in link previews; Discord messages

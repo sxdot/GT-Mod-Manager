@@ -35,6 +35,8 @@ const (
 	DownloadComplete = "complete" // everything asked for was sent
 	DownloadPartial  = "partial"  // it stopped before that
 	DownloadRefused  = "refused"  // the address already had one running
+	// The browser was sent to R2, which has the archive: how it went on is not known here.
+	DownloadRedirected = "redirected"
 )
 
 // ModDownload is one download of a mod's archive, or of one car out of it for an online race.

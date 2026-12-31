@@ -38,8 +38,9 @@ func (m *Manager) Reconcile(ctx context.Context, db *sql.DB) (int, error) {
 }
 
 func (m *Manager) reconcile(ctx context.Context, db *sql.DB) (int, error) {
-	rows, err := db.QueryContext(ctx, "SELECT storage_path, size_bytes FROM mod_versions "+
-		"UNION ALL SELECT path, size FROM version_pictures")
+	rows, err := db.QueryContext(ctx, "SELECT storage_path, size_bytes, "+
+		"EXISTS(SELECT 1 FROM remote_archives r WHERE r.storage_path=mod_versions.storage_path) FROM mod_versions "+
+		"UNION ALL SELECT path, size, 0 FROM version_pictures")
 	if err != nil {
 		return 0, err
 	}
@@ -49,13 +50,17 @@ func (m *Manager) reconcile(ctx context.Context, db *sql.DB) (int, error) {
 	for rows.Next() {
 		var key string
 		var size int64
-		if err := rows.Scan(&key, &size); err != nil {
+		var remote bool // kept in R2
+		if err := rows.Scan(&key, &size, &remote); err != nil {
 			return 0, err
 		}
 		if filepath.Dir(key) != "mods" || key != filepath.Join("mods", filepath.Base(key)) {
 			return 0, fmt.Errorf("invalid storage path %q", key)
 		}
 		info, err := os.Lstat(filepath.Join(m.DataDir, key))
+		if remote && os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return 0, fmt.Errorf("verify referenced file %q: %w", key, err)
 		}
