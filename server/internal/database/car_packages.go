@@ -72,3 +72,8 @@ func FindCarPackage(ctx context.Context, db *sql.DB, sha string) (a StoredArchiv
 		Scan(&a.VersionID, &a.Path, &a.Size, &label)
 	return
 }
+
+func CarPackageSize(ctx context.Context, db *sql.DB, version int64, sha string) (size int64, err error) {
+	err = db.QueryRowContext(ctx, `SELECT size_bytes FROM car_packages WHERE version_id=? AND sha256=?`, version, sha).Scan(&size)
+	return size, err
+}

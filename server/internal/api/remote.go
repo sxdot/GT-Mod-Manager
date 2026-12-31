@@ -1,10 +1,12 @@
 package api
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"gtmodmanager/server/internal/analytics"
+	"gtmodmanager/server/internal/carpackage"
 	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/storage"
 )
@@ -145,18 +148,82 @@ func ChooseRemotes(ctx context.Context, db *sql.DB, limit int64) (chosen []datab
 	if used, err = database.RemoteBytes(ctx, db); err != nil {
 		return nil, 0, err
 	}
-	candidates, err := database.RemoteCandidates(ctx, db)
+	ranked, err := database.RankedArchives(ctx, db)
 	if err != nil {
 		return nil, used, err
 	}
 	left := limit - used
-	for _, c := range candidates {
-		if c.Size > 0 && c.Size <= left && c.Size <= storage.MaxRemoteObject {
+	for _, c := range ranked {
+		if !c.Remote && c.Size > 0 && c.Size <= left && c.Size <= storage.MaxRemoteObject {
 			chosen = append(chosen, c)
 			left -= c.Size
 		}
 	}
 	return chosen, used, nil
+}
+
+// BalanceRemotes picks what has to leave R2 and what has to go there so that it holds the most popular archives.
+func BalanceRemotes(ctx context.Context, db *sql.DB, limit int64) (out, in []database.RemoteArchive, err error) {
+	ranked, err := database.RankedArchives(ctx, db)
+	if err != nil {
+		return nil, nil, err
+	}
+	stay := map[string]bool{}
+	left := limit
+	for _, a := range ranked {
+		if a.Size <= 0 || a.Size > left || a.Size > storage.MaxRemoteObject {
+			continue
+		}
+		left -= a.Size
+		stay[a.Path] = true
+		if !a.Remote {
+			in = append(in, a)
+		}
+	}
+	moved, err := database.MovedArchives(ctx, db)
+	for _, a := range moved {
+		if !stay[a.Path] {
+			out = append(out, a)
+		}
+	}
+	return out, in, err
+}
+
+// carLayouts gives where the cars for online races are in an archive, by their packages' names, for all that were found in it.
+func carLayouts(ctx context.Context, db *sql.DB, file *os.File, a database.RemoteArchive) (map[string]string, error) {
+	names, err := database.CarPackageNames(ctx, db, a.VersionID)
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	z, err := zip.NewReader(file, a.Size)
+	if err != nil {
+		return nil, err
+	}
+	layouts := map[string]string{}
+	for _, p := range carpackage.Find(z) {
+		layout, err := p.Layout()
+		if err != nil {
+			return nil, err
+		}
+		// Named by what the layout makes, read the way it will be read from R2.
+		sum := sha256.New()
+		if err := layout.Write(sum, func(offset, size int64) (io.ReadCloser, error) {
+			return io.NopCloser(io.NewSectionReader(file, offset, size)), nil
+		}); err != nil {
+			return nil, err
+		}
+		text, err := json.Marshal(layout)
+		if err != nil {
+			return nil, err
+		}
+		if sha := hex.EncodeToString(sum.Sum(nil)); names[sha] {
+			layouts[sha] = string(text)
+		}
+	}
+	if len(layouts) != len(names) {
+		return nil, fmt.Errorf("%d of its %d cars found", len(layouts), len(names))
+	}
+	return layouts, nil
 }
 
 // MoveToRemote uploads an archive, reads it back to check it, and only then removes it from the disk. Downloads that are
@@ -167,6 +234,10 @@ func MoveToRemote(ctx context.Context, db *sql.DB, dataDir string, remote *stora
 		return err
 	}
 	defer file.Close()
+	layouts, err := carLayouts(ctx, db, file, a)
+	if err != nil {
+		return fmt.Errorf("cars for online races: %w", err)
+	}
 	for try := 1; ; try++ {
 		if _, err = file.Seek(0, io.SeekStart); err != nil {
 			return err
@@ -182,7 +253,7 @@ func MoveToRemote(ctx context.Context, db *sql.DB, dataDir string, remote *stora
 		}
 		time.Sleep(time.Duration(try) * time.Second)
 	}
-	added, err := database.AddRemoteArchive(ctx, db, a)
+	added, err := database.AddRemoteArchive(ctx, db, a, layouts)
 	if err != nil || !added {
 		if err == nil {
 			err = errors.New("its version was deleted meanwhile")

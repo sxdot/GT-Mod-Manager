@@ -85,8 +85,7 @@ func TestArchivesInR2(t *testing.T) {
 			(1,1,'Track','track','gt4r','tracks','approved'),(2,1,'Race car','car','gt4r','cars','approved'),
 			(3,1,'New','new','gt4r','tracks','approved'),(4,1,'Private','private','gt3r','tracks','approved'),
 			(5,1,'Quiet','quiet','gt3r','tracks','approved'),(6,1,'Waiting','waiting','gt3r','tracks','pending');
-		INSERT INTO car_package_scans VALUES(1),(2);
-		INSERT INTO car_packages VALUES('aa',2,'car',4);
+		INSERT INTO car_package_scans VALUES(1);
 		INSERT INTO version_folders VALUES(1,'[]'),(2,'[]');
 		INSERT INTO mod_editor_state(mod_id,hidden) VALUES(4,1);
 		INSERT INTO download_log(ip,kind,version_id,result) VALUES('1.1.1.1','mod',1,'complete'),('1.1.1.2','mod',1,'partial'),
@@ -115,7 +114,7 @@ func TestArchivesInR2(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The most popular first, and no race cars, archives not looked into, private or waiting mods.
+	// The most popular first, and no archives not looked into, private or waiting mods.
 	chosen, used, err := ChooseRemotes(ctx, db, 8)
 	if err != nil || used != 0 || len(chosen) != 2 || chosen[0].VersionID != 1 || chosen[0].Addresses != 2 || chosen[1].VersionID != 5 || chosen[1].Addresses != 1 {
 		t.Fatalf("chose %+v, %d used: %v", chosen, used, err)
@@ -227,6 +226,15 @@ func TestArchivesInR2(t *testing.T) {
 		t.Fatalf("slow: %d %q", res.StatusCode, body)
 	}
 	bucket.pause = 0
+
+	// Another one became the most popular: the least popular makes room.
+	if _, err := db.Exec(`INSERT INTO car_package_scans VALUES(2); INSERT INTO download_log(ip,kind,version_id,result)
+		VALUES('1.1.1.1','mod',2,'complete'),('1.1.1.2','mod',2,'complete'),('1.1.1.3','mod',2,'redirected'),('1.1.1.9','mod',1,'redirected'),('1.1.1.8','mod',1,'redirected')`); err != nil {
+		t.Fatal(err)
+	}
+	if out, in, err := BalanceRemotes(ctx, db, 8); err != nil || len(out) != 1 || out[0].VersionID != 5 || len(in) != 1 || in[0].VersionID != 2 {
+		t.Fatalf("balance: out %+v, in %+v: %v", out, in, err)
+	}
 
 	// Back to the disk.
 	moved, err := database.MovedArchives(ctx, db)

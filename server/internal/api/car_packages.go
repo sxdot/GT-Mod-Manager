@@ -6,8 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"gtmodmanager/server/internal/carpackage"
 	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/modfolders"
+	"gtmodmanager/server/internal/storage"
 )
 
 // CarPackageAPI gives the mod cars of the archives to players in an online race who lack an opponent's car:
@@ -24,6 +28,7 @@ import (
 type CarPackageAPI struct {
 	DB      *sql.DB
 	DataDir string
+	Remote  *storage.R2 // holds some of the archives; nil without R2
 	slots   chan struct{}
 }
 
@@ -156,6 +161,7 @@ func (a *CarPackageAPI) serve(w http.ResponseWriter, r *http.Request) {
 		entry := analytics.ModDownload{Kind: "car", VersionID: archive.VersionID, Label: label, Started: time.Now()}
 		counted := &countingWriter{ResponseWriter: w}
 		w = counted
+		http.NewResponseController(w).SetReadDeadline(time.Time{}) // (it would cancel a request to R2)
 		defer func() {
 			if counted.status == http.StatusOK {
 				entry.Bytes, entry.Result = counted.sent, counted.result()
@@ -189,8 +195,61 @@ func (a *CarPackageAPI) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return nil
 	})
+	if errors.Is(err, os.ErrNotExist) && a.Remote != nil {
+		err = a.serveRemote(w, r, archive, sha)
+	}
 	if err != nil {
 		log.Printf("Car package %s: %v", sha, err)
 		fail(w, 503, "Archive unavailable")
 	}
+}
+
+// serveRemote makes the package from the pieces of its archive in R2. The game accepts no redirect.
+func (a *CarPackageAPI) serveRemote(w http.ResponseWriter, r *http.Request, archive database.StoredArchive, sha string) error {
+	text, err := database.RemoteCarLayout(r.Context(), a.DB, archive.Path, sha)
+	if err != nil {
+		return err
+	}
+	var layout carpackage.Layout
+	if err := json.Unmarshal([]byte(text), &layout); err != nil {
+		return err
+	}
+	size, err := database.CarPackageSize(r.Context(), a.DB, archive.VersionID, sha)
+	if err != nil {
+		return err
+	}
+	header := func() {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
+	}
+	if r.Method == http.MethodHead {
+		header()
+		return nil
+	}
+	begun := false
+	err = layout.Write(w, func(offset, n int64) (io.ReadCloser, error) {
+		res, err := a.Remote.Get(r.Context(), archive.Path, fmt.Sprintf("bytes=%d-%d", offset, offset+n-1))
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode != http.StatusPartialContent || res.ContentLength != n {
+			res.Body.Close()
+			return nil, fmt.Errorf("R2 answered %d with %d bytes, not %d", res.StatusCode, res.ContentLength, n)
+		}
+		if !begun {
+			begun = true
+			header()
+		}
+		return res.Body, nil
+	})
+	if err != nil && begun {
+		if r.Context().Err() == nil {
+			log.Printf("Car package %s: %v", sha, err)
+		}
+		panic(http.ErrAbortHandler) // (what was sent is not whole)
+	}
+	return err
 }

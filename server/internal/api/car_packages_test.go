@@ -11,10 +11,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gtmodmanager/server/internal/database"
+	"gtmodmanager/server/internal/storage"
 )
 
 func TestCarPackages(t *testing.T) {
@@ -31,7 +33,7 @@ func TestCarPackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(testSchema + database.CarPackagesSchema + database.ModFoldersSchema)
+	exec(testSchema + database.CarPackagesSchema + database.ModFoldersSchema + database.RemoteArchivesSchema)
 	exec(`INSERT INTO users(id,username,email,password_hash,role) VALUES(1,'a','a@example.com','x','admin')`)
 	var b bytes.Buffer
 	z := zip.NewWriter(&b)
@@ -82,6 +84,38 @@ func TestCarPackages(t *testing.T) {
 		if w := get(name); w.Code != 404 {
 			t.Fatal(name, w.Code)
 		}
+	}
+	// The same from R2.
+	bucket := &fakeR2{objects: map[string][]byte{}}
+	r2 := httptest.NewServer(bucket)
+	defer r2.Close()
+	remote, err := storage.NewR2(r2.URL, "bucket", "id", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := sha256.Sum256(b.Bytes())
+	stored := database.RemoteArchive{StoredArchive: database.StoredArchive{VersionID: 1, Path: "mods/approved.zip", Size: int64(b.Len())}, SHA256: hex.EncodeToString(whole[:])}
+	if err := MoveToRemote(ctx, db, dir, remote, stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "mods/approved.zip")); !os.IsNotExist(err) {
+		t.Fatal("still on the disk", err)
+	}
+	a.Remote = remote
+	if again := get(sha); again.Code != 200 || !bytes.Equal(again.Body.Bytes(), w.Body.Bytes()) || again.Header().Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
+		t.Fatal("the package from R2", again.Code, again.Header())
+	}
+	object := bucket.objects["/bucket/mods/approved.zip"]
+	delete(bucket.objects, "/bucket/mods/approved.zip")
+	if w := get(sha); w.Code != 503 || w.Header().Get("Content-Length") != "" {
+		t.Fatal("R2 without the archive", w.Code, w.Header())
+	}
+	bucket.objects["/bucket/mods/approved.zip"] = object
+	if err := MoveFromRemote(ctx, db, dir, remote, stored); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM remote_car_layouts`).Scan(&count); err != nil || count != 0 || get(sha).Code != 200 {
+		t.Fatal("back on the disk", count, err)
 	}
 	// Made private: gone for everyone.
 	exec(`INSERT INTO mod_editor_state(mod_id,hidden) VALUES(1,1)`)

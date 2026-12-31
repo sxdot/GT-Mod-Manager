@@ -156,7 +156,7 @@ func main() {
 			}
 			return
 
-		case "check-r2", "move-to-r2", "move-from-r2":
+		case "check-r2", "move-to-r2", "move-from-r2", "balance-r2":
 			if err := remoteCommand(db, env("DATA_DIR", "/var/lib/gt-mod-repo"), os.Args[1], os.Args[2:]); err != nil {
 				log.Fatal(err)
 			}
@@ -190,7 +190,7 @@ func main() {
 		log.Println("Archives in R2 enabled")
 	}
 	downloads.RegisterRoutes(mux)
-	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir}
+	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir, Remote: downloads.Remote}
 	packages.RegisterRoutes(mux)
 	go packages.Run(context.Background(), 2*time.Minute)
 	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}

@@ -23,7 +23,7 @@ func openR2() (*storage.R2, error) {
 	return storage.NewR2(os.Getenv("R2_ENDPOINT"), os.Getenv("R2_BUCKET"), os.Getenv("R2_ACCESS_KEY_ID"), os.Getenv("R2_SECRET_ACCESS_KEY"))
 }
 
-// remoteCommand runs check-r2, move-to-r2 and move-from-r2. The server may run meanwhile.
+// remoteCommand runs check-r2, move-to-r2, move-from-r2 and balance-r2. The server may run meanwhile.
 func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	apply := flags.Bool("apply", false, "move the archives; without it they are only listed")
@@ -53,6 +53,26 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 	}
 	var archives []database.RemoteArchive
 	move := api.MoveFromRemote
+	if name == "balance-r2" {
+		if *count > 0 {
+			return errors.New("balance-r2 takes no --count")
+		}
+		if *apply {
+			if err := api.FinishMoves(ctx, db, dataDir); err != nil {
+				return err
+			}
+		}
+		out, in, err := api.BalanceRemotes(ctx, db, limit)
+		if err != nil {
+			return err
+		}
+		fmt.Println("Back to the disk:")
+		if err := moveAll(ctx, db, dataDir, remote, api.MoveFromRemote, out, *apply); err != nil {
+			return err
+		}
+		fmt.Println("To R2:")
+		return moveAll(ctx, db, dataDir, remote, api.MoveToRemote, in, *apply)
+	}
 	if name == "move-to-r2" {
 		if *apply {
 			if err := api.FinishMoves(ctx, db, dataDir); err != nil {
@@ -71,10 +91,16 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 	if *count > 0 && len(archives) > *count {
 		archives = archives[:*count]
 	}
+	return moveAll(ctx, db, dataDir, remote, move, archives, *apply)
+}
+
+type moveFunc func(context.Context, *sql.DB, string, *storage.R2, database.RemoteArchive) error
+
+func moveAll(ctx context.Context, db *sql.DB, dataDir string, remote *storage.R2, move moveFunc, archives []database.RemoteArchive, apply bool) error {
 	var done int
 	var total int64
 	for _, a := range archives {
-		if *apply {
+		if apply {
 			if err := move(ctx, db, dataDir, remote, a); err != nil {
 				fmt.Printf("%d archives moved, %.2f GB; it stopped early, run it again to go on\n", done, float64(total)/1e9)
 				return fmt.Errorf("%s %s: %w", a.Name, a.Version, err)
@@ -85,7 +111,7 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 		fmt.Printf("%6d %-4s %5d addresses %9.1f MB  %s %s\n", a.VersionID, a.Game, a.Addresses, float64(a.Size)/1e6, a.Name, a.Version)
 	}
 	verb := "would be moved (run with --apply to move them)"
-	if *apply {
+	if apply {
 		verb = "moved"
 	}
 	fmt.Printf("%d archives, %.2f GB, %s\n", done, float64(total)/1e9, verb)
