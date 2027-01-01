@@ -2,9 +2,11 @@
     {{$view := .View}}
     <div class="section-label">GAMES</div>
     <a class="filter{{if eq $view.Game ""}} selected{{end}}" data-game="all" href="{{$view.GameURL ""}}"{{if eq $view.Game ""}} aria-current="true"{{end}}>All games</a>
-    <a class="filter{{if eq $view.Game "gt3r"}} selected{{end}}" data-game="gt3r" href="{{$view.GameURL "gt3r"}}"{{if eq $view.Game "gt3r"}} aria-current="true"{{end}}>GT3-Revisited</a>
-    <a class="filter{{if eq $view.Game "gt4r"}} selected{{end}}" data-game="gt4r" href="{{$view.GameURL "gt4r"}}"{{if eq $view.Game "gt4r"}} aria-current="true"{{end}}>GT4-Revisited
-        <span class="filter-note">Also works with GT4 SpecII Revisited</span></a>
+    <a class="filter{{if eq $view.Game "gt3r"}} selected{{end}}" data-game="gt3r" href="{{$view.GameURL "gt3r"}}"{{if eq $view.Game "gt3r"}} aria-current="true"{{end}}>GT3 Race Edition
+        <span class="filter-note">Also works with GT3 Revisited</span></a>
+    <a class="filter{{if eq $view.Game "gt4r"}} selected{{end}}" data-game="gt4r" href="{{$view.GameURL "gt4r"}}"{{if eq $view.Game "gt4r"}} aria-current="true"{{end}}>GT4 R-Spec
+        <span class="filter-note">Also works with GT4 Revisited*</span></a>
+    <p class="filter-footnote">* Not every mod: GT4 Revisited doesn't support some of the changes made for R-Spec.</p>
 
     <div class="section-label">CATEGORIES</div>
     {{$all := and (eq $view.Category "") (eq $view.Collection "") (eq $view.User "") (not $view.Users)}}

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// SpecIITimesSchema holds the best laps GT4 SpecII Revisited players chose to upload: one row per player, track and car.
+// SpecIITimesSchema holds the best laps GT4 R-Spec players chose to upload: one row per player, track and car.
 // A player is the name set in the game's Online battle menu (no account behind it, letter case aside). player_hash is a hash
 // of the random id of the game that set the time, only to ban a game under any name.
 const SpecIITimesSchema = `

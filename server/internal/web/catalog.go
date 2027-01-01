@@ -3,9 +3,11 @@ package web
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,13 +19,24 @@ const (
 	catalogMaxShown = 1000 // one page grows to this many mods, then "Load more" starts a new one
 )
 
+// catalogSort is a choice of the "Sort by" list; the first is what an address without one gives.
+type catalogSort struct{ Value, Label string }
+
+var catalogSorts = []catalogSort{
+	{"", "Newest"},
+	{database.SortPopular, "Most popular"},
+	{database.SortName, "Name (A–Z)"},
+	{database.SortOldest, "Oldest"},
+}
+
 // catalogView is what the Discover page shows. It is read from the page's address and every filter is a link to
 // another address, so Back, reload, a shared link and a new tab all give the same list.
 type catalogView struct {
 	database.CatalogFilter
-	Users  bool  // the list of uploaders instead of mods
-	Before int64 // only versions older than this one
-	Shown  int   // how many mods are listed; "Load more" raises it
+	Users bool   // the list of uploaders instead of mods
+	Sort  string // one of catalogSorts
+	Skip  int    // how many mods of the list come before this page
+	Shown int    // how many mods are listed; "Load more" raises it
 }
 
 func parseCatalogView(q url.Values) (catalogView, error) {
@@ -39,12 +52,16 @@ func parseCatalogView(q url.Values) (catalogView, error) {
 	if v.Users || v.User != "" {
 		v.Category, v.Collection, v.Make = "", "", ""
 	}
-	if raw := q.Get("before"); raw != "" {
-		value, err := strconv.ParseInt(raw, 10, 64)
+	v.Sort = q.Get("sort")
+	if !slices.ContainsFunc(catalogSorts, func(s catalogSort) bool { return s.Value == v.Sort }) {
+		return v, errors.New("Invalid catalog order")
+	}
+	if raw := q.Get("skip"); raw != "" {
+		value, err := strconv.Atoi(raw)
 		if err != nil || value < 1 {
-			return v, errors.New("Invalid catalog cursor")
+			return v, errors.New("Invalid catalog page")
 		}
-		v.Before = value
+		v.Skip = value
 	}
 	if raw := q.Get("show"); raw != "" {
 		value, err := strconv.Atoi(raw)
@@ -59,7 +76,7 @@ func parseCatalogView(q url.Values) (catalogView, error) {
 func (v catalogView) URL() string {
 	q := url.Values{}
 	for name, value := range map[string]string{"game": v.Game, "category": v.Category, "make": v.Make,
-		"collection": v.Collection, "q": v.Search, "user": v.User} {
+		"collection": v.Collection, "q": v.Search, "user": v.User, "sort": v.Sort} {
 		if value != "" {
 			q.Set(name, value)
 		}
@@ -67,8 +84,8 @@ func (v catalogView) URL() string {
 	if v.Users {
 		q.Set("by", "user")
 	}
-	if v.Before > 0 {
-		q.Set("before", strconv.FormatInt(v.Before, 10))
+	if v.Skip > 0 {
+		q.Set("skip", strconv.Itoa(v.Skip))
 	}
 	if v.Shown > catalogPageSize {
 		q.Set("show", strconv.Itoa(v.Shown))
@@ -81,7 +98,7 @@ func (v catalogView) URL() string {
 
 // first is the same view from its first page, where a changed filter starts.
 func (v catalogView) first() catalogView {
-	v.Before, v.Shown = 0, catalogPageSize
+	v.Skip, v.Shown = 0, catalogPageSize
 	return v
 }
 
@@ -127,12 +144,12 @@ func (v catalogView) MakeURL(slug string) string {
 	return v.URL()
 }
 
-// more is the address of the list with the next mods, given the cursor after the last one shown.
-func (v catalogView) more(next int64) string {
+// more is the address of the list with the next mods.
+func (v catalogView) more() string {
 	if v.Shown+catalogPageSize <= catalogMaxShown {
 		v.Shown += catalogPageSize
 	} else {
-		v.Before, v.Shown = next, catalogPageSize
+		v.Skip, v.Shown = v.Skip+v.Shown, catalogPageSize
 	}
 	return v.URL()
 }
@@ -146,9 +163,15 @@ func (v catalogView) Title() string {
 	}
 	switch v.Game {
 	case "gt3r":
-		return "GT3-Revisited modifications"
+		return "GT3 Race Edition modifications"
 	case "gt4r":
-		return "GT4-Revisited/GT4 SpecII Revisited modifications"
+		return "GT4 R-Spec modifications"
+	}
+	switch v.Sort {
+	case database.SortPopular:
+		return "Most popular modifications"
+	case database.SortName, database.SortOldest:
+		return "All modifications"
 	}
 	return "Latest modifications"
 }
@@ -158,7 +181,7 @@ func (v catalogView) Compact() bool { return v.User != "" || v.Search != "" }
 
 // Narrowed: the visitor is looking for something, so the page makes room for the list.
 func (v catalogView) Narrowed() bool {
-	return v.CatalogFilter != database.CatalogFilter{} || v.Users || v.Before > 0
+	return v.CatalogFilter != database.CatalogFilter{} || v.Users || v.Skip > 0
 }
 
 type homePage struct {
@@ -171,6 +194,8 @@ type homePage struct {
 	Catalog      []database.CatalogVersion
 	Uploaders    []database.Uploader
 	CatalogError bool
+	Sorts        []catalogSort
+	Count        string // "Showing 50 of 412 mods"
 	MoreURL      string
 	ModCounts    map[string]int
 	AppVersion   string
@@ -179,7 +204,7 @@ type homePage struct {
 
 // loadCatalogPage reads what the filters and the list need. It answers the request itself when it returns false.
 func loadCatalogPage(w http.ResponseWriter, r *http.Request, db *sql.DB) (homePage, bool) {
-	page := homePage{Current: "discover"}
+	page := homePage{Current: "discover", Sorts: catalogSorts}
 	var err error
 	if page.View, err = parseCatalogView(r.URL.Query()); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -195,22 +220,39 @@ func loadCatalogPage(w http.ResponseWriter, r *http.Request, db *sql.DB) (homePa
 	if page.Collections, err = database.Collections(r.Context(), db); err != nil {
 		log.Printf("Load collections: %v", err)
 	}
-	var next int64
+	total := 0
 	if page.View.Users {
 		page.Uploaders, err = database.Uploaders(r.Context(), db, page.View.Game)
 	} else {
-		page.Catalog, next, err = database.CatalogPage(r.Context(), db, page.View.CatalogFilter, page.View.Before, page.View.Shown)
+		page.Catalog, total, err = database.SortedCatalog(r.Context(), db, page.View.CatalogFilter, page.View.Sort, page.View.Skip, page.View.Shown)
 	}
 	if err != nil {
 		log.Printf("Load catalog: %v", err)
 		page.CatalogError = true
 	}
-	if next != 0 {
-		page.MoreURL = page.View.more(next)
+	last := page.View.Skip + len(page.Catalog)
+	if last < total && len(page.Catalog) > 0 {
+		page.MoreURL = page.View.more()
 	}
+	page.Count = catalogCount(page.View.Skip, last, total)
 	page.Filters = page.filters()
 	page.PageTitle = page.title()
 	return page, true
+}
+
+// catalogCount tells how much of the list is on the page, or is empty for an empty list.
+func catalogCount(skipped, last, total int) string {
+	switch {
+	case last <= skipped:
+		return ""
+	case skipped > 0:
+		return fmt.Sprintf("Showing %d–%d of %d mods", skipped+1, last, total)
+	case last < total:
+		return fmt.Sprintf("Showing %d of %d mods", last, total)
+	case total == 1:
+		return "1 mod"
+	}
+	return fmt.Sprintf("%d mods", total)
 }
 
 // filters names the chosen make, category, uploader and game, or is empty.
@@ -253,16 +295,14 @@ func (p homePage) title() string {
 	return title
 }
 
-func raceGameName(game string) string {
-	if game == "gt4r-specii" {
-		return "GT4 SpecII Revisited"
-	}
-	return gameName(game)
-}
+// raceGameName names the game a race is held in. Unlike the catalog's two sections, GT4 R-Spec and GT4 Revisited are
+// separate games here.
+func raceGameName(game string) string { return database.RaceGameName(game) }
 
+// gameName names a section of the catalog.
 func gameName(game string) string {
 	if game == "gt3r" {
-		return "GT3-Revisited"
+		return "GT3 Race Edition"
 	}
-	return "GT4-Revisited"
+	return "GT4 R-Spec"
 }

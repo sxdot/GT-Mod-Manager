@@ -92,7 +92,7 @@ func TestCatalogViewComesFromAddress(t *testing.T) {
 		if cards(found) != 2 { // 12 and 120
 			t.Fatalf("%s search lists %d mods", path, cards(found))
 		}
-		contains(found, "<title>skyline 12 · Nissan · Cars · GT4-Revisited · GT Mod Manager</title>",
+		contains(found, "<title>skyline 12 · Nissan · Cars · GT4 R-Spec · GT Mod Manager</title>",
 			"/mods/gt4r/mod-120", `aria-current="true">Cars</a>`,
 			`href="/mod-manager?category=cars&amp;game=gt4r&amp;q=skyline&#43;12"`, // the selected make, cleared
 			`href="/mod-manager?category=cars&amp;game=gt3r&amp;make=nissan&amp;q=skyline&#43;12"`)
@@ -105,11 +105,14 @@ func TestCatalogViewComesFromAddress(t *testing.T) {
 		if end := get(path+"?show=150", 200); cards(end) != 121 || !strings.Contains(end, `href="" hidden>Load more`) {
 			t.Fatalf("%s shows %d mods at the end", path, cards(end))
 		}
-		if older := get(path+"?before=11", 200); cards(older) != 10 {
-			t.Fatalf("%s shows %d mods before version 11", path, cards(older))
+		contains(all, "Showing 50 of 121 mods")
+		rest := get(path+"?skip=111", 200)
+		if cards(rest) != 10 {
+			t.Fatalf("%s shows %d mods after the first 111", path, cards(rest))
 		}
+		contains(rest, "Showing 112–121 of 121 mods", `href="" hidden>Load more`)
 		contains(get(path+"?q=nothing-like-this", 200), "No approved mods match these filters.")
-		for _, bad := range []string{"?before=x", "?before=0", "?show=x", "?show=-1", "?game=" + strings.Repeat("g", 17), "?q=" + strings.Repeat("q", 241)} {
+		for _, bad := range []string{"?skip=x", "?skip=0", "?sort=x", "?show=x", "?show=-1", "?game=" + strings.Repeat("g", 17), "?q=" + strings.Repeat("q", 241)} {
 			get(path+bad, 400)
 		}
 	}
@@ -120,6 +123,33 @@ func TestCatalogViewComesFromAddress(t *testing.T) {
 	}
 	if to := get("/mod-manager/?q=skyline", 308); to != "/mod-manager?q=skyline" {
 		t.Fatalf("trailing slash leads to %q", to)
+	}
+}
+
+func TestCatalogSort(t *testing.T) {
+	var user *database.User
+	get := catalogTestSite(t, &user, `INSERT INTO mod_downloads(mod_id,downloads) VALUES(7,5),(90,30),(121,12)`)
+	for sort, want := range map[string][]string{
+		"":              {"121", "120", "119"},
+		"?sort=popular": {"90", "121", "7", "120"}, // equal downloads: newest first
+		"?sort=name":    {"121", "1", "10", "100"},
+		"?sort=oldest":  {"1", "2", "3"},
+	} {
+		page, last := get("/mod-manager"+sort, 200), -1
+		for _, id := range want {
+			at := strings.Index(page, "/mod-"+id+`"`)
+			if at <= last {
+				t.Fatalf("%q: mod %s is not in its place", sort, id)
+			}
+			last = at
+		}
+	}
+	page := get("/mod-manager?category=cars&sort=popular", 200) // filters and Load more keep the order
+	for _, text := range []string{`<option value="popular" selected>`, `href="/mod-manager?category=cars&amp;show=100&amp;sort=popular"`,
+		`href="/mod-manager?category=cars&amp;game=gt3r&amp;sort=popular"`, "Showing 50 of 120 mods"} {
+		if !strings.Contains(page, text) {
+			t.Fatalf("page has no %q", text)
+		}
 	}
 }
 
@@ -171,7 +201,7 @@ func TestCatalogMoreStartsNewPageAtLimit(t *testing.T) {
 	if err != nil || v.Shown != catalogMaxShown {
 		t.Fatalf("shown %d, %v", v.Shown, err)
 	}
-	if got := v.more(42); got != "/mod-manager?before=42&q=a" {
+	if got := v.more(); got != "/mod-manager?q=a&skip=1000" {
 		t.Fatalf("next page %q", got)
 	}
 }
@@ -203,7 +233,7 @@ func TestRacePage(t *testing.T) {
 	get := catalogTestSite(t, &user)
 	page := get("/races/7", 200) // over long ago, and still there
 	for _, text := range []string{"<title>Sunday &lt;Cup&gt; · Race Calendar</title>", `property="og:title" content="Sunday &lt;Cup&gt;"`,
-		"GT4 SpecII Revisited race, Sunday, September 9, 2001, 01:46 UTC. Organized by boss.", `data-race="7"`} {
+		"GT4 R-Spec race, Sunday, September 9, 2001, 01:46 UTC. Organized by boss.", `data-race="7"`} {
 		if !strings.Contains(page, text) {
 			t.Fatalf("race page has no %q", text)
 		}
@@ -221,7 +251,7 @@ func TestBannerShrinksWhileLooking(t *testing.T) {
 	if strings.Contains(get("/mod-manager?show=100", 200), "narrowed") {
 		t.Fatal("small banner on the plain page")
 	}
-	if page := get("/mod-manager?q=skyline&game=gt4r", 200); !strings.Contains(page, `<main class="narrowed">`) || !strings.Contains(page, `>: GT4-Revisited</span>`) {
+	if page := get("/mod-manager?q=skyline&game=gt4r", 200); !strings.Contains(page, `<main class="narrowed">`) || !strings.Contains(page, `>: GT4 R-Spec</span>`) {
 		t.Fatal("no small banner, or the Filters button does not name the game")
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const specIILatestReleaseURL = "https://github.com/sxdot/GT4-SpecII-Revisited/releases/latest"
+const specIILatestReleaseURL = "https://github.com/sxdot/GT4-R-Spec/releases/latest"
 
 var specIIVersionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
 

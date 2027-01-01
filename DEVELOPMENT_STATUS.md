@@ -1,5 +1,13 @@
 # Development status
 
+## December 31, 2026: GT4 R-Spec name, sorting, how many mods are listed
+
+- The site says GT4 R-Spec everywhere, also in page titles and the icon. The catalog's sections are named GT3 Race Edition
+  ("Also works with GT3 Revisited") and GT4 R-Spec ("Also works with GT4 Revisited*"; not every mod does). The ids `gt3r` and
+  `gt4r`, the addresses and the API are unchanged. Races and lobbies still name the game they are held in.
+- Discover: Sort by Newest, Most popular (downloads since December 26), Name or Oldest (`sort=popular|name|oldest`). The list
+  says "Showing 50 of 412 mods", and Load more is a full-width button. After 1000 mods it continues with `skip=` (was `before=`).
+
 ## December 31, 2026: popular mods in Cloudflare R2
 
 - Site: the most popular archives can be kept in a private R2 bucket. Browsers are redirected there; the app and the games

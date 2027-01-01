@@ -116,7 +116,7 @@ func TestMigrateRacesAllowsSpecII(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM race_signups WHERE event_id = 7`).Scan(&signups); err != nil || signups != 0 {
 		t.Fatalf("signups left after their event was deleted: %d %v", signups, err)
 	}
-	if RaceGameName("gt4r-specii") != "GT4 SpecII Revisited" || RaceGameName("gt3r") != "GT3-Revisited" {
+	if RaceGameName("gt4r-specii") != "GT4 R-Spec" || RaceGameName("gt3r") != "GT3-Revisited" {
 		t.Fatal("race game names")
 	}
 }

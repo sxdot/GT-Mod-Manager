@@ -36,19 +36,34 @@ func Catalog(ctx context.Context, db *sql.DB, f CatalogFilter, before int64) ([]
 	return CatalogPage(ctx, db, f, before, 50)
 }
 
-// CatalogPage is Catalog with up to limit mods.
-func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64, limit int) ([]CatalogVersion, int64, error) {
-	rows, err := db.QueryContext(ctx, `
+// How SortedCatalog orders the mods; anything else is newest first.
+const (
+	SortPopular = "popular" // most downloads
+	SortName    = "name"
+	SortOldest  = "oldest"
+)
+
+// A mod's place in time is its newest version's, so an update brings it to the front of the newest.
+var catalogOrders = map[string]string{
+	SortPopular: "COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0) DESC, v.id DESC",
+	SortName:    "m.name COLLATE NOCASE, v.id DESC",
+	SortOldest:  "v.id",
+}
+
+const catalogColumns = `
 		SELECT v.id, m.slug, m.name, m.game, m.category, COALESCE(c.label,m.category), m.description, v.version, v.size_bytes, v.sha256,
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0), gtmods_make(m.name), gtmods_collection(m.name),
 		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0),
 		       COALESCE((SELECT MAX(p.version_id) FROM version_presentation p JOIN mod_versions pv ON pv.id = p.version_id
 		                 WHERE pv.mod_id = m.id AND pv.status = 'approved' AND p.screenshot_path IS NOT NULL), 0)
+`
+
+// catalogRows: the newest public version of each mod the filter lets through (catalogArgs).
+const catalogRows = `
 		FROM mod_versions v JOIN mods m ON m.id = v.mod_id
  LEFT JOIN mod_categories c ON c.slug=m.category
 		LEFT JOIN version_pcsx2 x ON x.version_id = v.id
 		WHERE m.status = 'approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1) AND v.status = 'approved'
-		  AND (? = 0 OR v.id < ?)
 		  AND NOT EXISTS (
 		      SELECT 1 FROM mod_versions newer
 		      WHERE newer.mod_id = m.id AND newer.status = 'approved' AND newer.id > v.id
@@ -59,22 +74,17 @@ func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64,
 		  AND (? = '' OR gtmods_collection(m.name) = ?)
 		  AND (? = '' OR instr(lower(m.name || ' ' || m.description), lower(?)) > 0)
 		  AND (? = '' OR m.user_id = (SELECT u.id FROM users u WHERE u.username = ? COLLATE NOCASE))
-		ORDER BY v.id DESC LIMIT ?
-	`, before, before, f.Game, f.Game, f.Category, f.Category, f.Collection, f.Make, f.Make, f.Collection, f.Collection, f.Search, f.Search, f.User, f.User, limit+1)
+`
+
+func catalogArgs(f CatalogFilter) []any {
+	return []any{f.Game, f.Game, f.Category, f.Category, f.Collection, f.Make, f.Make, f.Collection, f.Collection, f.Search, f.Search, f.User, f.User}
+}
+
+// CatalogPage is Catalog with up to limit mods.
+func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64, limit int) ([]CatalogVersion, int64, error) {
+	mods, err := scanCatalog(ctx, db, catalogColumns+catalogRows+` AND (? = 0 OR v.id < ?) ORDER BY v.id DESC LIMIT ?`,
+		append(catalogArgs(f), before, before, limit+1))
 	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	mods := make([]CatalogVersion, 0)
-	for rows.Next() {
-		var v CatalogVersion
-		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection, &v.Downloads, &v.ScreenshotID); err != nil {
-			return nil, 0, err
-		}
-		v.MakeLabel = MakeLabel(v.Make)
-		mods = append(mods, v)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
 	var next int64
@@ -83,6 +93,38 @@ func CatalogPage(ctx context.Context, db *sql.DB, f CatalogFilter, before int64,
 		next = mods[len(mods)-1].ID
 	}
 	return mods, next, nil
+}
+
+// SortedCatalog returns up to limit public mods after the first skip ones, and how many there are in all.
+func SortedCatalog(ctx context.Context, db *sql.DB, f CatalogFilter, sort string, skip, limit int) ([]CatalogVersion, int, error) {
+	order, ok := catalogOrders[sort]
+	if !ok {
+		order = "v.id DESC"
+	}
+	var total int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*)`+catalogRows, catalogArgs(f)...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	mods, err := scanCatalog(ctx, db, catalogColumns+catalogRows+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(catalogArgs(f), limit, skip))
+	return mods, total, err
+}
+
+func scanCatalog(ctx context.Context, db *sql.DB, query string, args []any) ([]CatalogVersion, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	mods := make([]CatalogVersion, 0)
+	for rows.Next() {
+		var v CatalogVersion
+		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection, &v.Downloads, &v.ScreenshotID); err != nil {
+			return nil, err
+		}
+		v.MakeLabel = MakeLabel(v.Make)
+		mods = append(mods, v)
+	}
+	return mods, rows.Err()
 }
 
 // PublicModCounts returns how many mods each game shows publicly: approved, not hidden,

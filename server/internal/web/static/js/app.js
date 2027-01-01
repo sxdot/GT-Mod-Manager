@@ -542,7 +542,7 @@ function appendText(container, tag, text) {
 }
 
 function gameName(game) {
-    return game === "gt3r" ? "GT3-Revisited" : "GT4-Revisited";
+    return game === "gt3r" ? "GT3 Race Edition" : "GT4 R-Spec";
 }
 
 // Keep the server-rendered totals current without a catalog reload.

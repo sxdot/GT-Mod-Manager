@@ -526,12 +526,25 @@ button:disabled {
 }
 
 .catalog-more {
-    display: inline-block;
-    padding: 10px 16px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    display: block;
+    padding: 14px 16px;
+    border: 1px solid #5683bc;
+    border-radius: 8px;
     background: var(--surface);
+    font-weight: 700;
+    text-align: center;
 }
+.catalog-more small { display: block; margin-top: 3px; color: var(--muted); font-weight: 400; }
+
+/* How much of the list is shown, and its order */
+#catalog-count { margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+#catalog-count:empty { display: none; }
+#catalog-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+#catalog-sort { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; white-space: nowrap; }
+#catalog-sort select { min-height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+.game-works { font-size: 14px; }
+.game-footnote { color: var(--muted); font-size: 12px; }
+.filter-footnote { margin: 4px 16px 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 
 .catalog-more:hover {
     background: var(--surface-hover);
@@ -1168,7 +1181,7 @@ dialog .checkbox-label input {
 /* The Discover page while the visitor searches or filters: a small banner, so the list starts near the top. */
 .layout > main { overflow-anchor: none; }
 .narrowed .hero-home { display: block; padding: 12px 20px; }
-.narrowed :is(.eyebrow, .hero-copy > p, .hero-support, .hero-donors, .game-number, .game-description) { display: none; }
+.narrowed :is(.eyebrow, .hero-copy > p, .hero-support, .hero-donors, .game-number, .game-description, .game-footnote) { display: none; }
 .narrowed .hero-title-row { margin: 0; }
 .narrowed .hero-home h1 { margin: 0 auto 0 0; font-size: 20px; }
 .narrowed .games { gap: 12px; margin: 12px 0 16px; }
@@ -1195,7 +1208,8 @@ dialog .checkbox-label input {
     .sidebar .section-label { margin-top: 12px; }
     .filters-button { display: block; width: 100%; text-align: left; }
     .filters-done { display: block; position: sticky; bottom: 12px; width: 100%; margin: 16px 0 12px; }
-    #catalog-form, #catalog-search { width: 100%; }
+    #catalog-form, #catalog-search, #catalog-sort { width: 100%; }
+    #catalog-sort select { flex: 1; min-width: 0; }
     .narrowed :is(.hero-home, .games) { display: none; }
     .tz-setting { display: flex; flex-wrap: wrap; margin-right: 0; }
     .tz-setting select { min-width: 0; max-width: 100%; }

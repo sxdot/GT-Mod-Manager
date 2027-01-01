@@ -137,7 +137,7 @@ const tests = {
         await page.waitForFunction(() => document.querySelector(".make.selected") && !/Ferrari/.test(document.querySelector("#catalog-results").textContent));
         await page.locator(".game-card.gt3").click();
         await page.waitForURL("**/mod-manager?category=cars&game=gt3r&make=nissan");
-        await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "GT3-Revisited modifications");
+        await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "GT3 Race Edition modifications");
         await page.goBack();
         await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "Latest modifications");
         assert.equal(await page.locator(".make.selected").count(), 1);
@@ -192,6 +192,24 @@ const tests = {
         await page.goBack(); // more of the same list is not a step
         assert(!page.url().includes("/mod-manager"));
     },
+    async "sorting"(page) {
+        await page.goto(site + "/mod-manager?category=cars");
+        await page.locator("#catalog-sort select").selectOption("name");
+        await page.waitForURL("**/mod-manager?category=cars&sort=name");
+        await page.waitForFunction(() => /^Showing 50 of \d+ mods$/.test(document.getElementById("catalog-count").textContent)
+            && document.getElementById("catalog-title").textContent === "All modifications");
+        const name = await first(page);
+        await page.locator("#catalog-more").click();
+        await page.waitForFunction(() => document.querySelectorAll("#catalog-results article").length === 100);
+        assert.equal(await first(page), name);
+        await page.goBack();
+        await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "Latest modifications");
+        assert.equal(await page.locator("#catalog-sort select").inputValue(), "");
+        await page.goForward();
+        await page.waitForFunction(() => document.getElementById("catalog-title").textContent === "All modifications");
+        assert.equal(await page.locator("#catalog-sort select").inputValue(), "name");
+        assert.equal(await results(page), 100);
+    },
     async "phone"() {
         const page = await newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
         await page.goto(site + "/mod-manager");
@@ -201,11 +219,11 @@ const tests = {
         await page.locator("#catalog-filters a.make", { hasText: "Nissan" }).tap();
         await page.waitForURL("**/mod-manager?category=cars&make=nissan"); // the next link keeps the make
         await page.locator("#catalog-filters a.make.selected", { hasText: "Nissan" }).waitFor();
-        await page.locator("#catalog-filters a", { hasText: "GT3-Revisited" }).tap();
+        await page.locator("#catalog-filters a", { hasText: "GT3 Race Edition" }).tap();
         await page.waitForURL("**/mod-manager?category=cars&game=gt3r&make=nissan");
         await page.locator(".filters-done").tap();
         await page.locator("#filters").waitFor({ state: "hidden" });
-        assert.equal(await page.locator(".filters-button").textContent(), "Filters: Nissan · Cars · GT3-Revisited");
+        assert.equal(await page.locator(".filters-button").textContent(), "Filters: Nissan · Cars · GT3 Race Edition");
         await search(page, "skyline");
         const link = page.locator("#catalog-results h3 a").nth(Math.min(4, await results(page) - 1));
         await link.scrollIntoViewIfNeeded();

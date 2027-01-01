@@ -19,9 +19,11 @@ async function showCatalog() {
     const request = catalogRequest = new AbortController();
     const query = shownQuery = location.search;
     const params = new URLSearchParams(query);
-    for (const name of ["game", "category", "collection", "make", "user"]) {
+    for (const name of ["game", "category", "collection", "make", "user", "sort"]) {
         catalogForm.elements[name].value = params.get(name) || "";
     }
+    // The list of uploaders is alphabetical.
+    document.getElementById("catalog-sort").hidden = params.get("by") === "user" && !params.get("user") && !params.get("q");
     try {
         const response = await fetch("/mod-manager/results" + query, { signal: request.signal });
         if (!response.ok) throw new Error();
@@ -32,7 +34,7 @@ async function showCatalog() {
         const label = filters[focused]?.firstChild.textContent.trim();
         const narrowed = catalogMain.classList.contains("narrowed");
         const place = catalogForm.getBoundingClientRect().top;
-        for (const id of ["catalog-filters", "filters-chosen", "catalog-title", "catalog-results", "catalog-more"]) {
+        for (const id of ["catalog-filters", "filters-chosen", "catalog-title", "catalog-count", "catalog-results", "catalog-more"]) {
             document.getElementById(id).replaceWith(page.getElementById(id));
         }
         // The banner is small while looking for something. The search box stays where it is on the screen if it can.
@@ -53,6 +55,7 @@ async function showCatalog() {
     } catch {
         if (request.signal.aborted) return false;
         document.getElementById("catalog-results").replaceChildren();
+        document.getElementById("catalog-count").textContent = "";
         document.getElementById("catalog-more").hidden = true;
         catalogStatus.textContent = "Unable to load the catalog. Reload the page to try again.";
         return false;
@@ -86,7 +89,7 @@ document.addEventListener("click", async event => {
     typing = false;
     if (link.id === "catalog-more") {
         const count = document.getElementById("catalog-results").childElementCount;
-        const grows = new URL(link.href).searchParams.get("before") === new URLSearchParams(location.search).get("before");
+        const grows = new URL(link.href).searchParams.get("skip") === new URLSearchParams(location.search).get("skip");
         if (!await visit(link.href, !grows)) return;
         const results = document.getElementById("catalog-results");
         if (grows) results.children[count]?.querySelector("a").focus({ preventScroll: true });
@@ -114,6 +117,10 @@ catalogSearch.addEventListener("input", () => {
         search();
         typing = true;
     }, 200);
+});
+catalogForm.elements.sort.addEventListener("change", () => {
+    typing = false;
+    search();
 });
 catalogSearch.addEventListener("blur", () => { typing = false; });
 catalogForm.addEventListener("submit", event => {

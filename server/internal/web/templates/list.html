@@ -1,4 +1,5 @@
 <p id="catalog-status" role="status">{{if .CatalogError}}Unable to load the catalog.{{else if .View.Users}}{{if not .Uploaders}}No one has uploaded mods for this game yet.{{end}}{{else if not .Catalog}}No approved mods match these filters.{{end}}</p>
+<p id="catalog-count">{{.Count}}</p>
 <div id="catalog-results">
     {{if .View.Users}}
     <ul class="uploader-list">
@@ -28,4 +29,4 @@
     {{end}}
     {{end}}
 </div>
-<a id="catalog-more" class="catalog-more" href="{{.MoreURL}}"{{if not .MoreURL}} hidden{{end}}>Load more mods</a>
+<a id="catalog-more" class="catalog-more" href="{{.MoreURL}}"{{if not .MoreURL}} hidden{{end}}>Load more mods{{if .Count}} <small>{{.Count}}</small>{{end}}</a>

@@ -162,7 +162,7 @@ func (a *CMSAPI) eventSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := database.RaceGames[req.Game]; !ok {
-		fail(w, 400, "Choose GT3, GT4 or GT4 SpecII")
+		fail(w, 400, "Choose GT3, GT4 or GT4 R-Spec")
 		return
 	}
 	if req.Capacity < 0 || req.Capacity > 64 {
