@@ -171,7 +171,7 @@ const tests = {
         await page.locator("#rating-login").click();
         await signIn(page, "driver");
         await said("You cannot rate your own mod");
-        assert(await page.locator("#rating-stars").isDisabled());
+        assert(await page.locator("#rating-stars input").first().isDisabled());
         await page.locator("#logout-button").click();
     },
     async "filters are steps and links"(page) {
