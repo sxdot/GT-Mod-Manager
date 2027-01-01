@@ -9,6 +9,7 @@
     <script src="{{asset "js/app.js"}}" defer></script>
     <script src="{{asset "js/downloads.js"}}" defer></script>
     <script src="{{asset "js/gallery.js"}}" defer></script>
+    <script src="{{asset "js/rating.js"}}" defer></script>
     <noscript><style>.gallery { aspect-ratio: auto; } .gallery img { position: static; display: block !important; margin-bottom: 8px; } .gallery-button { display: none; }</style></noscript>
 </head>
 <body>
@@ -19,6 +20,24 @@
         <h1>{{.Mod.Name}}</h1>
         {{if .Mod.Description}}<p class="mod-description">{{.Mod.Description}}</p>{{end}}
         <p class="mod-downloads">Downloads since 12/26/2026: {{.Mod.Downloads}}</p>
+        <div id="rating" class="rating" data-url="/api/v1/mods/{{.Mod.Game}}/{{.Mod.Slug}}/rating">
+            <p class="mod-rating" id="rating-average">{{template "stars" .Mod.Rating}}</p>
+            <div class="rating-vote">
+                <fieldset id="rating-stars" disabled hidden>
+                    <legend>Your rating</legend>
+                    <span class="rating-choices">
+                        <label><input type="radio" name="stars" value="1"><span class="visually-hidden">1 star</span></label>
+                        <label><input type="radio" name="stars" value="2"><span class="visually-hidden">2 stars</span></label>
+                        <label><input type="radio" name="stars" value="3"><span class="visually-hidden">3 stars</span></label>
+                        <label><input type="radio" name="stars" value="4"><span class="visually-hidden">4 stars</span></label>
+                        <label><input type="radio" name="stars" value="5"><span class="visually-hidden">5 stars</span></label>
+                    </span>
+                    <button type="button" id="rating-remove" class="text-button" hidden>Remove</button>
+                </fieldset>
+                <button type="button" id="rating-login" hidden>Sign in to rate</button>
+                <p id="rating-status" role="status"></p>
+            </div>
+        </div>
     </section>
     <section aria-labelledby="version-title">
         <h2 id="version-title">Versions</h2>

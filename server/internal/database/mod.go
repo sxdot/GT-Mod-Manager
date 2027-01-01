@@ -7,14 +7,15 @@ import (
 )
 
 type PublicMod struct {
-	Name          string          `json:"name"`
-	Game          string          `json:"game"`
-	Category      string          `json:"category"`
-	CategoryLabel string          `json:"category_label"`
-	Username      string          `json:"username"`
-	Description   string          `json:"description"`
-	Downloads     int64           `json:"downloads"`
-	Versions      []PublicVersion `json:"versions"`
+	Name          string `json:"name"`
+	Game          string `json:"game"`
+	Category      string `json:"category"`
+	CategoryLabel string `json:"category_label"`
+	Username      string `json:"username"`
+	Description   string `json:"description"`
+	Downloads     int64  `json:"downloads"`
+	Rating
+	Versions []PublicVersion `json:"versions"`
 }
 
 type PublicVersion struct {
@@ -44,9 +45,10 @@ func (v PublicVersion) PictureURLs() []string {
 
 func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMod, error) {
 	var mod PublicMod
+	var votes, stars int64
 	rows, err := db.QueryContext(ctx, `
 		SELECT m.name, m.game, m.category, COALESCE(c.label,m.category), u.username, m.description,
-		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0),
+		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0), `+ratingColumns+`,
 		       v.id, v.version, v.changelog, v.size_bytes, v.sha256,
 		       COALESCE(p.license, ''), (SELECT COUNT(*) FROM version_pictures i WHERE i.version_id = v.id),
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0)
@@ -65,7 +67,7 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	defer rows.Close()
 	for rows.Next() {
 		var v PublicVersion
-		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.CategoryLabel, &mod.Username, &mod.Description, &mod.Downloads,
+		if err := rows.Scan(&mod.Name, &mod.Game, &mod.Category, &mod.CategoryLabel, &mod.Username, &mod.Description, &mod.Downloads, &votes, &stars,
 			&v.ID, &v.Version, &v.Changelog, &v.Size, &v.SHA256, &v.License, &v.Pictures, &v.PCSX2, &v.IncludesDumps); err != nil {
 			return mod, err
 		}
@@ -75,6 +77,7 @@ func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMo
 	if err := rows.Err(); err != nil {
 		return mod, err
 	}
+	mod.Rating = newRating(votes, stars)
 	if len(mod.Versions) == 0 {
 		return mod, sql.ErrNoRows
 	}

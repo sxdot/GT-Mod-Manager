@@ -23,6 +23,7 @@ type CatalogVersion struct {
 	Collection    string `json:"collection,omitempty"`
 	Downloads     int64  `json:"downloads"`
 	ScreenshotID  int64  `json:"-"` // the newest version with a picture, or 0
+	Rating
 }
 
 // CatalogFilter narrows the public catalog; empty fields match everything.
@@ -38,6 +39,7 @@ func Catalog(ctx context.Context, db *sql.DB, f CatalogFilter, before int64) ([]
 
 // How SortedCatalog orders the mods; anything else is newest first.
 const (
+	SortRated   = "rated"   // best liked
 	SortPopular = "popular" // most downloads
 	SortName    = "name"
 	SortOldest  = "oldest"
@@ -45,18 +47,22 @@ const (
 
 // A mod's place in time is its newest version's, so an update brings it to the front of the newest.
 var catalogOrders = map[string]string{
+	SortRated:   ratingOrder + " DESC, v.id DESC",
 	SortPopular: "COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0) DESC, v.id DESC",
 	SortName:    "m.name COLLATE NOCASE, v.id DESC",
 	SortOldest:  "v.id",
 }
+
+// KnownSort is whether an order can be asked for; "" is newest first.
+func KnownSort(sort string) bool { return sort == "" || catalogOrders[sort] != "" }
 
 const catalogColumns = `
 		SELECT v.id, m.slug, m.name, m.game, m.category, COALESCE(c.label,m.category), m.description, v.version, v.size_bytes, v.sha256,
 		       x.version_id IS NOT NULL, COALESCE(x.includes_dumps, 0), gtmods_make(m.name), gtmods_collection(m.name),
 		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0),
 		       COALESCE((SELECT MAX(p.version_id) FROM version_presentation p JOIN mod_versions pv ON pv.id = p.version_id
-		                 WHERE pv.mod_id = m.id AND pv.status = 'approved' AND p.screenshot_path IS NOT NULL), 0)
-`
+		                 WHERE pv.mod_id = m.id AND pv.status = 'approved' AND p.screenshot_path IS NOT NULL), 0),
+		       ` + ratingColumns
 
 // catalogRows: the newest public version of each mod the filter lets through (catalogArgs).
 const catalogRows = `
@@ -118,10 +124,12 @@ func scanCatalog(ctx context.Context, db *sql.DB, query string, args []any) ([]C
 	mods := make([]CatalogVersion, 0)
 	for rows.Next() {
 		var v CatalogVersion
-		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection, &v.Downloads, &v.ScreenshotID); err != nil {
+		var votes, stars int64
+		if err := rows.Scan(&v.ID, &v.Slug, &v.Name, &v.Game, &v.Category, &v.CategoryLabel, &v.Description, &v.Version, &v.Size, &v.SHA256, &v.PCSX2, &v.IncludesDumps, &v.Make, &v.Collection, &v.Downloads, &v.ScreenshotID, &votes, &stars); err != nil {
 			return nil, err
 		}
 		v.MakeLabel = MakeLabel(v.Make)
+		v.Rating = newRating(votes, stars)
 		mods = append(mods, v)
 	}
 	return mods, rows.Err()

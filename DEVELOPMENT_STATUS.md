@@ -1,5 +1,19 @@
 # Development status
 
+## December 31, 2026: star ratings
+
+- People give a mod 1 to 5 stars: on its page when signed in, and in GT4 R-Spec's mod store. Mods show their average in half
+  stars and the number of votes, or "Not rated yet". Sort by has Highest rated (`sort=rated`).
+- One vote a person and mod, which can be changed or removed. On the site a person is an account; nobody rates their own mod.
+  The game sends a key made from a random secret of its own and the mod's name: it differs from mod to mod, and the site
+  keeps only its hash. An address may bring 3 new voters to a mod in 30 days and send 60 votes an hour; addresses are in
+  memory only (a restart forgets them). Someone who votes on the site and in the game counts twice: nothing links the two.
+- Highest rated: (stars + 5 x 3.5) / (votes + 5), so one 5 comes below many good votes. Mods without votes come last.
+- New table `mod_ratings`, by mod, so votes stay with new versions. It is only added (`CREATE TABLE IF NOT EXISTS`): the server
+  before it runs on the same database, and deleting a mod there deletes its votes too.
+- API: `GET` and `POST /api/v1/mods/{game}/{slug}/rating` (`{"stars":4}`, 0 removes; the game adds `"voter"`). `rating`, `votes` and
+  `rating_score` in `/api/v1/mods`, a mod's details and `/api/v1/store/{game}`, which takes `?sort=rated|popular|name|oldest`.
+
 ## December 31, 2026: GT4 R-Spec name, sorting, how many mods are listed
 
 - The site says GT4 R-Spec everywhere, also in page titles and the icon. The catalog's sections are named GT3 Race Edition

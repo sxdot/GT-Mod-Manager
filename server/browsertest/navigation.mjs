@@ -129,6 +129,51 @@ const tests = {
         assert.equal(await shared.locator("#catalog-results h3").first(page).textContent(), title);
         await shared.close();
     },
+    async "stars: sign in, vote, change, sort, remove"(page) {
+        const filled = () => page.locator("#rating .rating-choices label.on").count();
+        const said = text => page.waitForFunction(t => document.getElementById("rating-status").textContent.startsWith(t), text);
+        await page.setExtraHTTPHeaders({ "X-Forwarded-For": "203.0.113.9" }); // (another visitor: sign-ins are limited)
+        await page.goto(site + "/mods/gt4r/mod-8");
+        await page.locator("#rating-login").click();
+        await signIn(page, "boss");
+        await page.waitForFunction(() => !document.getElementById("rating-stars").disabled);
+        assert.match(await page.locator("#rating-average").textContent(), /Not rated yet/);
+        await page.locator("#rating-stars label").nth(3).click();
+        await said("Saved");
+        assert.match(await page.locator("#rating-average").textContent(), /4 · 1 vote$/);
+        assert.equal(await filled(), 4);
+        // The arrows only choose; Enter saves.
+        await page.keyboard.press("ArrowRight");
+        await said("Press Enter");
+        assert.equal(await filled(), 5);
+        assert.match(await page.locator("#rating-average").textContent(), /4 · 1 vote$/);
+        await page.keyboard.press("Enter");
+        await said("Saved");
+        assert.match(await page.locator("#rating-average").textContent(), /5 · 1 vote$/);
+        await page.reload();
+        await page.waitForFunction(() => !document.getElementById("rating-stars").disabled);
+        assert.equal(await filled(), 5);
+        assert.match(await page.locator("#rating-average").textContent(), /5 · 1 vote$/);
+        await page.goto(site + "/mod-manager");
+        await page.locator("#catalog-sort select").selectOption("rated");
+        await page.waitForURL("**/mod-manager?sort=rated");
+        await page.waitForFunction(() => document.querySelector("#catalog-results h3 a").textContent === "Ferrari F40 8");
+        assert.equal(await page.locator("#catalog-results article").first().locator(".stars").getAttribute("aria-label"), "5 out of 5 stars");
+        assert.match(await page.locator("#catalog-results article").nth(1).textContent(), /Not rated yet/);
+        await page.goto(site + "/mods/gt4r/mod-8");
+        await page.locator("#rating-remove").click();
+        await said("Your rating was removed");
+        assert.equal(await filled(), 0);
+        await page.locator("#logout-button").click();
+        await page.locator("#rating-login").waitFor();
+        assert(!await page.locator("#rating-stars").isVisible());
+        // Nobody rates their own mod.
+        await page.locator("#rating-login").click();
+        await signIn(page, "driver");
+        await said("You cannot rate your own mod");
+        assert(await page.locator("#rating-stars").isDisabled());
+        await page.locator("#logout-button").click();
+    },
     async "filters are steps and links"(page) {
         await page.goto(site + "/mod-manager");
         await page.locator("#catalog-filters a", { hasText: "Cars" }).click();

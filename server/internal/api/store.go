@@ -14,7 +14,12 @@ func (a *DownloadAPI) store(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Unknown game")
 		return
 	}
-	mods, err := database.StoreMods(r.Context(), a.DB, game)
+	sort := r.URL.Query().Get("sort")
+	if !database.KnownSort(sort) {
+		fail(w, 400, "Invalid catalog order")
+		return
+	}
+	mods, err := database.StoreMods(r.Context(), a.DB, game, sort)
 	if err != nil {
 		fail(w, 500, "Could not load mods")
 		return

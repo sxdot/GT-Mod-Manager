@@ -128,10 +128,12 @@ func TestCatalogViewComesFromAddress(t *testing.T) {
 
 func TestCatalogSort(t *testing.T) {
 	var user *database.User
-	get := catalogTestSite(t, &user, `INSERT INTO mod_downloads(mod_id,downloads) VALUES(7,5),(90,30),(121,12)`)
+	get := catalogTestSite(t, &user, `INSERT INTO mod_downloads(mod_id,downloads) VALUES(7,5),(90,30),(121,12)`,
+		`INSERT INTO mod_ratings(mod_id,voter,stars) VALUES(40,'user:1',4),(40,'user:2',5),(40,'user:3',4),(40,'user:4',5),(30,'user:1',5)`)
 	for sort, want := range map[string][]string{
 		"":              {"121", "120", "119"},
-		"?sort=popular": {"90", "121", "7", "120"}, // equal downloads: newest first
+		"?sort=popular": {"90", "121", "7", "120"},  // equal downloads: newest first
+		"?sort=rated":   {"40", "30", "121", "120"}, // four 4.5s before one 5, then those without votes
 		"?sort=name":    {"121", "1", "10", "100"},
 		"?sort=oldest":  {"1", "2", "3"},
 	} {
@@ -142,6 +144,12 @@ func TestCatalogSort(t *testing.T) {
 				t.Fatalf("%q: mod %s is not in its place", sort, id)
 			}
 			last = at
+		}
+	}
+	rated := get("/mod-manager?sort=rated", 200)
+	for _, text := range []string{`aria-label="4.5 out of 5 stars"><span style="width: 90%">`, "4.5 &middot; 4 votes", "5 &middot; 1 vote<", "Not rated yet", "Highest rated modifications"} {
+		if !strings.Contains(rated, text) {
+			t.Fatalf("page has no %q", text)
 		}
 	}
 	page := get("/mod-manager?category=cars&sort=popular", 200) // filters and Load more keep the order

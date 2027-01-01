@@ -24,6 +24,7 @@ type catalogSort struct{ Value, Label string }
 
 var catalogSorts = []catalogSort{
 	{"", "Newest"},
+	{database.SortRated, "Highest rated"},
 	{database.SortPopular, "Most popular"},
 	{database.SortName, "Name (A–Z)"},
 	{database.SortOldest, "Oldest"},
@@ -168,6 +169,8 @@ func (v catalogView) Title() string {
 		return "GT4 R-Spec modifications"
 	}
 	switch v.Sort {
+	case database.SortRated:
+		return "Highest rated modifications"
 	case database.SortPopular:
 		return "Most popular modifications"
 	case database.SortName, database.SortOldest:

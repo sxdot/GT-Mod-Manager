@@ -59,12 +59,17 @@ type StoreMod struct {
 	Downloads     int64  `json:"downloads"`
 	Pictures      int    `json:"pictures"`
 	Updated       string `json:"updated"` // when the version was uploaded, UTC
+	Rating
 	// The version's folders (modfolders.Folder); left out until its archive was looked into.
 	Folders json.RawMessage `json:"folders,omitempty"`
 }
 
-// StoreMods returns every public mod of a game, newest first.
-func StoreMods(ctx context.Context, db *sql.DB, game string) ([]StoreMod, error) {
+// StoreMods returns every public mod of a game in the order of sort (SortRated ...), newest first without one.
+func StoreMods(ctx context.Context, db *sql.DB, game, sort string) ([]StoreMod, error) {
+	order, ok := catalogOrders[sort]
+	if !ok {
+		order = "v.id DESC"
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT m.id, v.id, m.slug, m.name, m.game, m.category, COALESCE(c.label, m.category),
 		       gtmods_collection(m.name), gtmods_make(m.name), u.username, v.version, v.size_bytes, v.sha256,
@@ -72,7 +77,7 @@ func StoreMods(ctx context.Context, db *sql.DB, game string) ([]StoreMod, error)
 		       COALESCE((SELECT n.downloads FROM mod_downloads n WHERE n.mod_id = m.id), 0),
 		       (SELECT COUNT(*) FROM version_pictures p WHERE p.version_id = v.id),
 		       COALESCE(strftime('%Y-%m-%dT%H:%M:%SZ', v.created_at), ''),
-		       COALESCE(f.folders, '')
+		       COALESCE(f.folders, ''), `+ratingColumns+`
 		FROM mods m
 		JOIN users u ON u.id = m.user_id
 		JOIN mod_versions v ON v.id = (SELECT MAX(n.id) FROM mod_versions n WHERE n.mod_id = m.id AND n.status = 'approved')
@@ -81,7 +86,7 @@ func StoreMods(ctx context.Context, db *sql.DB, game string) ([]StoreMod, error)
 		LEFT JOIN version_folders f ON f.version_id = v.id
 		WHERE m.game = ? AND m.status = 'approved'
 		  AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id = m.id AND e.hidden = 1)
-		ORDER BY v.id DESC`, game)
+		ORDER BY `+order, game)
 	if err != nil {
 		return nil, err
 	}
@@ -90,13 +95,15 @@ func StoreMods(ctx context.Context, db *sql.DB, game string) ([]StoreMod, error)
 	for rows.Next() {
 		var m StoreMod
 		var folders string
+		var votes, stars int64
 		if err := rows.Scan(&m.ModID, &m.ID, &m.Slug, &m.Name, &m.Game, &m.Category, &m.CategoryLabel, &m.Collection, &m.Make,
-			&m.Author, &m.Version, &m.Size, &m.SHA256, &m.PCSX2, &m.IncludesDumps, &m.Downloads, &m.Pictures, &m.Updated, &folders); err != nil {
+			&m.Author, &m.Version, &m.Size, &m.SHA256, &m.PCSX2, &m.IncludesDumps, &m.Downloads, &m.Pictures, &m.Updated, &folders, &votes, &stars); err != nil {
 			return nil, err
 		}
 		if folders != "" {
 			m.Folders = json.RawMessage(folders)
 		}
+		m.Rating = newRating(votes, stars)
 		m.MakeLabel = MakeLabel(m.Make)
 		mods = append(mods, m)
 	}

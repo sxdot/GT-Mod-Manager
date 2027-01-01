@@ -14,6 +14,7 @@
         <div>
             <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a></h3>
             <p>{{.CategoryLabel}}</p>
+            <p class="mod-rating">{{template "stars" .Rating}}</p>
         </div>
     </article>
     {{end}}
@@ -23,6 +24,7 @@
         <h3><a href="/mods/{{.Game}}/{{.Slug}}">{{.Name}}</a> {{.Version}}</h3>
         <p>{{gameName .Game}} &middot; {{.CategoryLabel}}{{if .MakeLabel}} &middot; {{.MakeLabel}}{{end}}{{if .PCSX2}} &middot; PCSX2 texture pack{{end}}</p>
         {{if .Description}}<p>{{.Description}}</p>{{end}}
+        <p class="mod-rating">{{template "stars" .Rating}}</p>
         <p class="mod-downloads">Downloads since 12/26/2026: {{.Downloads}}</p>
         <a href="/api/v1/versions/{{.ID}}/download">Download ZIP</a>
     </article>

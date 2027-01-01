@@ -190,6 +190,7 @@ func main() {
 		log.Println("Archives in R2 enabled")
 	}
 	downloads.RegisterRoutes(mux)
+	(&api.RatingAPI{Auth: authAPI}).RegisterRoutes(mux)
 	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir, Remote: downloads.Remote}
 	packages.RegisterRoutes(mux)
 	go packages.Run(context.Background(), 2*time.Minute)
