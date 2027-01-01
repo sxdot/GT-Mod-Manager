@@ -153,6 +153,30 @@ func TestCatalogSort(t *testing.T) {
 	}
 }
 
+// The sidebar's count beside a make is the number of mods its link lists.
+func TestMakeCountsMatchTheList(t *testing.T) {
+	var user *database.User
+	get := catalogTestSite(t, &user, `INSERT INTO mods(id,slug,name,game,category) VALUES
+			(201,'a','Audi TT','gt3r','cars'),(202,'b','Audi TT','gt4r','cars'),(203,'c','Audi R8','gt4r','cars'),
+			(204,'d','Audi S4 (GT4 Rebadged)','gt4r','cars')`,
+		`INSERT INTO mod_versions(id,mod_id) SELECT id,id FROM mods WHERE id > 200`)
+	for query, want := range map[string]int{
+		"category=cars": 3, "category=cars&game=gt4r": 2, "category=cars&game=gt3r": 1, "category=cars&game=gt4r&q=tt": 1,
+		"category=cars&q=nothing-like-this": 0, "collection=gt4-rebadged&game=gt4r": 1, "collection=gt4-rebadged&game=gt3r": 0,
+	} {
+		page := get("/mod-manager/results?make=audi&"+query, 200)
+		if !strings.Contains(page, fmt.Sprintf(`>Audi <span class="count">%d</span>`, want)) {
+			t.Errorf("%s: the sidebar does not say %d", query, want)
+		}
+		if n := strings.Count(page, "<article "); n != want {
+			t.Errorf("%s: %d mods listed, not %d", query, n, want)
+		}
+	}
+	if strings.Contains(get("/mod-manager/results?category=cars&game=gt3r", 200), ">Nissan <") {
+		t.Error("a make without mods for the game is in the sidebar")
+	}
+}
+
 func TestByUser(t *testing.T) {
 	var user *database.User
 	get := catalogTestSite(t, &user, `UPDATE mods SET user_id=2 WHERE id IN (3,121);

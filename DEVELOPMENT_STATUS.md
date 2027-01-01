@@ -7,6 +7,7 @@
   `gt4r`, the addresses and the API are unchanged. Races and lobbies still name the game they are held in.
 - Discover: Sort by Newest, Most popular (downloads since December 26), Name or Oldest (`sort=popular|name|oldest`). The list
   says "Showing 50 of 412 mods", and Load more is a full-width button. After 1000 mods it continues with `skip=` (was `before=`).
+- The counts beside the makes follow the chosen game and the search, so they match the list. Before, they were of both games.
 
 ## December 31, 2026: popular mods in Cloudflare R2
 

@@ -124,32 +124,34 @@ func groupCounts(ctx context.Context, db *sql.DB, fn, where string, args ...any)
 	return counts, rows.Err()
 }
 
-// CarMakes returns the makes of public Cars mods outside any collection, alphabetically.
-func CarMakes(ctx context.Context, db *sql.DB) ([]Make, error) {
-	return makes(ctx, db, `m.category = 'cars' AND gtmods_collection(m.name) = ''`)
+// CarMakes returns the makes of public Cars mods outside any collection, alphabetically. The counts are of the mods that
+// the filter's game and search let through, as the catalog lists them; the filter's own make is there even without any.
+func CarMakes(ctx context.Context, db *sql.DB, f CatalogFilter) ([]Make, error) {
+	return makes(ctx, db, f, `m.category = 'cars' AND gtmods_collection(m.name) = ''`)
 }
 
-// CollectionMakes returns the makes of public mods in a collection, alphabetically.
-func CollectionMakes(ctx context.Context, db *sql.DB, collection string) ([]Make, error) {
-	return makes(ctx, db, `gtmods_collection(m.name) = ?`, collection)
+// CollectionMakes returns the makes of public mods in a collection, counted like CarMakes.
+func CollectionMakes(ctx context.Context, db *sql.DB, f CatalogFilter, collection string) ([]Make, error) {
+	return makes(ctx, db, f, `gtmods_collection(m.name) = ?`, collection)
 }
 
-func makes(ctx context.Context, db *sql.DB, where string, args ...any) ([]Make, error) {
-	counts, err := groupCounts(ctx, db, "gtmods_make", where, args...)
+func makes(ctx context.Context, db *sql.DB, f CatalogFilter, where string, args ...any) ([]Make, error) {
+	where += ` AND (? = '' OR m.game = ?) AND (? = '' OR instr(lower(m.name || ' ' || m.description), lower(?)) > 0)`
+	counts, err := groupCounts(ctx, db, "gtmods_make", where, append(args, f.Game, f.Game, f.Search, f.Search)...)
 	if err != nil {
 		return nil, err
 	}
 	out := []Make{}
 	for _, rule := range makeRules {
-		if n := counts[rule.Slug]; n > 0 {
+		if n := counts[rule.Slug]; n > 0 || rule.Slug == f.Make {
 			out = append(out, Make{Slug: rule.Slug, Label: rule.Label, ModCount: n})
 		}
 	}
 	return out, nil
 }
 
-// Collections returns the collections that have public mods.
-func Collections(ctx context.Context, db *sql.DB) ([]Collection, error) {
+// Collections returns the collections that have public mods, with their makes counted like CarMakes.
+func Collections(ctx context.Context, db *sql.DB, f CatalogFilter) ([]Collection, error) {
 	counts, err := groupCounts(ctx, db, "gtmods_collection", "1")
 	if err != nil {
 		return nil, err
@@ -157,7 +159,7 @@ func Collections(ctx context.Context, db *sql.DB) ([]Collection, error) {
 	out := []Collection{}
 	if n := counts[RebadgedCollection]; n > 0 {
 		c := Collection{Slug: RebadgedCollection, Label: "GT4 Rebadged", ModCount: n}
-		if c.Makes, err = CollectionMakes(ctx, db, c.Slug); err != nil {
+		if c.Makes, err = CollectionMakes(ctx, db, f, c.Slug); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

@@ -105,12 +105,12 @@ func (a *CMSAPI) catalogFilters(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Could not load categories")
 		return
 	}
-	carMakes, err := database.CarMakes(r.Context(), a.Auth.DB)
+	carMakes, err := database.CarMakes(r.Context(), a.Auth.DB, database.CatalogFilter{})
 	if err != nil {
 		fail(w, 500, "Could not load makes")
 		return
 	}
-	collections, err := database.Collections(r.Context(), a.Auth.DB)
+	collections, err := database.Collections(r.Context(), a.Auth.DB, database.CatalogFilter{})
 	if err != nil {
 		fail(w, 500, "Could not load collections")
 		return

@@ -214,10 +214,10 @@ func loadCatalogPage(w http.ResponseWriter, r *http.Request, db *sql.DB) (homePa
 		http.Error(w, "Unable to load categories", http.StatusInternalServerError)
 		return page, false
 	}
-	if page.CarMakes, err = database.CarMakes(r.Context(), db); err != nil {
+	if page.CarMakes, err = database.CarMakes(r.Context(), db, page.View.CatalogFilter); err != nil {
 		log.Printf("Load makes: %v", err)
 	}
-	if page.Collections, err = database.Collections(r.Context(), db); err != nil {
+	if page.Collections, err = database.Collections(r.Context(), db, page.View.CatalogFilter); err != nil {
 		log.Printf("Load collections: %v", err)
 	}
 	total := 0
