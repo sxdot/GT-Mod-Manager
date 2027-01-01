@@ -543,8 +543,6 @@ button:disabled {
 #catalog-sort { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; white-space: nowrap; }
 #catalog-sort select { min-height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
 .game-works { font-size: 14px; }
-.game-footnote { color: var(--muted); font-size: 12px; }
-.filter-footnote { margin: 4px 16px 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 
 .catalog-more:hover {
     background: var(--surface-hover);
@@ -1181,7 +1179,7 @@ dialog .checkbox-label input {
 /* The Discover page while the visitor searches or filters: a small banner, so the list starts near the top. */
 .layout > main { overflow-anchor: none; }
 .narrowed .hero-home { display: block; padding: 12px 20px; }
-.narrowed :is(.eyebrow, .hero-copy > p, .hero-support, .hero-donors, .game-number, .game-description, .game-footnote) { display: none; }
+.narrowed :is(.eyebrow, .hero-copy > p, .hero-support, .hero-donors, .game-number, .game-description) { display: none; }
 .narrowed .hero-title-row { margin: 0; }
 .narrowed .hero-home h1 { margin: 0 auto 0 0; font-size: 20px; }
 .narrowed .games { gap: 12px; margin: 12px 0 16px; }
