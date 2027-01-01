@@ -439,6 +439,18 @@ uploadDialog.addEventListener("cancel", event => {
     }
 });
 
+// Says what happens next, once the server has accepted the upload. Trusted uploaders' mods are published at once.
+const uploadDone = document.getElementById("upload-done-dialog");
+function showUploadDone(published, update) {
+    document.getElementById("upload-done-title").textContent = published ? "Your mod is live" : "Waiting for approval of your mod";
+    document.getElementById("upload-done-text").textContent = published ?
+        "It is on the website now." :
+        "Your upload has arrived. It will show on the website once it has been approved.";
+    document.getElementById("upload-done-updates").hidden = update;
+    uploadDone.showModal();
+}
+document.getElementById("upload-done-close").addEventListener("click", () => uploadDone.close());
+
 uploadForm.addEventListener("submit", event => {
     event.preventDefault();
     if (activeUpload) return;
@@ -493,6 +505,8 @@ uploadForm.addEventListener("submit", event => {
                 "Published. Your mod is now on the website." :
                 "Submitted for administrator approval.";
             uploadForm.dispatchEvent(new Event("uploaded"));
+            uploadDialog.close();
+            showUploadDone(request.response?.status === "approved", Boolean(uploadTarget));
         } else {
             uploadStatus.textContent = "";
             uploadError.textContent = request.response?.error || "The server could not accept the upload.";

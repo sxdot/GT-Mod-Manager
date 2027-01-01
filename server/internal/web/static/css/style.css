@@ -322,6 +322,8 @@ dialog input {
     width: 100%;
 }
 
+.dialog-actions .button-link { align-self: center; margin-right: auto; color: #a7c4ff; }
+
 .dialog-actions {
     display: flex;
     justify-content: flex-end;

@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { crc32 } from "node:zlib";
 import { chromium } from "playwright-core";
 
 const password = "browser-test-password";
@@ -26,7 +27,7 @@ async function startSite(binary) {
         stdio: ["ignore", "ignore", "inherit"],
         env: {
             PATH: process.env.PATH, LISTEN_ADDR: `127.0.0.1:${port}`, PUBLIC_URL: site, DATA_DIR: dir, DATABASE_PATH: database,
-            ENABLE_UPLOADS: "true", MIN_FREE_BYTES: "1", ALLOW_REGISTRATION: "true", ANALYTICS_GEOIP: "off",
+            ENABLE_UPLOADS: "true", MIN_FREE_BYTES: "1", ALLOW_REGISTRATION: "true", ANALYTICS_GEOIP: "off", AUTO_APPROVE_USERS: "boss",
         },
     });
     for (let attempt = 0; ; attempt++) {
@@ -58,6 +59,26 @@ async function startSite(binary) {
     for (let i = 1; i <= 12; i++) race.run(i, `Test race ${i}`, Math.floor(Date.now() / 1000) + i * 86400);
     db.exec("COMMIT");
     db.close();
+}
+
+// A ZIP archive with one uncompressed file.
+function zip(name, text) {
+    const data = Buffer.from(text), path = Buffer.from(name);
+    const fields = Buffer.alloc(26); // version, flags, method, time, date, checksum, sizes, lengths
+    fields.writeUInt16LE(20, 0);
+    fields.writeUInt16LE(0x5c21, 8);
+    fields.writeUInt32LE(crc32(data), 10);
+    fields.writeUInt32LE(data.length, 14);
+    fields.writeUInt32LE(data.length, 18);
+    fields.writeUInt16LE(path.length, 22);
+    const local = Buffer.concat([Buffer.from("PK\x03\x04"), fields, path, data]);
+    const central = Buffer.concat([Buffer.from("PK\x01\x02"), Buffer.from([20, 0]), fields, Buffer.alloc(14), path]);
+    const end = Buffer.alloc(18);
+    end.writeUInt16LE(1, 4);
+    end.writeUInt16LE(1, 6);
+    end.writeUInt32LE(central.length, 8);
+    end.writeUInt32LE(local.length, 12);
+    return Buffer.concat([local, central, Buffer.from("PK\x05\x06"), end]);
 }
 
 const executablePath = process.env.CHROME;
@@ -488,6 +509,36 @@ const accountTests = {
         await page.goto(site + "/admin/analytics");
         await page.locator("#download-recent").getByText("Finished").first().waitFor();
         await page.locator("#download-recent").getByText("Refused").first().waitFor();
+    },
+    async "what happens after an upload"(page) {
+        const upload = async version => {
+            await page.locator("#mod-version").fill(version);
+            await page.locator("#mod-archive").setInputFiles({ name: "a.zip", mimeType: "application/zip", buffer: zip("car/readme.txt", "hello " + version) });
+            await page.locator("#upload-submit").click();
+            await page.locator("#upload-done-dialog[open]").waitFor();
+            assert(!await page.locator("#upload-dialog").isVisible());
+        };
+        const done = page.locator("#upload-done-dialog");
+        for (const [username, title] of [["boss", "Your mod is live"], ["driver", "Waiting for approval of your mod"]]) {
+            await page.goto(site + "/mod-manager"); // (boss, who is trusted, is signed in)
+            if (username === "driver") {
+                await page.locator("#logout-button").click();
+                await page.locator("#login-button").click();
+                await signIn(page, username);
+            }
+            await page.locator("#upload-button").click();
+            await page.locator("#mod-name").fill("Upload by " + username);
+            await page.locator("#mod-slug").fill("upload-by-" + username);
+            await upload("1.0");
+            assert.equal(await page.locator("#upload-done-title").textContent(), title);
+            await done.getByText("Do NOT make another upload for the same car on the same game.").waitFor();
+            await done.getByRole("button", { name: "OK" }).click();
+            await done.waitFor({ state: "hidden" });
+        }
+        await page.goto(site + "/mod-manager/submissions");
+        await page.locator("#submissions-list article").first().getByRole("button", { name: "Upload new version" }).click();
+        await upload("1.1");
+        assert(!await page.locator("#upload-done-updates").isVisible());
     },
 };
 

@@ -4,6 +4,8 @@
 
 - Popular mods can be spread over several R2 buckets, also of different Cloudflare accounts (`R2_2_*` settings, new column
   `remote_archives.bucket`). See `docs/r2.md`.
+- After an upload a dialog says that the mod waits for approval (or is live, for trusted uploaders) and that updates belong in
+  My submissions, not in another upload.
 
 ## December 31, 2026: GT4 R-Spec name, sorting, how many mods are listed
 
