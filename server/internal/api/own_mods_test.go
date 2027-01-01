@@ -219,7 +219,9 @@ func TestOwnersEditAndDeleteTheirMods(t *testing.T) {
 	send("DELETE", mod, owner, origin, `{"name":"New name","revision":3,"versions":2}`, nil, 409)
 	send("DELETE", mod, owner, origin, `{"name":"New name","revision":8,"versions":1}`, nil, 409)
 	send("DELETE", "/api/v1/me/mods/2", owner, origin, `{"name":"Theirs","revision":0,"versions":1}`, nil, 404)
+	checkBuckets := inTwoBuckets(t, db, "mods/upload-1.zip", "mods/upload-2.zip", "mods/upload-3.zip")
 	send("DELETE", mod, owner, origin, good, nil, 200)
+	checkBuckets("mods/upload-3.zip")
 	send("GET", path, owner, origin, "", nil, 404)
 	if got := files(); got != "upload-3.zip" {
 		t.Fatal(got)

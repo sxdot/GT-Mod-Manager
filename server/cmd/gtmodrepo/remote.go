@@ -19,8 +19,40 @@ import (
 	"gtmodmanager/server/internal/storage"
 )
 
-func openR2() (*storage.R2, error) {
-	return storage.NewR2(os.Getenv("R2_ENDPOINT"), os.Getenv("R2_BUCKET"), os.Getenv("R2_ACCESS_KEY_ID"), os.Getenv("R2_SECRET_ACCESS_KEY"))
+// bucketPrefixes begin the names of each bucket's settings. The database knows the buckets by their place here.
+var bucketPrefixes = []string{"R2_", "R2_2_", "R2_3_"}
+
+// openR2 opens the buckets that are set up: none, the first, the first two and so on.
+func openR2() (storage.Buckets, error) {
+	var buckets storage.Buckets
+	for i, prefix := range bucketPrefixes {
+		remote, err := storage.NewR2(os.Getenv(prefix+"ENDPOINT"), os.Getenv(prefix+"BUCKET"), os.Getenv(prefix+"ACCESS_KEY_ID"), os.Getenv(prefix+"SECRET_ACCESS_KEY"))
+		if err != nil {
+			return nil, fmt.Errorf("bucket %d (%s*): %w", i+1, prefix, err)
+		}
+		if remote == nil {
+			continue
+		}
+		if len(buckets) != i {
+			return nil, fmt.Errorf("bucket %d is set up, but not the one before it", i+1)
+		}
+		buckets = append(buckets, remote)
+	}
+	return buckets, nil
+}
+
+// bucketLimits gives how many bytes each bucket may hold.
+func bucketLimits(buckets storage.Buckets) ([]int64, error) {
+	var limits []int64
+	for i := range buckets {
+		name := bucketPrefixes[i] + "MAX_BYTES"
+		limit, err := strconv.ParseInt(env(name, "9500000000"), 10, 64)
+		if err != nil || limit < 0 {
+			return nil, errors.New("invalid " + name)
+		}
+		limits = append(limits, limit)
+	}
+	return limits, nil
 }
 
 // remoteCommand runs check-r2, move-to-r2, move-from-r2 and balance-r2. The server may run meanwhile.
@@ -34,22 +66,28 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 	if flags.NArg() > 0 || *count < 0 {
 		return fmt.Errorf("usage: gtmodrepo %s [--apply] [--count N]", name)
 	}
-	remote, err := openR2()
+	remotes, err := openR2()
 	if err != nil {
 		return err
 	}
-	if remote == nil {
+	if len(remotes) == 0 {
 		return errors.New("R2 is not set up: R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if name == "check-r2" {
-		return checkR2(ctx, remote)
+		for i, remote := range remotes {
+			fmt.Printf("Bucket %d: ", i+1)
+			if err := checkR2(ctx, remote); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 
-	limit, err := strconv.ParseInt(env("R2_MAX_BYTES", "9500000000"), 10, 64)
-	if err != nil || limit < 0 {
-		return errors.New("invalid R2_MAX_BYTES")
+	limits, err := bucketLimits(remotes)
+	if err != nil {
+		return err
 	}
 	var archives []database.RemoteArchive
 	move := api.MoveFromRemote
@@ -62,16 +100,16 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 				return err
 			}
 		}
-		out, in, err := api.BalanceRemotes(ctx, db, limit)
+		out, in, err := api.BalanceRemotes(ctx, db, limits)
 		if err != nil {
 			return err
 		}
 		fmt.Println("Back to the disk:")
-		if err := moveAll(ctx, db, dataDir, remote, api.MoveFromRemote, out, *apply); err != nil {
+		if err := moveAll(ctx, db, dataDir, remotes, api.MoveFromRemote, out, *apply); err != nil {
 			return err
 		}
 		fmt.Println("To R2:")
-		return moveAll(ctx, db, dataDir, remote, api.MoveToRemote, in, *apply)
+		return moveAll(ctx, db, dataDir, remotes, api.MoveToRemote, in, *apply)
 	}
 	if name == "move-to-r2" {
 		if *apply {
@@ -79,11 +117,13 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 				return err
 			}
 		}
-		var used int64
-		if archives, used, err = api.ChooseRemotes(ctx, db, limit); err != nil {
+		var used []int64
+		if archives, used, err = api.ChooseRemotes(ctx, db, limits); err != nil {
 			return err
 		}
-		fmt.Printf("In R2: %.2f of %.2f GB\n", float64(used)/1e9, float64(limit)/1e9)
+		for i, limit := range limits {
+			fmt.Printf("In bucket %d: %.2f of %.2f GB\n", i+1, float64(used[i])/1e9, float64(limit)/1e9)
+		}
 		move = api.MoveToRemote
 	} else if archives, err = database.MovedArchives(ctx, db); err != nil {
 		return err
@@ -91,24 +131,24 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 	if *count > 0 && len(archives) > *count {
 		archives = archives[:*count]
 	}
-	return moveAll(ctx, db, dataDir, remote, move, archives, *apply)
+	return moveAll(ctx, db, dataDir, remotes, move, archives, *apply)
 }
 
-type moveFunc func(context.Context, *sql.DB, string, *storage.R2, database.RemoteArchive) error
+type moveFunc func(context.Context, *sql.DB, string, storage.Buckets, database.RemoteArchive) error
 
-func moveAll(ctx context.Context, db *sql.DB, dataDir string, remote *storage.R2, move moveFunc, archives []database.RemoteArchive, apply bool) error {
+func moveAll(ctx context.Context, db *sql.DB, dataDir string, remotes storage.Buckets, move moveFunc, archives []database.RemoteArchive, apply bool) error {
 	var done int
 	var total int64
 	for _, a := range archives {
 		if apply {
-			if err := move(ctx, db, dataDir, remote, a); err != nil {
+			if err := move(ctx, db, dataDir, remotes, a); err != nil {
 				fmt.Printf("%d archives moved, %.2f GB; it stopped early, run it again to go on\n", done, float64(total)/1e9)
 				return fmt.Errorf("%s %s: %w", a.Name, a.Version, err)
 			}
 		}
 		done++
 		total += a.Size
-		fmt.Printf("%6d %-4s %5d addresses %9.1f MB  %s %s\n", a.VersionID, a.Game, a.Addresses, float64(a.Size)/1e6, a.Name, a.Version)
+		fmt.Printf("%6d %-4s bucket %d %5d addresses %9.1f MB  %s %s\n", a.VersionID, a.Game, a.Bucket, a.Addresses, float64(a.Size)/1e6, a.Name, a.Version)
 	}
 	verb := "would be moved (run with --apply to move them)"
 	if apply {
@@ -136,7 +176,7 @@ func checkR2(ctx context.Context, remote *storage.R2) error {
 		}
 	}
 	if err = errors.Join(err, remote.Delete(ctx, key)); err == nil {
-		fmt.Println("R2 works: stored, read and deleted a test object")
+		fmt.Println("it works: stored, read and deleted a test object")
 	}
 	return err
 }

@@ -11,20 +11,31 @@ import (
 // remote_car_layouts: where in such an archive the cars for online races are (carpackage.Layout), by their packages' names.
 const RemoteArchivesSchema = `
 CREATE TABLE IF NOT EXISTS remote_archives (
- storage_path TEXT PRIMARY KEY, size_bytes INTEGER NOT NULL, moved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+ storage_path TEXT PRIMARY KEY, size_bytes INTEGER NOT NULL, moved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ bucket INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS remote_car_layouts (
  storage_path TEXT NOT NULL, sha256 TEXT NOT NULL, layout TEXT NOT NULL, PRIMARY KEY(storage_path, sha256)
 );
 `
 
-func IsRemoteArchive(ctx context.Context, db *sql.DB, key string, size int64) (bool, error) {
-	var one int
-	err := db.QueryRowContext(ctx, `SELECT 1 FROM remote_archives WHERE storage_path=? AND size_bytes=?`, key, size).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+// MigrateRemoteArchives adds the bucket's number to a table from when there was one bucket.
+func MigrateRemoteArchives(ctx context.Context, db *sql.DB) error {
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('remote_archives') WHERE name='bucket'`).Scan(&n); err != nil || n > 0 {
+		return err
 	}
-	return err == nil, err
+	_, err := db.ExecContext(ctx, `ALTER TABLE remote_archives ADD COLUMN bucket INTEGER NOT NULL DEFAULT 1`)
+	return err
+}
+
+// RemoteBucket gives the number of the bucket an archive is in, or 0 when it is in none.
+func RemoteBucket(ctx context.Context, db *sql.DB, key string, size int64) (bucket int, err error) {
+	err = db.QueryRowContext(ctx, `SELECT bucket FROM remote_archives WHERE storage_path=? AND size_bytes=?`, key, size).Scan(&bucket)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return bucket, err
 }
 
 // RemoteArchive is an archive that is in R2 or could be.
@@ -32,7 +43,7 @@ type RemoteArchive struct {
 	StoredArchive
 	SHA256, Name, Version, Game string
 	Addresses                   int64 // how many addresses downloaded it, in the time the download log covers
-	Remote                      bool  // it is in R2
+	Bucket                      int   // the R2 bucket it is in, or is to go to; 0: on the disk
 }
 
 func remoteArchives(ctx context.Context, db *sql.DB, query string) ([]RemoteArchive, error) {
@@ -44,7 +55,7 @@ func remoteArchives(ctx context.Context, db *sql.DB, query string) ([]RemoteArch
 	var out []RemoteArchive
 	for rows.Next() {
 		var a RemoteArchive
-		if err := rows.Scan(&a.VersionID, &a.Path, &a.Size, &a.SHA256, &a.Name, &a.Version, &a.Game, &a.Addresses, &a.Remote); err != nil {
+		if err := rows.Scan(&a.VersionID, &a.Path, &a.Size, &a.SHA256, &a.Name, &a.Version, &a.Game, &a.Addresses, &a.Bucket); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -59,7 +70,7 @@ func RankedArchives(ctx context.Context, db *sql.DB) ([]RemoteArchive, error) {
  WITH popular AS (SELECT version_id, COUNT(DISTINCT ip) AS addresses FROM download_log
   WHERE kind='mod' AND result<>'refused' GROUP BY version_id)
  SELECT v.id, v.storage_path, v.size_bytes, v.sha256, m.name, v.version, m.game, COALESCE(p.addresses,0),
-  EXISTS(SELECT 1 FROM remote_archives r WHERE r.storage_path=v.storage_path) FROM mods m
+  COALESCE((SELECT r.bucket FROM remote_archives r WHERE r.storage_path=v.storage_path),0) FROM mods m
  JOIN mod_versions v ON v.id=(SELECT MAX(n.id) FROM mod_versions n WHERE n.mod_id=m.id AND n.status='approved')
  LEFT JOIN popular p ON p.version_id=v.id
  WHERE m.status='approved' AND NOT EXISTS(SELECT 1 FROM mod_editor_state e WHERE e.mod_id=m.id AND e.hidden=1)
@@ -70,17 +81,17 @@ func RankedArchives(ctx context.Context, db *sql.DB) ([]RemoteArchive, error) {
 
 // MovedArchives gives the archives in R2 whose versions still exist.
 func MovedArchives(ctx context.Context, db *sql.DB) ([]RemoteArchive, error) {
-	return remoteArchives(ctx, db, `SELECT v.id, v.storage_path, v.size_bytes, v.sha256, m.name, v.version, m.game, 0, 1
+	return remoteArchives(ctx, db, `SELECT v.id, v.storage_path, v.size_bytes, v.sha256, m.name, v.version, m.game, 0, r.bucket
  FROM remote_archives r JOIN mod_versions v ON v.storage_path=r.storage_path JOIN mods m ON m.id=v.mod_id ORDER BY v.id`)
 }
 
-// RemoteBytes is how much is in R2, with what is still to be removed there.
-func RemoteBytes(ctx context.Context, db *sql.DB) (total int64, err error) {
-	err = db.QueryRowContext(ctx, `SELECT COALESCE(SUM(size_bytes),0) FROM remote_archives`).Scan(&total)
+// RemoteBytes is how much is in a bucket, with what is still to be removed there.
+func RemoteBytes(ctx context.Context, db *sql.DB, bucket int) (total int64, err error) {
+	err = db.QueryRowContext(ctx, `SELECT COALESCE(SUM(size_bytes),0) FROM remote_archives WHERE bucket=?`, bucket).Scan(&total)
 	return total, err
 }
 
-// AddRemoteArchive notes that an archive is in R2, and the layouts of its cars by their names. It says false when its
+// AddRemoteArchive notes that an archive is in its R2 bucket, and the layouts of its cars by their names. It says false when its
 // version was deleted in the meantime.
 func AddRemoteArchive(ctx context.Context, db *sql.DB, a RemoteArchive, layouts map[string]string) (bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
@@ -88,8 +99,8 @@ func AddRemoteArchive(ctx context.Context, db *sql.DB, a RemoteArchive, layouts 
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO remote_archives(storage_path,size_bytes)
- SELECT storage_path, size_bytes FROM mod_versions WHERE id=? AND storage_path=? AND size_bytes=?`, a.VersionID, a.Path, a.Size)
+	res, err := tx.ExecContext(ctx, `INSERT INTO remote_archives(storage_path,size_bytes,bucket)
+ SELECT storage_path, size_bytes, ? FROM mod_versions WHERE id=? AND storage_path=? AND size_bytes=?`, a.Bucket, a.VersionID, a.Path, a.Size)
 	if err != nil {
 		return false, err
 	}
@@ -104,10 +115,11 @@ func AddRemoteArchive(ctx context.Context, db *sql.DB, a RemoteArchive, layouts 
 	return true, tx.Commit()
 }
 
-// RemoteCarLayout gives the layout of a car in an archive in R2.
-func RemoteCarLayout(ctx context.Context, db *sql.DB, key, sha string) (layout string, err error) {
-	err = db.QueryRowContext(ctx, `SELECT layout FROM remote_car_layouts WHERE storage_path=? AND sha256=?`, key, sha).Scan(&layout)
-	return layout, err
+// RemoteCarLayout gives the layout of a car in an archive in R2, and the archive's bucket.
+func RemoteCarLayout(ctx context.Context, db *sql.DB, key, sha string) (layout string, bucket int, err error) {
+	err = db.QueryRowContext(ctx, `SELECT l.layout, r.bucket FROM remote_car_layouts l
+ JOIN remote_archives r ON r.storage_path=l.storage_path WHERE l.storage_path=? AND l.sha256=?`, key, sha).Scan(&layout, &bucket)
+	return layout, bucket, err
 }
 
 // CarPackageNames gives the names of the cars found in a version's archive.
@@ -136,21 +148,22 @@ func RemoveRemoteArchive(ctx context.Context, db *sql.DB, key string) error {
 	return err
 }
 
-// DeletedRemoteArchives gives the objects whose versions are gone.
-func DeletedRemoteArchives(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT storage_path FROM remote_archives r
+// DeletedRemoteArchives gives the objects whose versions are gone, with their buckets.
+func DeletedRemoteArchives(ctx context.Context, db *sql.DB) (map[string]int, error) {
+	rows, err := db.QueryContext(ctx, `SELECT storage_path, bucket FROM remote_archives r
  WHERE NOT EXISTS(SELECT 1 FROM mod_versions v WHERE v.storage_path=r.storage_path)`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var keys []string
+	keys := map[string]int{}
 	for rows.Next() {
 		var key string
-		if err := rows.Scan(&key); err != nil {
+		var bucket int
+		if err := rows.Scan(&key, &bucket); err != nil {
 			return nil, err
 		}
-		keys = append(keys, key)
+		keys[key] = bucket
 	}
 	return keys, rows.Err()
 }

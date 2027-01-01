@@ -113,19 +113,20 @@ func TestArchivesInR2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	remotes := storage.Buckets{remote}
 
 	// The most popular first, and no archives not looked into, private or waiting mods.
-	chosen, used, err := ChooseRemotes(ctx, db, 8)
-	if err != nil || used != 0 || len(chosen) != 2 || chosen[0].VersionID != 1 || chosen[0].Addresses != 2 || chosen[1].VersionID != 5 || chosen[1].Addresses != 1 {
+	chosen, used, err := ChooseRemotes(ctx, db, []int64{8})
+	if err != nil || used[0] != 0 || len(chosen) != 2 || chosen[0].VersionID != 1 || chosen[0].Addresses != 2 || chosen[1].VersionID != 5 || chosen[1].Addresses != 1 {
 		t.Fatalf("chose %+v, %d used: %v", chosen, used, err)
 	}
-	if one, _, _ := ChooseRemotes(ctx, db, 7); len(one) != 1 {
+	if one, _, _ := ChooseRemotes(ctx, db, []int64{7}); len(one) != 1 {
 		t.Fatalf("7 bytes hold %+v", one)
 	}
 
 	// An upload that went wrong leaves the archive where it was.
 	bucket.spoil = true
-	if err := MoveToRemote(ctx, db, dir, remote, chosen[0]); err == nil {
+	if err := MoveToRemote(ctx, db, dir, remotes, chosen[0]); err == nil {
 		t.Fatal("a spoiled upload was accepted")
 	}
 	if _, err := os.Stat(disk("1")); err != nil || len(bucket.objects) != 0 {
@@ -133,18 +134,18 @@ func TestArchivesInR2(t *testing.T) {
 	}
 	bucket.spoil = false
 	for _, a := range chosen {
-		if err := MoveToRemote(ctx, db, dir, remote, a); err != nil {
+		if err := MoveToRemote(ctx, db, dir, remotes, a); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := os.Stat(disk("1")); !os.IsNotExist(err) || string(bucket.objects["/bucket/mods/upload-1.zip"]) != "dat1" {
 		t.Fatalf("not moved: %v", err)
 	}
-	if again, used, _ := ChooseRemotes(ctx, db, 8); len(again) != 0 || used != 8 {
+	if again, used, _ := ChooseRemotes(ctx, db, []int64{8}); len(again) != 0 || used[0] != 8 {
 		t.Fatalf("full, but chose %+v (%d used)", again, used)
 	}
 
-	api := &DownloadAPI{Auth: &AuthAPI{DB: db}, DB: db, DataDir: dir, Remote: remote}
+	api := &DownloadAPI{Auth: &AuthAPI{DB: db}, DB: db, DataDir: dir, Remotes: remotes}
 	mux := http.NewServeMux()
 	api.RegisterRoutes(mux)
 	site := httptest.NewUnstartedServer(mux)
@@ -227,12 +228,63 @@ func TestArchivesInR2(t *testing.T) {
 	}
 	bucket.pause = 0
 
+	// A second bucket, in another account, takes what the first has no room for. One that stays keeps its bucket.
+	bucket2 := &fakeR2{objects: map[string][]byte{}}
+	account2 := httptest.NewServer(bucket2)
+	defer account2.Close()
+	remote2, err := storage.NewR2(account2.URL, "more", "id2", "secret2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO car_package_scans VALUES(3)`); err != nil {
+		t.Fatal(err)
+	}
+	if none, _, err := ChooseRemotes(ctx, db, []int64{8, 3}); err != nil || len(none) != 0 {
+		t.Fatalf("3 bytes hold %+v: %v", none, err)
+	}
+	if _, err := db.Exec(`INSERT INTO version_folders VALUES(3,'[]')`); err != nil {
+		t.Fatal(err)
+	}
+	second, used, err := ChooseRemotes(ctx, db, []int64{8, 4})
+	if err != nil || len(second) != 1 || second[0].VersionID != 3 || second[0].Bucket != 2 || used[0] != 8 || used[1] != 0 {
+		t.Fatalf("for the second bucket: %+v, %v used: %v", second, used, err)
+	}
+	if err := MoveToRemote(ctx, db, dir, remotes, second[0]); err == nil {
+		t.Fatal("moved to a bucket that is not set up")
+	}
+	if _, err := os.Stat(disk("3")); err != nil {
+		t.Fatal(err)
+	}
+	remotes = append(remotes, remote2)
+	api.Remotes = remotes
+	if err := MoveToRemote(ctx, db, dir, remotes, second[0]); err != nil {
+		t.Fatal(err)
+	}
+	if string(bucket2.objects["/more/mods/upload-3.zip"]) != "dat3" || len(bucket.objects) != 2 {
+		t.Fatalf("second bucket: %v, first: %d objects", bucket2.objects, len(bucket.objects))
+	}
+	if res, _ := ask("GET", "3", browser, ""); res.StatusCode != 302 || !strings.HasPrefix(res.Header.Get("Location"), account2.URL+"/more/mods/upload-3.zip?") {
+		t.Fatalf("browser, second bucket: %d %v", res.StatusCode, res.Header)
+	}
+	if res, body := ask("GET", "3", app, ""); res.StatusCode != 200 || body != "dat3" {
+		t.Fatalf("app, second bucket: %d %q", res.StatusCode, body)
+	}
+	if out, in, err := BalanceRemotes(ctx, db, []int64{8, 4}); err != nil || len(out) != 0 || len(in) != 0 {
+		t.Fatalf("balanced already, but out %+v, in %+v: %v", out, in, err)
+	}
+	if err := MoveFromRemote(ctx, db, dir, remotes, second[0]); err != nil || len(bucket2.objects) != 0 {
+		t.Fatalf("back from the second bucket: %v, %d objects", err, len(bucket2.objects))
+	}
+	if _, err := db.Exec(`DELETE FROM car_package_scans WHERE version_id=3`); err != nil {
+		t.Fatal(err)
+	}
+
 	// Another one became the most popular: the least popular makes room.
 	if _, err := db.Exec(`INSERT INTO car_package_scans VALUES(2); INSERT INTO download_log(ip,kind,version_id,result)
 		VALUES('1.1.1.1','mod',2,'complete'),('1.1.1.2','mod',2,'complete'),('1.1.1.3','mod',2,'redirected'),('1.1.1.9','mod',1,'redirected'),('1.1.1.8','mod',1,'redirected')`); err != nil {
 		t.Fatal(err)
 	}
-	if out, in, err := BalanceRemotes(ctx, db, 8); err != nil || len(out) != 1 || out[0].VersionID != 5 || len(in) != 1 || in[0].VersionID != 2 {
+	if out, in, err := BalanceRemotes(ctx, db, []int64{8}); err != nil || len(out) != 1 || out[0].VersionID != 5 || len(in) != 1 || in[0].VersionID != 2 {
 		t.Fatalf("balance: out %+v, in %+v: %v", out, in, err)
 	}
 
@@ -241,7 +293,7 @@ func TestArchivesInR2(t *testing.T) {
 	if err != nil || len(moved) != 2 {
 		t.Fatalf("moved %+v: %v", moved, err)
 	}
-	if err := MoveFromRemote(ctx, db, dir, remote, moved[1]); err != nil {
+	if err := MoveFromRemote(ctx, db, dir, remotes, moved[1]); err != nil {
 		t.Fatal(err)
 	}
 	if res, body = ask("GET", "5", browser, ""); res.StatusCode != 200 || body != "dat5" || len(bucket.objects) != 1 {
@@ -255,10 +307,79 @@ func TestArchivesInR2(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM mod_versions WHERE id=1`); err != nil {
 		t.Fatal(err)
 	}
-	if err := removeDeletedRemotes(ctx, db, remote); err != nil {
+	if err := removeDeletedRemotes(ctx, db, remotes); err != nil {
 		t.Fatal(err)
 	}
-	if left, _ := database.RemoteBytes(ctx, db); left != 0 || len(bucket.objects) != 0 {
+	if left, _ := database.RemoteBytes(ctx, db, 1); left != 0 || len(bucket.objects) != 0 {
 		t.Fatalf("%d bytes and %d objects left", left, len(bucket.objects))
+	}
+}
+
+func TestMigrateRemoteArchives(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE remote_archives (storage_path TEXT PRIMARY KEY, size_bytes INTEGER NOT NULL, moved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
+		INSERT INTO remote_archives(storage_path,size_bytes) VALUES('mods/a.zip',4)`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := database.MigrateRemoteArchives(context.Background(), db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if bucket, err := database.RemoteBucket(context.Background(), db, "mods/a.zip", 4); err != nil || bucket != 1 {
+		t.Fatalf("bucket %d: %v", bucket, err)
+	}
+}
+
+// inTwoBuckets puts archives of the site's versions into two R2 buckets: mods/upload-1.zip in the first, the others in the
+// second. The function it gives clears the buckets as the server does, and checks that only these are left in them.
+func inTwoBuckets(t *testing.T, db *sql.DB, keys ...string) func(left ...string) {
+	t.Helper()
+	ctx := context.Background()
+	var remotes storage.Buckets
+	var fakes []*fakeR2
+	for range 2 {
+		fake := &fakeR2{objects: map[string][]byte{}}
+		server := httptest.NewServer(fake)
+		t.Cleanup(server.Close)
+		remote, err := storage.NewR2(server.URL, "bucket", "id", "secret")
+		if err != nil {
+			t.Fatal(err)
+		}
+		remotes, fakes = append(remotes, remote), append(fakes, fake)
+	}
+	if _, err := db.Exec(database.RemoteArchivesSchema); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		bucket := 2
+		if key == "mods/upload-1.zip" {
+			bucket = 1
+		}
+		fakes[bucket-1].objects["/bucket/"+key] = []byte("data")
+		if _, err := db.Exec(`INSERT INTO remote_archives(storage_path,size_bytes,bucket) VALUES(?,4,?)`, key, bucket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return func(left ...string) {
+		t.Helper()
+		if err := removeDeletedRemotes(ctx, db, remotes); err != nil {
+			t.Fatal(err)
+		}
+		found := len(fakes[0].objects) + len(fakes[1].objects)
+		for _, key := range left {
+			if fakes[0].objects["/bucket/"+key] == nil && fakes[1].objects["/bucket/"+key] == nil {
+				t.Errorf("%s is gone from R2", key)
+			}
+		}
+		var rows int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM remote_archives`).Scan(&rows); err != nil || rows != len(left) || found != len(left) {
+			t.Errorf("%d archives in R2 and %d noted, not %d: %v", found, rows, len(left), err)
+		}
 	}
 }

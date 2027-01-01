@@ -14,6 +14,13 @@
 - API: `GET` and `POST /api/v1/mods/{game}/{slug}/rating` (`{"stars":4}`, 0 removes; the game adds `"voter"`). `rating`, `votes` and
   `rating_score` in `/api/v1/mods`, a mod's details and `/api/v1/store/{game}`, which takes `?sort=rated|popular|name|oldest`.
 
+## December 31, 2026: more than one R2 bucket
+
+- Popular mods can be spread over several R2 buckets, also of different Cloudflare accounts (`R2_2_*` settings, new column
+  `remote_archives.bucket`). See `docs/r2.md`.
+- After an upload a dialog says that the mod waits for approval (or is live, for trusted uploaders) and that updates belong in
+  My submissions, not in another upload.
+
 ## December 31, 2026: GT4 R-Spec name, sorting, how many mods are listed
 
 - The site says GT4 R-Spec everywhere, also in page titles and the icon. The catalog's sections are named GT3 Race Edition

@@ -93,15 +93,16 @@ func TestCarPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	remotes := storage.Buckets{remote}
 	whole := sha256.Sum256(b.Bytes())
-	stored := database.RemoteArchive{StoredArchive: database.StoredArchive{VersionID: 1, Path: "mods/approved.zip", Size: int64(b.Len())}, SHA256: hex.EncodeToString(whole[:])}
-	if err := MoveToRemote(ctx, db, dir, remote, stored); err != nil {
+	stored := database.RemoteArchive{StoredArchive: database.StoredArchive{VersionID: 1, Path: "mods/approved.zip", Size: int64(b.Len())}, SHA256: hex.EncodeToString(whole[:]), Bucket: 1}
+	if err := MoveToRemote(ctx, db, dir, remotes, stored); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "mods/approved.zip")); !os.IsNotExist(err) {
 		t.Fatal("still on the disk", err)
 	}
-	a.Remote = remote
+	a.Remotes = remotes
 	if again := get(sha); again.Code != 200 || !bytes.Equal(again.Body.Bytes(), w.Body.Bytes()) || again.Header().Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
 		t.Fatal("the package from R2", again.Code, again.Header())
 	}
@@ -111,7 +112,7 @@ func TestCarPackages(t *testing.T) {
 		t.Fatal("R2 without the archive", w.Code, w.Header())
 	}
 	bucket.objects["/bucket/mods/approved.zip"] = object
-	if err := MoveFromRemote(ctx, db, dir, remote, stored); err != nil {
+	if err := MoveFromRemote(ctx, db, dir, remotes, stored); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM remote_car_layouts`).Scan(&count); err != nil || count != 0 || get(sha).Code != 200 {
