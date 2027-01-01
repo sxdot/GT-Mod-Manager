@@ -8,6 +8,7 @@ import (
 
 type PublicMod struct {
 	Name          string `json:"name"`
+	Slug          string `json:"slug"`
 	Game          string `json:"game"`
 	Category      string `json:"category"`
 	CategoryLabel string `json:"category_label"`
@@ -44,7 +45,7 @@ func (v PublicVersion) PictureURLs() []string {
 }
 
 func FindPublicMod(ctx context.Context, db *sql.DB, game, slug string) (PublicMod, error) {
-	var mod PublicMod
+	mod := PublicMod{Slug: slug}
 	var votes, stars int64
 	rows, err := db.QueryContext(ctx, `
 		SELECT m.name, m.game, m.category, COALESCE(c.label,m.category), u.username, m.description,
