@@ -510,7 +510,9 @@ const accountTests = {
         await page.locator("#download-recent").getByText("Finished").first().waitFor();
         await page.locator("#download-recent").getByText("Refused").first().waitFor();
     },
-    async "what happens after an upload"(page) {
+    async "what happens after an upload"() {
+        // (another visitor: each address may sign in only a few times a minute)
+        const page = await newPage({ extraHTTPHeaders: { "X-Forwarded-For": "192.0.2.7" } });
         const upload = async version => {
             await page.locator("#mod-version").fill(version);
             await page.locator("#mod-archive").setInputFiles({ name: "a.zip", mimeType: "application/zip", buffer: zip("car/readme.txt", "hello " + version) });
@@ -520,12 +522,10 @@ const accountTests = {
         };
         const done = page.locator("#upload-done-dialog");
         for (const [username, title] of [["boss", "Your mod is live"], ["driver", "Waiting for approval of your mod"]]) {
-            await page.goto(site + "/mod-manager"); // (boss, who is trusted, is signed in)
-            if (username === "driver") {
-                await page.locator("#logout-button").click();
-                await page.locator("#login-button").click();
-                await signIn(page, username);
-            }
+            await page.goto(site + "/mod-manager");
+            if (username === "driver") await page.locator("#logout-button").click();
+            await page.locator("#login-button").click();
+            await signIn(page, username); // (boss is a trusted uploader)
             await page.locator("#upload-button").click();
             await page.locator("#mod-name").fill("Upload by " + username);
             await page.locator("#mod-slug").fill("upload-by-" + username);
