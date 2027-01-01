@@ -35,6 +35,17 @@ type R2 struct {
 	RedirectFor time.Duration // how long a visitor's link works
 }
 
+// Buckets are the R2 buckets in use. The database numbers them from 1 (remote_archives.bucket), in this order.
+type Buckets []*R2
+
+// Bucket gives one by its number.
+func (b Buckets) Bucket(number int) (*R2, error) {
+	if number < 1 || number > len(b) {
+		return nil, fmt.Errorf("R2 bucket %d is not set up", number)
+	}
+	return b[number-1], nil
+}
+
 // NewR2 takes the endpoint with or without the bucket's name at its end, as Cloudflare shows it. Without any setting it
 // returns nil: archives are then only kept on the server's disk.
 func NewR2(endpoint, bucket, accessKey, secret string) (*R2, error) {

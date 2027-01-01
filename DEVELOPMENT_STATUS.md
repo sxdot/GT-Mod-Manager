@@ -1,5 +1,10 @@
 # Development status
 
+## December 31, 2026: more than one R2 bucket
+
+- Popular mods can be spread over several R2 buckets, also of different Cloudflare accounts (`R2_2_*` settings, new column
+  `remote_archives.bucket`). See `docs/r2.md`.
+
 ## December 31, 2026: GT4 R-Spec name, sorting, how many mods are listed
 
 - The site says GT4 R-Spec everywhere, also in page titles and the icon. The catalog's sections are named GT3 Race Edition

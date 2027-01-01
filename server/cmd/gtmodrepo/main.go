@@ -130,6 +130,9 @@ func main() {
 	if err := database.MigrateSpecIITimes(context.Background(), db); err != nil {
 		log.Fatal("SpecII times migration failed: ", err)
 	}
+	if err := database.MigrateRemoteArchives(context.Background(), db); err != nil {
+		log.Fatal("R2 archives migration failed: ", err)
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "create-admin":
@@ -182,15 +185,15 @@ func main() {
 
 	authAPI.RegisterRoutes(mux)
 	downloads := &api.DownloadAPI{Auth: authAPI, DB: db, DataDir: env("DATA_DIR", "/var/lib/gt-mod-repo")}
-	if downloads.Remote, err = openR2(); err != nil {
+	if downloads.Remotes, err = openR2(); err != nil {
 		log.Fatal("R2 initialization failed: ", err)
 	}
-	if downloads.Remote != nil {
-		go api.RemoveDeletedRemotes(context.Background(), db, downloads.Remote, 10*time.Minute)
-		log.Println("Archives in R2 enabled")
+	if len(downloads.Remotes) > 0 {
+		go api.RemoveDeletedRemotes(context.Background(), db, downloads.Remotes, time.Minute)
+		log.Printf("Archives in R2 enabled, %d bucket(s)", len(downloads.Remotes))
 	}
 	downloads.RegisterRoutes(mux)
-	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir, Remote: downloads.Remote}
+	packages := &api.CarPackageAPI{DB: db, DataDir: downloads.DataDir, Remotes: downloads.Remotes}
 	packages.RegisterRoutes(mux)
 	go packages.Run(context.Background(), 2*time.Minute)
 	moderation := &api.ModerationAPI{Auth: authAPI, Downloads: downloads}

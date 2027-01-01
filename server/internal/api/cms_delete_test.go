@@ -121,7 +121,10 @@ func TestCMSPrivateAndDelete(t *testing.T) {
 	request("DELETE", path, admin, origin, `{"name":"Mine","revision":7}`, 409)
 	request("DELETE", "/api/v1/admin/catalog/99", admin, origin, good, 404)
 	request("GET", "/api/v1/versions/1/download", owner, "", "", 200) // refused attempts changed nothing
+	checkBuckets := inTwoBuckets(t, db, "mods/upload-1.zip", "mods/upload-2.zip", "mods/upload-3.zip")
+	checkBuckets("mods/upload-1.zip", "mods/upload-2.zip", "mods/upload-3.zip")
 	request("DELETE", path, admin, origin, good, 200)
+	checkBuckets("mods/upload-3.zip")
 	request("DELETE", path, admin, origin, good, 404)
 	request("GET", "/api/v1/versions/1/download", admin, "", "", 404)
 	request("GET", "/api/v1/versions/3/download", "", "", "", 200)

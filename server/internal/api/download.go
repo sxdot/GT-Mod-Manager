@@ -22,7 +22,7 @@ type DownloadAPI struct {
 	Auth    *AuthAPI // lets owners and administrators download private mods
 	DB      *sql.DB
 	DataDir string
-	Remote  *storage.R2 // holds some of the archives; nil without R2
+	Remotes storage.Buckets // hold some of the archives; none without R2
 	limit   downloadLimiter
 
 	thumbnails thumbnailCache
@@ -87,14 +87,14 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	if disposition == "" {
 		disposition = "attachment"
 	}
-	remote, err := a.isRemote(r.Context(), key, size)
+	remote, err := a.remoteFor(r.Context(), key, size)
 	if err != nil {
 		log.Printf("Lookup download %d: %v", id, err)
 		fail(w, 500, "Unable to look up archive")
 		return
 	}
-	if remote && r.Method == http.MethodGet && followsRedirects(r) {
-		a.redirect(w, r, id, modID, key, disposition)
+	if remote != nil && r.Method == http.MethodGet && followsRedirects(r) {
+		a.redirect(w, r, remote, id, modID, key, disposition)
 		return
 	}
 
@@ -131,7 +131,7 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	}
 
 	var file *os.File
-	if !remote {
+	if remote == nil {
 		if file, err = openStoredArchive(a.DataDir, key, size); err != nil {
 			log.Printf("Open download %d: %v", id, err)
 			fail(w, 503, "Archive unavailable")
@@ -144,8 +144,8 @@ func (a *DownloadAPI) serve(w http.ResponseWriter, r *http.Request, pending bool
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
-	if remote {
-		a.passThrough(w, r, id, key, size)
+	if remote != nil {
+		a.passThrough(w, r, remote, id, key, size)
 		return
 	}
 	http.ServeContent(w, r, filename, time.Time{}, file)

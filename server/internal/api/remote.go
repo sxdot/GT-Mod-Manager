@@ -27,15 +27,19 @@ import (
 // Some archives are kept in R2 and not on the server's disk (database.RemoteArchivesSchema). Browsers are sent there. The
 // desktop app and the games may refuse to leave the site, so for everything else the server passes the archive through.
 
-// isRemote is whether an archive has to come from R2. The one on the disk goes first.
-func (a *DownloadAPI) isRemote(ctx context.Context, key string, size int64) (bool, error) {
-	if a.Remote == nil {
-		return false, nil
+// remoteFor gives the bucket an archive has to come from, or nil. The one on the disk goes first.
+func (a *DownloadAPI) remoteFor(ctx context.Context, key string, size int64) (*storage.R2, error) {
+	if len(a.Remotes) == 0 {
+		return nil, nil
 	}
 	if _, err := os.Lstat(filepath.Join(a.DataDir, "mods", filepath.Base(key))); !errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return nil, nil
 	}
-	return database.IsRemoteArchive(ctx, a.DB, key, size)
+	bucket, err := database.RemoteBucket(ctx, a.DB, key, size)
+	if err != nil || bucket == 0 {
+		return nil, err
+	}
+	return a.Remotes.Bucket(bucket)
 }
 
 // followsRedirects tells browsers from the desktop app, which calls itself just "Mozilla/5.0" and stays on the site.
@@ -43,8 +47,8 @@ func followsRedirects(r *http.Request) bool {
 	return strings.HasPrefix(r.UserAgent(), "Mozilla/5.0 (")
 }
 
-func (a *DownloadAPI) redirect(w http.ResponseWriter, r *http.Request, id, modID int64, key, disposition string) {
-	link, err := a.Remote.VisitorURL(key, disposition)
+func (a *DownloadAPI) redirect(w http.ResponseWriter, r *http.Request, remote *storage.R2, id, modID int64, key, disposition string) {
+	link, err := remote.VisitorURL(key, disposition)
 	if err != nil {
 		log.Printf("Link to download %d: %v", id, err)
 		fail(w, 503, "Archive unavailable")
@@ -71,7 +75,7 @@ func (a *DownloadAPI) redirect(w http.ResponseWriter, r *http.Request, id, modID
 }
 
 // passThrough answers with an archive from R2. The caller has set the headers that do not depend on it.
-func (a *DownloadAPI) passThrough(w http.ResponseWriter, r *http.Request, id int64, key string, size int64) {
+func (a *DownloadAPI) passThrough(w http.ResponseWriter, r *http.Request, remote *storage.R2, id int64, key string, size int64) {
 	w.Header().Set("Accept-Ranges", "bytes")
 	if r.Method == http.MethodHead {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
@@ -79,7 +83,7 @@ func (a *DownloadAPI) passThrough(w http.ResponseWriter, r *http.Request, id int
 	}
 	// The server's read timeout would otherwise cancel the request, and with it the one to R2, while the archive is sent.
 	http.NewResponseController(w).SetReadDeadline(time.Time{})
-	res, err := a.Remote.Get(r.Context(), key, r.Header.Get("Range"))
+	res, err := remote.Get(r.Context(), key, r.Header.Get("Range"))
 	if err == nil && res.StatusCode == http.StatusOK && res.ContentLength != size {
 		res.Body.Close()
 		err = fmt.Errorf("%d bytes in R2, not %d", res.ContentLength, size)
@@ -114,9 +118,9 @@ func (a *DownloadAPI) passThrough(w http.ResponseWriter, r *http.Request, id int
 }
 
 // RemoveDeletedRemotes removes the archives of deleted versions from R2, every `every`.
-func RemoveDeletedRemotes(ctx context.Context, db *sql.DB, remote *storage.R2, every time.Duration) {
+func RemoveDeletedRemotes(ctx context.Context, db *sql.DB, remotes storage.Buckets, every time.Duration) {
 	for {
-		if err := removeDeletedRemotes(ctx, db, remote); err != nil && ctx.Err() == nil {
+		if err := removeDeletedRemotes(ctx, db, remotes); err != nil && ctx.Err() == nil {
 			log.Printf("Remove deleted archives from R2: %v", err)
 		}
 		select {
@@ -127,56 +131,94 @@ func RemoveDeletedRemotes(ctx context.Context, db *sql.DB, remote *storage.R2, e
 	}
 }
 
-func removeDeletedRemotes(ctx context.Context, db *sql.DB, remote *storage.R2) error {
+func removeDeletedRemotes(ctx context.Context, db *sql.DB, remotes storage.Buckets) error {
 	keys, err := database.DeletedRemoteArchives(ctx, db)
 	if err != nil {
 		return err
 	}
-	for _, key := range keys {
-		if err := remote.Delete(ctx, key); err != nil {
-			return err
+	var failed error // (one bucket out of reach does not keep the others from being cleared)
+	for key, bucket := range keys {
+		remote, err := remotes.Bucket(bucket)
+		if err == nil {
+			err = remote.Delete(ctx, key)
 		}
-		if err := database.RemoveRemoteArchive(ctx, db, key); err != nil {
-			return err
+		if err == nil {
+			err = database.RemoveRemoteArchive(ctx, db, key)
 		}
+		failed = errors.Join(failed, err)
 	}
-	return nil
+	return failed
 }
 
-// ChooseRemotes picks the most popular archives that still fit into R2 with what is there, up to limit bytes in all.
-func ChooseRemotes(ctx context.Context, db *sql.DB, limit int64) (chosen []database.RemoteArchive, used int64, err error) {
-	if used, err = database.RemoteBytes(ctx, db); err != nil {
-		return nil, 0, err
+// ChooseRemotes picks the most popular archives that still fit into the buckets with what is there, up to limits[0] bytes in
+// the first bucket, limits[1] in the second and so on. Each goes to the first bucket with room for it.
+func ChooseRemotes(ctx context.Context, db *sql.DB, limits []int64) (chosen []database.RemoteArchive, used []int64, err error) {
+	left := make([]int64, len(limits))
+	for i, limit := range limits {
+		bytes, err := database.RemoteBytes(ctx, db, i+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		used = append(used, bytes)
+		left[i] = limit - bytes
 	}
 	ranked, err := database.RankedArchives(ctx, db)
 	if err != nil {
 		return nil, used, err
 	}
-	left := limit - used
-	for _, c := range ranked {
-		if !c.Remote && c.Size > 0 && c.Size <= left && c.Size <= storage.MaxRemoteObject {
-			chosen = append(chosen, c)
-			left -= c.Size
+	for _, a := range ranked {
+		if a.Bucket == 0 && place(&a, left) {
+			chosen = append(chosen, a)
 		}
 	}
 	return chosen, used, nil
 }
 
-// BalanceRemotes picks what has to leave R2 and what has to go there so that it holds the most popular archives.
-func BalanceRemotes(ctx context.Context, db *sql.DB, limit int64) (out, in []database.RemoteArchive, err error) {
+// place gives an archive the first bucket with room for it.
+func place(a *database.RemoteArchive, left []int64) bool {
+	if a.Size <= 0 || a.Size > storage.MaxRemoteObject {
+		return false
+	}
+	for i := range left {
+		if a.Size <= left[i] {
+			left[i] -= a.Size
+			a.Bucket = i + 1
+			return true
+		}
+	}
+	return false
+}
+
+// BalanceRemotes picks what has to leave R2 and what has to go there so that it holds the most popular archives. One that
+// stays keeps its bucket.
+func BalanceRemotes(ctx context.Context, db *sql.DB, limits []int64) (out, in []database.RemoteArchive, err error) {
 	ranked, err := database.RankedArchives(ctx, db)
 	if err != nil {
 		return nil, nil, err
 	}
 	stay := map[string]bool{}
-	left := limit
+	left := append([]int64(nil), limits...)
+	var total int64
+	for _, limit := range limits {
+		total += limit
+	}
+	var newcomers []database.RemoteArchive
 	for _, a := range ranked {
-		if a.Size <= 0 || a.Size > left || a.Size > storage.MaxRemoteObject {
+		if a.Size <= 0 || a.Size > total || a.Size > storage.MaxRemoteObject {
 			continue
 		}
-		left -= a.Size
-		stay[a.Path] = true
-		if !a.Remote {
+		if a.Bucket == 0 {
+			newcomers = append(newcomers, a)
+		} else if a.Bucket <= len(left) && a.Size <= left[a.Bucket-1] {
+			left[a.Bucket-1] -= a.Size
+			stay[a.Path] = true
+		} else {
+			continue
+		}
+		total -= a.Size
+	}
+	for _, a := range newcomers {
+		if place(&a, left) {
 			in = append(in, a)
 		}
 	}
@@ -226,9 +268,13 @@ func carLayouts(ctx context.Context, db *sql.DB, file *os.File, a database.Remot
 	return layouts, nil
 }
 
-// MoveToRemote uploads an archive, reads it back to check it, and only then removes it from the disk. Downloads that are
+// MoveToRemote uploads an archive to its bucket (a.Bucket), reads it back to check it, and only then removes it from the disk. Downloads that are
 // running keep the file they opened.
-func MoveToRemote(ctx context.Context, db *sql.DB, dataDir string, remote *storage.R2, a database.RemoteArchive) error {
+func MoveToRemote(ctx context.Context, db *sql.DB, dataDir string, remotes storage.Buckets, a database.RemoteArchive) error {
+	remote, err := remotes.Bucket(a.Bucket)
+	if err != nil {
+		return err
+	}
 	file, err := openStoredArchive(dataDir, a.Path, a.Size)
 	if err != nil {
 		return err
@@ -302,7 +348,11 @@ func FinishMoves(ctx context.Context, db *sql.DB, dataDir string) error {
 }
 
 // MoveFromRemote brings an archive back to the disk.
-func MoveFromRemote(ctx context.Context, db *sql.DB, dataDir string, remote *storage.R2, a database.RemoteArchive) error {
+func MoveFromRemote(ctx context.Context, db *sql.DB, dataDir string, remotes storage.Buckets, a database.RemoteArchive) error {
+	remote, err := remotes.Bucket(a.Bucket)
+	if err != nil {
+		return err
+	}
 	final := filepath.Join(dataDir, "mods", filepath.Base(a.Path))
 	if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
 		temp, err := os.CreateTemp(filepath.Join(dataDir, "mods"), ".restore-*")

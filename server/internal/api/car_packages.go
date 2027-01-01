@@ -28,7 +28,7 @@ import (
 type CarPackageAPI struct {
 	DB      *sql.DB
 	DataDir string
-	Remote  *storage.R2 // holds some of the archives; nil without R2
+	Remotes storage.Buckets // hold some of the archives; none without R2
 	slots   chan struct{}
 }
 
@@ -195,7 +195,7 @@ func (a *CarPackageAPI) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return nil
 	})
-	if errors.Is(err, os.ErrNotExist) && a.Remote != nil {
+	if errors.Is(err, os.ErrNotExist) && len(a.Remotes) > 0 {
 		err = a.serveRemote(w, r, archive, sha)
 	}
 	if err != nil {
@@ -206,7 +206,11 @@ func (a *CarPackageAPI) serve(w http.ResponseWriter, r *http.Request) {
 
 // serveRemote makes the package from the pieces of its archive in R2. The game accepts no redirect.
 func (a *CarPackageAPI) serveRemote(w http.ResponseWriter, r *http.Request, archive database.StoredArchive, sha string) error {
-	text, err := database.RemoteCarLayout(r.Context(), a.DB, archive.Path, sha)
+	text, bucket, err := database.RemoteCarLayout(r.Context(), a.DB, archive.Path, sha)
+	if err != nil {
+		return err
+	}
+	remote, err := a.Remotes.Bucket(bucket)
 	if err != nil {
 		return err
 	}
@@ -231,7 +235,7 @@ func (a *CarPackageAPI) serveRemote(w http.ResponseWriter, r *http.Request, arch
 	}
 	begun := false
 	err = layout.Write(w, func(offset, n int64) (io.ReadCloser, error) {
-		res, err := a.Remote.Get(r.Context(), archive.Path, fmt.Sprintf("bytes=%d-%d", offset, offset+n-1))
+		res, err := remote.Get(r.Context(), archive.Path, fmt.Sprintf("bytes=%d-%d", offset, offset+n-1))
 		if err != nil {
 			return nil, err
 		}
