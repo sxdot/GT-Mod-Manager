@@ -74,10 +74,10 @@ int main(int argc, char **argv)
     const QByteArray catalog = "[{\"id\":1,\"size_bytes\":" + QByteArray::number(payload.size()) +
         ",\"sha256\":\"" + digest +
         "\",\"name\":\"Desktop test\",\"slug\":\"desktop-test\",\"game\":\"gt4r\",\"category\":\"cars\",\"version\":\"1.0\"}]";
-    QTcpServer server;
+    QTcpServer server, bucket;
     bool corrupt = false;
     bool filtered = false;
-    if (!server.listen(QHostAddress::LocalHost, 0)) {
+    if (!server.listen(QHostAddress::LocalHost, 0) || !bucket.listen(QHostAddress::LocalHost, 0)) {
         qCritical() << server.errorString();
         return 1;
     }
@@ -99,7 +99,27 @@ int main(int argc, char **argv)
                     "{\"id\":2,\"version\":\"0.9\",\"changelog\":\"Beta release\"}]}";
             } else if (request.startsWith("GET /api/v1/versions/1/screenshot")) {
                 content = screenshot;
-            } else if (request.startsWith("GET /api/v1/versions/1/download")) {
+            } else if (request.startsWith("GET /api/v1/versions/1/download?direct=1 ")) {
+                // (another port is another origin, as R2 is)
+                socket->write("HTTP/1.1 302 Found\r\nConnection: close\r\nContent-Length: 5\r\nLocation: http://127.0.0.1:" +
+                    QByteArray::number(bucket.serverPort()) + "/mods/1.zip?signature=a%2Fb\r\n\r\nFound");
+                socket->disconnectFromHost();
+                return;
+            }
+            socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                QByteArray::number(content.size()) + "\r\n\r\n" + content);
+            socket->disconnectFromHost();
+        });
+    });
+    QObject::connect(&bucket, &QTcpServer::newConnection, [&] {
+        auto *socket = bucket.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, request = QByteArray()]() mutable {
+            request += socket->readAll();
+            if (!request.contains("\r\n\r\n"))
+                return;
+            QByteArray content;
+            if (request.startsWith("GET /mods/1.zip?signature=a%2Fb ")) {
                 content = payload;
                 if (corrupt)
                     content[0] = 'X';

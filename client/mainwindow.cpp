@@ -1052,10 +1052,11 @@ private:
         return url;
     }
 
-    QNetworkReply *get(const QUrl &url)
+    QNetworkReply *get(const QUrl &url, QNetworkRequest::RedirectPolicy redirects = QNetworkRequest::SameOriginRedirectPolicy)
     {
         QNetworkRequest request(url);
-        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, redirects);
+        request.setMaximumRedirectsAllowed(5);
         request.setTransferTimeout(30000);
         auto *reply = network_.get(request);
         reply->setReadBufferSize(256 * 1024);
@@ -2748,7 +2749,11 @@ private:
             statusBar()->showMessage(transfer->file.errorString());
             return;
         }
-        auto *reply = get(endpoint(QStringLiteral("/api/v1/versions/%1/download").arg(entry.id)));
+        // The site sends us on to where it keeps the archive, never from https to http. Wherever it comes from, only one
+        // with the size and checksum the site gave is accepted.
+        QUrl address = endpoint(QStringLiteral("/api/v1/versions/%1/download").arg(entry.id));
+        address.setQuery(QStringLiteral("direct=1"));
+        auto *reply = get(address, QNetworkRequest::NoLessSafeRedirectPolicy);
         downloadReply_ = reply;
         updateDownloadActions();
         progress_->setValue(0);

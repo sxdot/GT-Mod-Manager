@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"syscall"
 
@@ -55,6 +56,30 @@ func bucketLimits(buckets storage.Buckets) ([]int64, error) {
 	return limits, nil
 }
 
+// uploadBucket gives the number of the bucket that new archives go to by themselves, or 0 when they stay on the disk.
+func uploadBucket(buckets storage.Buckets) (int, error) {
+	text := os.Getenv("R2_UPLOAD_BUCKET")
+	if text == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 1 || n > len(buckets) {
+		return 0, errors.New("invalid R2_UPLOAD_BUCKET")
+	}
+	return n, nil
+}
+
+// onlyBucket leaves room in just one bucket (0: in all).
+func onlyBucket(limits []int64, bucket int) []int64 {
+	limits = slices.Clone(limits)
+	for i := range limits {
+		if bucket > 0 && i != bucket-1 {
+			limits[i] = 0
+		}
+	}
+	return limits
+}
+
 // remoteCommand runs check-r2, move-to-r2, move-from-r2 and balance-r2. The server may run meanwhile.
 func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
@@ -89,6 +114,17 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 	if err != nil {
 		return err
 	}
+	uploads, err := uploadBucket(remotes)
+	if err != nil {
+		return err
+	}
+	if *apply {
+		lock, err := api.LockMoves(dataDir)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
 	var archives []database.RemoteArchive
 	move := api.MoveFromRemote
 	if name == "balance-r2" {
@@ -118,7 +154,7 @@ func remoteCommand(db *sql.DB, dataDir, name string, args []string) error {
 			}
 		}
 		var used []int64
-		if archives, used, err = api.ChooseRemotes(ctx, db, limits); err != nil {
+		if archives, used, err = api.ChooseRemotes(ctx, db, onlyBucket(limits, uploads)); err != nil {
 			return err
 		}
 		for i, limit := range limits {

@@ -22,10 +22,12 @@ import (
 	"gtmodmanager/server/internal/carpackage"
 	"gtmodmanager/server/internal/database"
 	"gtmodmanager/server/internal/storage"
+
+	"golang.org/x/sys/unix"
 )
 
-// Some archives are kept in R2 and not on the server's disk (database.RemoteArchivesSchema). Browsers are sent there. The
-// desktop app and the games may refuse to leave the site, so for everything else the server passes the archive through.
+// Some archives are kept in R2 and not on the server's disk (database.RemoteArchivesSchema). Browsers are sent there, and so
+// are the apps and games that say they can go. Others may refuse to leave the site: the server passes the archive through.
 
 // remoteFor gives the bucket an archive has to come from, or nil. The one on the disk goes first.
 func (a *DownloadAPI) remoteFor(ctx context.Context, key string, size int64) (*storage.R2, error) {
@@ -42,9 +44,10 @@ func (a *DownloadAPI) remoteFor(ctx context.Context, key string, size int64) (*s
 	return a.Remotes.Bucket(bucket)
 }
 
-// followsRedirects tells browsers from the desktop app, which calls itself just "Mozilla/5.0" and stays on the site.
+// followsRedirects says who can be sent to R2: whoever asks for it with ?direct=1, browsers, and GT4 R-Spec's store, which
+// could from the start but does not say so. The desktop app up to 1.9 calls itself just "Mozilla/5.0" and stays on the site.
 func followsRedirects(r *http.Request) bool {
-	return strings.HasPrefix(r.UserAgent(), "Mozilla/5.0 (")
+	return r.URL.Query().Get("direct") == "1" || strings.HasPrefix(r.UserAgent(), "Mozilla/5.0 (") || r.UserAgent() == "GT4R mod store"
 }
 
 func (a *DownloadAPI) redirect(w http.ResponseWriter, r *http.Request, remote *storage.R2, id, modID int64, key, disposition string) {
@@ -229,6 +232,79 @@ func BalanceRemotes(ctx context.Context, db *sql.DB, limits []int64) (out, in []
 		}
 	}
 	return out, in, err
+}
+
+// LockMoves keeps two programs from moving archives at once: the one that came second would take the first one's object for its
+// own failed upload and remove it, when it is the only copy left. Close the file to let go.
+func LockMoves(dataDir string) (*os.File, error) {
+	lock, err := os.OpenFile(filepath.Join(dataDir, ".r2-moves.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("archives are being moved already: %w", err)
+	}
+	return lock, nil
+}
+
+// UploadMover moves archives to R2 by itself, soon after they were approved and looked into.
+type UploadMover struct {
+	DB      *sql.DB
+	DataDir string
+	Remotes storage.Buckets
+	Limits  []int64 // as ChooseRemotes takes them
+
+	failed map[string]time.Time // archives that could not be moved, and when
+}
+
+// Run looks for archives to move every `every`.
+func (m *UploadMover) Run(ctx context.Context, every time.Duration) {
+	for {
+		if err := m.move(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("Move archives to R2: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+func (m *UploadMover) move(ctx context.Context) error {
+	lock, err := LockMoves(m.DataDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := FinishMoves(ctx, m.DB, m.DataDir); err != nil {
+		return err
+	}
+	archives, _, err := ChooseRemotes(ctx, m.DB, m.Limits)
+	if err != nil {
+		return err
+	}
+	for _, a := range archives {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if at, ok := m.failed[a.Path]; ok && time.Since(at) < time.Hour {
+			continue
+		}
+		// One that fails stays on the disk, where it is served from, and does not keep the others.
+		if err := MoveToRemote(ctx, m.DB, m.DataDir, m.Remotes, a); err != nil {
+			if m.failed == nil {
+				m.failed = map[string]time.Time{}
+			}
+			m.failed[a.Path] = time.Now()
+			log.Printf("Move %s %s (version %d) to R2: %v", a.Name, a.Version, a.VersionID, err)
+			continue
+		}
+		delete(m.failed, a.Path)
+		log.Printf("Moved %s %s (version %d, %d bytes) to R2 bucket %d", a.Name, a.Version, a.VersionID, a.Size, a.Bucket)
+	}
+	return nil
 }
 
 // carLayouts gives where the cars for online races are in an archive, by their packages' names, for all that were found in it.

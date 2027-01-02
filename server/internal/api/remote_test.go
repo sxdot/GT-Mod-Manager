@@ -228,6 +228,23 @@ func TestArchivesInR2(t *testing.T) {
 	}
 	bucket.pause = 0
 
+	// An app or a game goes to R2 when it says it can, and GT4 R-Spec's store always. The range is asked for again there.
+	for _, who := range [][2]string{{"5", "GT4R mod store"}, {"5?direct=1", app}} {
+		id, query, _ := strings.Cut(who[0], "?")
+		req, _ := http.NewRequest("GET", site.URL+"/api/v1/versions/"+id+"/download?"+query, nil)
+		req.Header.Set("User-Agent", who[1])
+		req.Header.Set("Range", "bytes=2-")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if !strings.HasPrefix(res.Request.URL.String(), r2.URL) || res.StatusCode != 206 || string(body) != "t5" {
+			t.Fatalf("%v: %s gave %d %q", who, res.Request.URL, res.StatusCode, body)
+		}
+	}
+
 	// A second bucket, in another account, takes what the first has no room for. One that stays keeps its bucket.
 	bucket2 := &fakeR2{objects: map[string][]byte{}}
 	account2 := httptest.NewServer(bucket2)
@@ -274,6 +291,34 @@ func TestArchivesInR2(t *testing.T) {
 	}
 	if err := MoveFromRemote(ctx, db, dir, remotes, second[0]); err != nil || len(bucket2.objects) != 0 {
 		t.Fatalf("back from the second bucket: %v, %d objects", err, len(bucket2.objects))
+	}
+	// The site moves new archives by itself: not while another program moves some, one that fails is left alone for an hour.
+	mover := &UploadMover{DB: db, DataDir: dir, Remotes: remotes, Limits: []int64{0, 4}}
+	lock, err := LockMoves(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mover.move(ctx); err == nil || len(bucket2.objects) != 0 {
+		t.Fatalf("moved beside another program: %v", err)
+	}
+	lock.Close()
+	bucket2.spoil = true
+	if err := mover.move(ctx); err != nil || len(mover.failed) != 1 {
+		t.Fatalf("a spoiled upload: %v, %v", err, mover.failed)
+	}
+	bucket2.spoil = false
+	if err := mover.move(ctx); err != nil || len(bucket2.objects) != 0 {
+		t.Fatalf("tried again at once: %v", err)
+	}
+	clear(mover.failed)
+	if err := mover.move(ctx); err != nil || string(bucket2.objects["/more/mods/upload-3.zip"]) != "dat3" {
+		t.Fatalf("not moved by itself: %v, %v", err, bucket2.objects)
+	}
+	if _, err := os.Stat(disk("3")); !os.IsNotExist(err) {
+		t.Fatalf("still on the disk: %v", err)
+	}
+	if err := MoveFromRemote(ctx, db, dir, remotes, second[0]); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.Exec(`DELETE FROM car_package_scans WHERE version_id=3`); err != nil {
 		t.Fatal(err)

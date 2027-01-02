@@ -191,6 +191,19 @@ func main() {
 	if len(downloads.Remotes) > 0 {
 		go api.RemoveDeletedRemotes(context.Background(), db, downloads.Remotes, time.Minute)
 		log.Printf("Archives in R2 enabled, %d bucket(s)", len(downloads.Remotes))
+		limits, err := bucketLimits(downloads.Remotes)
+		if err != nil {
+			log.Fatal("R2 initialization failed: ", err)
+		}
+		bucket, err := uploadBucket(downloads.Remotes)
+		if err != nil {
+			log.Fatal("R2 initialization failed: ", err)
+		}
+		if bucket > 0 {
+			mover := &api.UploadMover{DB: db, DataDir: downloads.DataDir, Remotes: downloads.Remotes, Limits: onlyBucket(limits, bucket)}
+			go mover.Run(context.Background(), time.Minute)
+			log.Printf("New archives go to R2 bucket %d", bucket)
+		}
 	}
 	downloads.RegisterRoutes(mux)
 	(&api.RatingAPI{Auth: authAPI}).RegisterRoutes(mux)
