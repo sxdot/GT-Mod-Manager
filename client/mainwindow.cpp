@@ -5,6 +5,7 @@
 #include "gameprofiles.h"
 #include "installerclient.h"
 #include "modcheck.h"
+#include "modsmove.h"
 #include "theme.h"
 
 #include <QComboBox>
@@ -24,6 +25,7 @@
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
 #include <QCheckBox>
@@ -46,6 +48,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QMessageBox>
 #include <QTemporaryDir>
 #include <QPushButton>
@@ -55,6 +58,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QThread>
 #include <QTimer>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -651,6 +655,13 @@ private:
             changeRow->addWidget(button, 1);
         }
         folders->addLayout(changeRow);
+#ifndef Q_OS_ANDROID // (each game has a folder of its own there)
+        auto *move = new QPushButton(QStringLiteral("Move the GT4 R-Spec mods…"), folders->parentWidget());
+        move->setObjectName(QStringLiteral("moveRSpecMods"));
+        move->setToolTip(QStringLiteral("Give GT4 R-Spec (GT4 SpecII Revisited) a mods folder of its own, apart from GT4 Revisited's"));
+        connect(move, &QPushButton::clicked, this, [this] { moveRSpecMods(); });
+        folders->addWidget(move);
+#endif
         auto *share = panel(column, QStringLiteral("Share a mod"),
             QStringLiteral("Submit a car or other mod to gtmods.site. Submissions are checked before they appear."));
         auto *upload = new QPushButton(QStringLiteral("Upload a mod"), share->parentWidget());
@@ -2945,12 +2956,124 @@ private:
                                                                current.isEmpty() ? QDir::homePath() : current);
         if (path.isEmpty())
             return;
+        // GT4 R-Spec plays from the folder chosen here, where its version can (not from that of another copy of the game,
+        // which has the file of its own beside it).
+        const QString file = key == QStringLiteral("specii") ? rSpecModsFile() : QString();
+        if (!file.isEmpty() && !QFileInfo::exists(QDir(path).absoluteFilePath(QStringLiteral("../") + rSpecModsFileName()))) {
+            if (const QString problem = writeRSpecMods(file, path); !problem.isEmpty()) {
+                statusBar()->showMessage(problem);
+                return;
+            }
+        } else if (!file.isEmpty() && QDir(path) == QDir(QFileInfo(file).dir().filePath(QStringLiteral("mods")))) {
+            writeRSpecMods(file, QString()); // the folder the two games share again
+        }
         // The game's own folder again: forget the choice, so the app follows the game if it moves.
         if (QDir(path) == QDir(game.modsDirectory()))
             settings.remove(setting);
         else
             settings.setValue(setting, path);
         statusBar()->showMessage(QStringLiteral("%1 mods folder: %2").arg(game.label, QDir::toNativeSeparators(path)));
+        if (installedOnly_)
+            loadCatalog();
+        else
+            refreshInstalled();
+    }
+
+    // The file that names GT4 R-Spec's mods folder (modsmove.h): beside the mods folder chosen for it (a portable copy's),
+    // else where a move from such a folder kept it, else in the game's data folder. "": no version that reads it has run.
+    QString rSpecModsFile()
+    {
+        QSettings settings;
+        const QString chosen = settings.value(QStringLiteral("modsFolders/specii")).toString();
+        QStringList files;
+        if (!chosen.isEmpty())
+            files << QDir::cleanPath(QDir(chosen).absoluteFilePath(QStringLiteral("../") + rSpecModsFileName()))
+                  << settings.value(QStringLiteral("rSpecModsFile")).toString();
+        if (const QString data = gameProfile(QStringLiteral("specii")).dataDirectory(); !data.isEmpty())
+            files << QDir(data).filePath(rSpecModsFileName());
+        for (const QString &file : files)
+            if (!file.isEmpty() && QFileInfo(file).isFile())
+                return file;
+        return {};
+    }
+
+    // Copies GT4 R-Spec's mods to a folder of its own and has the game use it. The folder they were in stays as it is: it is
+    // GT4 Revisited's too, unless the player had chosen another.
+    void moveRSpecMods()
+    {
+        const QString title = QStringLiteral("Move the GT4 R-Spec mods");
+        const auto tell = [this, title](QMessageBox::Icon icon, const QString &text) {
+            QMessageBox box(icon, title, text, QMessageBox::Ok, this);
+            box.setTextFormat(Qt::PlainText);
+            box.exec();
+        };
+        if (installerBusy_ || downloadReply_)
+            return tell(QMessageBox::Information, QStringLiteral("Wait for the mod changes to finish first."));
+        const QString specii = QStringLiteral("specii"), file = rSpecModsFile();
+        if (file.isEmpty())
+            return tell(QMessageBox::Information, QStringLiteral("This needs a version of GT4 R-Spec that can keep its mods apart from "
+                "GT4 Revisited's: one newer than 1.2.0-rc1.\n\nUpdate GT4 R-Spec, start it once, then try again."));
+        if (gameProfile(specii).running() || gameProfile(QStringLiteral("gt4r")).running()) // (R-Spec's program can be gt4r too)
+            return tell(QMessageBox::Warning, QStringLiteral("Close GT4 R-Spec and GT4 Revisited first."));
+        const QString place = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose where to keep the GT4 R-Spec mods"), QDir::homePath());
+        if (place.isEmpty())
+            return;
+        const QString name = QStringLiteral("GT4 R-Spec");
+        const QString home = QDir(place).dirName() == name ? QDir(place).absolutePath() : QDir(place).absoluteFilePath(name);
+        const QString from = gameFolder(specii, false), to = QDir(home).filePath(QStringLiteral("mods"));
+        const bool shared = !from.isEmpty() &&
+            QFileInfo(from).canonicalFilePath() == QFileInfo(gameFolder(QStringLiteral("gt4r"), false)).canonicalFilePath();
+        if (!confirmModChange(title, QStringLiteral("Give GT4 R-Spec its own mods folder?\n\nNew folder: %1\n\n%2")
+                .arg(QDir::toNativeSeparators(to), from.isEmpty() ? QStringLiteral("There are no mods to copy yet.") :
+                    QStringLiteral("All mods are copied there from %1. ").arg(QDir::toNativeSeparators(from)) +
+                    (shared ? QStringLiteral("That folder stays as it is for GT4 Revisited.") :
+                              QStringLiteral("That folder stays until you delete it.")))))
+            return;
+
+        installerBusy_ = true;
+        updateDownloadActions();
+        CopyProgress progress;
+        QString problem;
+        {
+            QProgressDialog dialog(QStringLiteral("Copying the mods…"), QStringLiteral("Cancel"), 0, 1000, this);
+            dialog.setWindowTitle(title);
+            dialog.setWindowModality(Qt::WindowModal);
+            dialog.setAutoClose(false);
+            dialog.setAutoReset(false);
+            dialog.setMinimumDuration(300);
+            connect(&dialog, &QProgressDialog::canceled, &dialog, [&progress] { progress.cancel = true; });
+            QTimer tick;
+            connect(&tick, &QTimer::timeout, &dialog, [&] {
+                if (const qint64 total = progress.total; total > 0 && !progress.cancel)
+                    dialog.setValue(int(progress.done * 1000 / total));
+            });
+            tick.start(100);
+            QEventLoop loop;
+            QThread *worker = QThread::create([&] { problem = copyModsFolder(from, home, progress); });
+            connect(worker, &QThread::finished, &loop, &QEventLoop::quit);
+            worker->start();
+            loop.exec(QEventLoop::AllEvents);
+            worker->wait();
+            delete worker;
+        }
+        installerBusy_ = false;
+        updateDownloadActions();
+        if (problem.isEmpty()) {
+            problem = writeRSpecMods(file, to);
+            if (!problem.isEmpty())
+                problem += QStringLiteral("\n\nThe mods were copied, but GT4 R-Spec still uses the old folder.");
+        }
+        if (!problem.isEmpty())
+            return progress.cancel ? statusBar()->showMessage(problem) : tell(QMessageBox::Warning, problem);
+        QSettings settings;
+        if (QDir(gameProfile(specii).modsDirectory()) == QDir(to)) {
+            settings.remove(QStringLiteral("modsFolders/specii"));
+            settings.remove(QStringLiteral("rSpecModsFile"));
+        } else { // a copy of the game the app does not find by itself
+            settings.setValue(QStringLiteral("modsFolders/specii"), to);
+            settings.setValue(QStringLiteral("rSpecModsFile"), file);
+        }
+        statusBar()->showMessage(QStringLiteral("GT4 R-Spec now keeps its mods in %1").arg(QDir::toNativeSeparators(to)));
         if (installedOnly_)
             loadCatalog();
         else

@@ -13,6 +13,8 @@ struct GameProfile {
     QStringList androidPackages;
     QString androidRoot;
 
+    // Where the game keeps its settings and saves (whether or not it is there yet), and its mods folder ("": none yet).
+    QString dataDirectory() const;
     QString modsDirectory() const;
     // Whether the game is running now (it reads its mods folder only when it starts).
     bool running() const;

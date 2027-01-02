@@ -1,5 +1,6 @@
 #include "gameprofiles.h"
 #include "mainwindow.h"
+#include "modsmove.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -350,6 +351,66 @@ int main(int argc, char **argv)
     clickAndConfirm(uninstall);
     if (!waitFor([&] { return !QFileInfo::exists(inSpecii) && list->count() == 1; }) || !QFileInfo::exists(installed)) {
         qCritical() << "Uninstalling GT4 SpecII Revisited's copy failed:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+
+    // GT4 R-Spec's mods moved out of the folder it shares with GT4 Revisited.
+    QSettings().remove(QStringLiteral("modsFolders/specii"));
+    auto *move = window->findChild<QPushButton *>(QStringLiteral("moveRSpecMods"));
+    if (!move) {
+        qCritical() << "The button that moves GT4 R-Spec's mods is missing.";
+        return 1;
+    }
+    QString told;
+    QTimer::singleShot(50, [&] {
+        if (auto *box = window->findChild<QMessageBox *>()) {
+            told = box->text();
+            box->accept();
+        }
+    });
+    move->click();
+    if (!told.contains(QStringLiteral("start it once"))) {
+        qCritical() << "Moving GT4 R-Spec's mods does not ask for a version that can:" << told;
+        return 1;
+    }
+    if (!writeRSpecMods(temp.filePath(rSpecModsFileName()), QString()).isEmpty() || !QDir(temp.path()).mkdir(QStringLiteral("elsewhere")))
+        return 1;
+    QTimer::singleShot(50, [&] {
+        auto *dialog = window->findChild<QFileDialog *>();
+        auto *filename = dialog ? dialog->findChild<QLineEdit *>(QStringLiteral("fileNameEdit")) : nullptr;
+        if (!filename)
+            return;
+        QTimer::singleShot(200, [&] {
+            auto *prompt = window->findChild<QMessageBox *>();
+            if (prompt && prompt->button(QMessageBox::Yes))
+                prompt->button(QMessageBox::Yes)->click();
+        });
+        dialog->setDirectory(temp.path());
+        filename->setText(temp.filePath(QStringLiteral("elsewhere")));
+        QMetaObject::invokeMethod(dialog, "accept");
+    });
+    move->click();
+    const QString own = temp.filePath(QStringLiteral("elsewhere/GT4 R-Spec/mods"));
+    const QString moved = own + QStringLiteral("/desktop-test/files/example");
+    if (!QFileInfo::exists(moved) || !QFileInfo::exists(installed) ||
+        gameProfile(QStringLiteral("specii")).modsDirectory() != own || gameProfile(QStringLiteral("gt4r")).modsDirectory() != temp.filePath("mods")) {
+        qCritical() << "GT4 R-Spec's mods were not moved:" << window->statusBar()->currentMessage();
+        return 1;
+    }
+    if (!waitFor([&] { return list->count() == 2; })) {
+        qCritical() << "The moved mod is not listed for both games.";
+        return 1;
+    }
+    for (int row = 0; row < list->count(); ++row)
+        if (list->item(row)->text().contains(QStringLiteral("SpecII")))
+            list->setCurrentRow(row);
+    if (!waitFor([&] { return uninstall->isEnabled(); })) {
+        qCritical() << "The moved mod cannot be managed.";
+        return 1;
+    }
+    clickAndConfirm(uninstall);
+    if (!waitFor([&] { return !QFileInfo::exists(moved) && list->count() == 1; }) || !QFileInfo::exists(installed)) {
+        qCritical() << "Uninstalling the moved mod failed:" << window->statusBar()->currentMessage();
         return 1;
     }
 #endif

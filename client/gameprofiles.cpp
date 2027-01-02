@@ -1,4 +1,5 @@
 #include "gameprofiles.h"
+#include "modsmove.h"
 
 #include <QDir>
 #include <QFile>
@@ -36,21 +37,17 @@ QStringList gameKeys()
     return {gt3.key, gt4.key, specii.key};
 }
 
-QString GameProfile::modsDirectory() const
+QString GameProfile::dataDirectory() const
 {
     QString root = qEnvironmentVariable(environment.toLatin1().constData());
-    if (!root.isEmpty()) {
-        const QString mods = QDir(root).absoluteFilePath(QStringLiteral("mods"));
-        return QFileInfo(mods).isDir() ? mods : QString();
-    }
+    if (!root.isEmpty())
+        return QDir(root).absolutePath();
 
     const QString program = QStandardPaths::findExecutable(executable);
     if (!program.isEmpty()) {
         const QDir directory = QFileInfo(QFileInfo(program).canonicalFilePath()).absoluteDir();
-        if (QFileInfo(directory.filePath(QStringLiteral("portable.ini"))).isFile()) {
-            const QString mods = directory.filePath(QStringLiteral("mods"));
-            return QFileInfo(mods).isDir() ? mods : QString();
-        }
+        if (QFileInfo(directory.filePath(QStringLiteral("portable.ini"))).isFile())
+            return directory.path();
     }
 
 #if defined(Q_OS_WIN)
@@ -64,7 +61,21 @@ QString GameProfile::modsDirectory() const
     if (root.isEmpty() || QDir::isRelativePath(root))
         root = QDir::home().filePath(QStringLiteral(".local/share"));
 #endif
-    const QString path = QDir(root).filePath(application + u'/' + application + QStringLiteral("/mods"));
+    return QDir(root).filePath(application + u'/' + application);
+}
+
+QString GameProfile::modsDirectory() const
+{
+    const QString data = dataDirectory();
+    if (data.isEmpty())
+        return {};
+#if !defined(Q_OS_ANDROID)
+    // GT4 R-Spec's mods can be in a folder of their own, which the game reads from this file.
+    if (key == specii.key)
+        if (const QString own = readRSpecMods(QDir(data).filePath(rSpecModsFileName())); !own.isEmpty())
+            return own;
+#endif
+    const QString path = QDir(data).filePath(QStringLiteral("mods"));
     return QFileInfo(path).isDir() ? path : QString();
 }
 

@@ -1,5 +1,13 @@
 # Development status
 
+## January 2, 2027: GT Mod Manager 1.10
+
+- Downloads follow the site's links to Cloudflare R2 (`?direct=1`), so they no longer pass through the site's server.
+- More › Game folders: **Move the GT4 R-Spec mods…** (computers) copies them to `<chosen place>/GT4 R-Spec/mods` with the
+  installer's records and names the folder in `r-spec-mods.txt` in the game's data folder, which GT4 R-Spec reads. GT4
+  Revisited's folder is not changed. Needs a GT4 R-Spec newer than 1.2.0-rc1, started once (it makes the file). Change…
+  for that game writes the file too.
+
 ## December 31, 2026: star ratings
 
 - People give a mod 1 to 5 stars: on its page when signed in, and in GT4 R-Spec's mod store. Mods show their average in half
